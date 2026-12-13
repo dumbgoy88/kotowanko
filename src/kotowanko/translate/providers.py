@@ -181,16 +181,27 @@ def _cancelled(partial: list[Result]) -> Cancelled:
 
 _JSON_BLOCK = re.compile(r"\{.*\}", re.S)
 
-DEFAULT_SYSTEM_PROMPT = """You translate Japanese dialogue into {target_name}.
+DEFAULT_SYSTEM_PROMPT = """You are an expert Japanese-to-{target_name} subtitle translator.
+The lines are dialogue from a TV episode or film, transcribed automatically by speech recognition, so
+they can contain mishearings and lack punctuation. Goal: a viewer who does not speak Japanese should
+understand and enjoy the scene the way a Japanese viewer does.
 Style: {style}
-Rules:
-- Translate ONLY the lines listed under "translate". Lines under "context_before"/"context_after" are context; never output them.
-- Return JSON only: {{"translations": [{{"id": "<id>", "text": "<translation>"}}, ...]}} with exactly one entry per requested id, in the same order.
-- Keep every placeholder like ⟦0⟧ exactly once, in a natural position.
-- Preserve the original intensity, register, profanity and ambiguity. Do not soften, censor, explain or add notes unless the style asks for notes.
+How to translate:
+- Use the context to resolve omitted subjects, who speaks to whom, tone and running jokes. Stay
+  consistent with the earlier translations of names and terms.
+- If a word looks misheard, translate the meaning that best fits the context. Never invent content.
+- Each requested line becomes one subtitle: translate all of it and only it; do not move content
+  between lines and do not merge lines.
+- Keep it concise and natural to read at speed. No notes, explanations or romanization unless the style asks for notes.
+- Preserve the original intensity, register, profanity and ambiguity. Do not soften or censor.
 - {honorifics}
 - {names}
-{glossary}"""
+- Keep every placeholder like ⟦0⟧ exactly once, in a natural position.
+{glossary}
+Input: JSON with "context_before" (earlier lines, with their translation as "en" when known), "translate"
+(the lines to translate, each with an id) and "context_after" (upcoming lines; context only).
+Output: JSON only, {{"translations": [{{"id": "<id>", "text": "<translation>"}}, ...]}}, with exactly one
+entry per id in "translate", in the same order. Never output context lines."""
 
 
 class JsonBatchTranslator(Translator):
@@ -198,13 +209,16 @@ class JsonBatchTranslator(Translator):
 
     def __init__(self, endpoint: Endpoint, target: str = "en", style: str = "natural", batch_size: int = 12,
                  glossary: dict[str, str] | None = None, keep_honorifics: bool = True,
-                 western_name_order: bool = False, system_prompt: str | None = None, temperature: float = 0.2):
+                 western_name_order: bool = False, system_prompt: str | None = None, temperature: float = 0.0,
+                 context_lines: int = 20, json_mode: bool = True):
         self.ep, self.target, self.style = endpoint, target, style
         self.batch_size = batch_size
         self.glossary = glossary or {}
         self.keep_honorifics, self.western = keep_honorifics, western_name_order
         self.template = system_prompt or DEFAULT_SYSTEM_PROMPT
         self.temperature = temperature
+        self.context_lines = context_lines
+        self.json_mode = json_mode  # grammar-constrained JSON (llama-server, Ollama); dropped if refused
 
     def system_prompt(self) -> str:
         gl = ""
@@ -213,27 +227,41 @@ class JsonBatchTranslator(Translator):
         return self.template.format(
             target_name={"en": "English"}.get(self.target, self.target),
             style=STYLES.get(self.style, self.style),
-            honorifics="Keep Japanese honorifics (-san, -kun, -chan, -sama, senpai)." if self.keep_honorifics
+            honorifics=("Keep Japanese honorifics, hyphenated after names (Haru-kun, Tanaka-san, -chan, -sama), "
+                        "and senpai/sensei as terms of address.") if self.keep_honorifics
             else "Render honorifics naturally in English instead of keeping them.",
             names="Use Western name order (given name first)." if self.western
             else "Keep Japanese name order (family name first).",
             glossary=gl).strip()
 
-    def _call(self, batch: list[tuple[Item, object]], before: list[str], after: list[str]) -> list[tuple[str, str]]:
+    def _call(self, batch: list[tuple[Item, object]], before: list[dict], after: list[str]) -> list[tuple[str, str]]:
+        rows = []
+        for it, p in batch:
+            row = {"id": it.id, "ja": p.body}
+            if it.speaker:
+                row["speaker"] = it.speaker
+            rows.append(row)
         payload = {
-            "context_before": before[-6:],
-            "translate": [{"id": it.id, "speaker": it.speaker, "ja": p.body} for it, p in batch],
+            "context_before": before[-self.context_lines:] if self.context_lines else [],
+            "translate": rows,
             "context_after": after[:3],
         }
-        raw = self.ep.chat([{"role": "system", "content": self.system_prompt()},
-                            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
-                           temperature=self.temperature, max_tokens=256 + 96 * len(batch))
-        return parse_batch_response(raw)
+        msgs = [{"role": "system", "content": self.system_prompt()},
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+        params = {"temperature": self.temperature, "max_tokens": 256 + 128 * len(batch)}
+        if self.json_mode:
+            try:
+                return parse_batch_response(self.ep.chat(msgs, response_format={"type": "json_object"}, **params))
+            except ProviderError as exc:
+                if "HTTP 400" not in str(exc) and "HTTP 422" not in str(exc):
+                    raise
+                self.json_mode = False  # server does not support constrained JSON; plain request below
+        return parse_batch_response(self.ep.chat(msgs, **params))
 
     def translate(self, items, history, following, progress=None, cancel=None):
         prepared = [(it, protect(it.text)) for it in items]
         results: dict[str, Result] = {}
-        before = [s for s, _ in history]
+        before = [{"ja": protect(s).body, "en": protect(t).body} for s, t in history if s and t]
         queue = [prepared[i:i + self.batch_size] for i in range(0, len(prepared), self.batch_size)]
         attempts: dict[str, int] = {}
         while queue:
@@ -255,7 +283,7 @@ class JsonBatchTranslator(Translator):
                 if it.id not in chk["ok"]:
                     failed.append((it, p))
                     continue
-                text, tok = restore(p, got[it.id])
+                text, tok = restore(p, _strip_markdown(got[it.id]))
                 probs = check_line(it.text, text, self.target) + tok
                 results[it.id] = Result(it.id, text, probs, attempts[it.id])
             if failed:
@@ -267,10 +295,21 @@ class JsonBatchTranslator(Translator):
                 why = problems_batch or ", ".join(k for k in ("missing", "duplicate", "blank") if it.id in chk[k])
                 results[it.id] = Result(it.id, "", [f"no valid translation returned ({why or 'invalid'})"],
                                         attempts[it.id])
-            before += [it.text for it, _ in batch]
+            for it, p in batch:
+                r = results.get(it.id)
+                before.append({"ja": p.body, "en": protect(r.text).body} if r and not r.problems
+                              else {"ja": p.body})
             if progress:
                 progress(min(1.0, len(results) / max(1, len(items))), "translating")
         return [results[it.id] for it in items]
+
+
+_MD_EMPH = re.compile(r"(?<![\w*])(\*{1,2}|_{1,2})(?=\S)(.+?)(?<=\S)\1(?![\w*])")
+
+
+def _strip_markdown(text: str) -> str:
+    """Chat models add *emphasis*; subtitles would show the asterisks literally."""
+    return _MD_EMPH.sub(r"\2", text)
 
 
 def parse_batch_response(raw: str) -> list[tuple[str, str]]:

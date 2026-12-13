@@ -24,6 +24,16 @@
   longer kills it when a GUI job thread ends. Verified on hardware: the server outlives the job thread, unloads
   after the idle limit (VRAM back by ~5 GiB) and still dies on SIGKILL of the parent.
 
+### Second translator evaluated (user approved the download)
+Ministral-3-14B-Instruct-2512 Q5_K_M (Apache-2.0, 9.6 GB, sha256 verified) is registered as `ministral-3-14b`
+but is not the default. It scored clearly below PLaMo-8B on ep01–02 and was 6× slower (BENCHMARKS.md). The
+json-batch path that general instruct models use was improved along the way:
+- earlier lines are sent with their English;
+- the prompt describes the speech-recognition subtitle task;
+- output is constrained to JSON;
+- temperature is 0;
+- markdown emphasis is stripped.
+
 ### Exact next task
 1. Series glossary and translation memory (names first; the ASS Name field gives speaker names), used as
    PLaMo history examples.

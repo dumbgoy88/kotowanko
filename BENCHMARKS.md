@@ -87,6 +87,21 @@ on-screen recall at 92.3% and precision at 87.2% on ep01.
 An offline fusion of the two recognisers (`scratch/eval/fusion_exp.py`) changed only 5–8 words per episode,
 mostly noise, so crosscheck stays opt-in.
 
+## Translator comparison: PLaMo-3-translate-8B vs Ministral-3-14B, 2026-12-13
+
+Both used the same ReazonSpeech recognition of ep01–02 with current defaults: sentence units, 20 lines of context and
+0.2 s lead-in. Scores are chrF against the embedded English track, in 30 s windows. Script: `scratch/eval/mini_eval.sh`.
+
+| Translator | ep01 chrF | ep02 chrF | Translate time / episode | Notes |
+|---|---:|---:|---:|---|
+| PLaMo-3-translate-8B Q4_K_M | **42.95** | **40.09** | ~1 min | won 36 of 42 ep01 windows |
+| Ministral-3-14B Q5_K_M, natural style | 37.10 | 36.50 | ~6 min | free paraphrase, markdown emphasis, 1 line/episode missing |
+| Ministral-3-14B Q5_K_M, literal style | 39.12 | — | ~6 min | |
+
+A side-by-side read agreed with the scores. Ministral is sometimes more idiomatic ("So basically, if you
+had a trillion dollars..."), but it more often drifts from the meaning ("Our demands are the best in the
+world" for 世界一わがままな男たち) and garbles names. PLaMo stays the default.
+
 ## Translation, 2026-12-13
 
 PLaMo-3-translate-8B Q4_K_M runs on llama.cpp (Koharu fork build `8c2c4c3`, Vulkan, RX 9070 XT, all layers offloaded).

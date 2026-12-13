@@ -83,8 +83,8 @@ def test_context_separate_from_outputs(fake_llm):
     assert result.translated == 1
     body, = fake_llm.requests
     assert payload(body) == {
-        "context_before": ["昨日"],
-        "translate": [{"id": current.id, "speaker": None, "ja": "今日"}],
+        "context_before": [{"ja": "昨日", "en": "Yesterday"}],
+        "translate": [{"id": current.id, "ja": "今日"}],
         "context_after": ["明日"],
     }
     first, _, last = segments(path)

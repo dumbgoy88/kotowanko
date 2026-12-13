@@ -222,7 +222,8 @@ def make_translator(model: TranslatorModel, endpoint: Endpoint, target: str = "e
                     glossary: dict | None = None, history_pairs: int = 6, **kw) -> Translator:
     if model.format == "plamo":
         return PlamoTranslator(endpoint, target=target, history_pairs=history_pairs)
-    return JsonBatchTranslator(endpoint, target=target, style=style, glossary=glossary, **kw)
+    return JsonBatchTranslator(endpoint, target=target, style=style, glossary=glossary,
+                               context_lines=history_pairs, **kw)
 
 
 def endpoint_for(model: TranslatorModel, cfg: dict | None = None) -> Endpoint:

@@ -37,6 +37,7 @@ Anything else can be corrected with per-word reading overrides.
 - Next GPU experiments, each needing user approval for its download:
   1. whisper.cpp with Vulkan, using ggml large-v3-turbo or a Kotoba-Whisper ggml.
   2. A dedicated ROCm PyTorch venv for Kotoba-Whisper and transformers (multi-GB wheels).
+| Ministral-3-14B-Instruct-2512 Q5_K_M GGUF (official `mistralai/…-GGUF`, sha256 verified) | same Koharu llama.cpp build (has `mistral3`), json-batch | 8.96 GiB | Apache-2.0 | **evaluated, not default.** Ranked highest of its size on JP-TL-Bench JA→EN (9.88). On our episodes it was clearly behind PLaMo-8B: chrF 37.1/36.5 vs 42.95/40.09 (literal style 39.1 on ep01), PLaMo won 36 of 42 ep01 windows, and it was ~6× slower (≈6 min per episode, 25% of batches retried). It paraphrases freely and garbles names (平学 → "Hiragaku"). Loads in 8 s, +8.7 GiB VRAM, ~50 tok/s |
 
 ## Unverified candidates to evaluate
 - **ASR**: Whisper large-v3-turbo; Kotoba-Whisper v2.x (Japanese distillation of large-v3);
@@ -44,8 +45,11 @@ Anything else can be corrected with per-word reading overrides.
   NVIDIA Parakeet/Canary-class models with Japanese.
 - **Alignment**: Japanese wav2vec2 CTC (for WhisperX-style alignment); MFA Japanese.
 - **Diarization**: pyannote 3.x (the gated HF model needs license acceptance); NeMo MSDD.
-- **Translation**: PLaMo-3 translate (installed); Qwen-family instruct; dedicated JA→EN
-  translators; quantization sweeps measured against accuracy.
+- **Translation**: PLaMo-3-translate-31B (`pfnet/plamo-3-translate-31b-GGUF`. Q4_K_M is 19.53 GB and
+  needs partial CPU offload on 16 GB. Q2_K is 12.61 GB and fits. PFN reports PFTB 0.624 vs 0.610 for the 8B);
+  TranslateGemma-12B; Qwen3-30B-A3B-Instruct-2507 (JP-TL-Bench 9.77, MoE); quantization sweeps measured
+  against accuracy. Lesson from Ministral: leaderboard rank on clean text did not transfer to noisy
+  speech-recognition dialogue, so always measure on our episodes.
 - **Morphology**: SudachiPy and SudachiDict (Apache-2.0), fugashi and UniDic, pykakasi.
 
 ## Benchmark protocol (planned)
