@@ -367,6 +367,8 @@ def cmd_translate(args) -> int:
               f"VRAM +{b.get('vram_delta_mib', '?')} MiB")
         print(f"lines     {res.translated} translated, {res.skipped_protected} protected (approved/manual) kept, "
               f"{res.skipped_current} already current · {res.elapsed_s} s")
+        if res.changed_during:
+            print(f"discarded {res.changed_during} result(s): the Japanese changed while translating; run again")
         for f in res.flagged:
             print(f"  ⚑ {f['ja']} → {f['text'] or '∅'}  [{'; '.join(f['problems'])}]")
         for e in exports:

@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from ..media.extract import Cancelled
 from ..project.store import Project, Segment, now
 from ..translate.providers import Endpoint, Item, ProviderError
 from ..translate.server import ManagedServer, TranslatorModel, endpoint_for, get_model, make_translator
@@ -45,6 +46,7 @@ class TranslateResult:
     flagged: list[dict]
     backend: dict
     elapsed_s: float
+    changed_during: int = 0  # results discarded because the Japanese was edited meanwhile
 
     def to_json(self) -> dict:
         d = dict(self.__dict__)
@@ -59,9 +61,9 @@ def needs_translation(seg: Segment, target: str, force: bool) -> str | None:
     if f"translation:{target}" in seg.locks:
         return "protected"
     tr = seg.translations.get(target)
+    if isinstance(tr, dict) and tr.get("state") in PROTECTED_STATES:
+        return "protected"  # even an intentionally empty manual translation
     if isinstance(tr, dict) and tr.get("text"):
-        if tr.get("state") in PROTECTED_STATES:
-            return "protected"
         if not tr.get("stale") and tr.get("state") == "machine" and not tr.get("problems") and not force:
             return "current"
     return None
@@ -123,6 +125,7 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
             elif why is None:
                 todo.append(s)
         flagged: list[dict] = []
+        changed: list[str] = []
         if not todo:
             return TranslateResult(req.project, req.target, model.id, 0, skipped_p, skipped_c, [],
                                    session.backend, round(time.monotonic() - t0, 2))
@@ -154,30 +157,47 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
             def sub(f, stage, base=base, n=len(chunk)):
                 progress((base + f * n) / len(todo), stage)
 
-            results = translator.translate(items, history, following, sub, cancel)
-            with proj.edit(f"Translate ({req.target})") as g:
-                for r in results:
-                    seg = proj.get_segment(r.id)
-                    if needs_translation(seg, req.target, True) == "protected":
-                        continue  # became protected while we were working
-                    before = seg.snapshot()
-                    seg.translations[req.target] = {
-                        "text": r.text, "state": "machine", "stale": False, "model": model.id,
-                        "style": req.style if model.format != "plamo" else "natural",
-                        "source_text": seg.text_ja, "problems": r.problems, "attempts": r.attempts,
-                        "at": now(),
-                    }
-                    g.update(seg, before)
-                    if r.problems:
-                        flagged.append({"id": r.id, "ja": seg.text_ja, "text": r.text, "problems": r.problems})
-            done += len(chunk)
+            submitted = {it.id: it.text for it in items}
+            try:
+                results = translator.translate(items, history, following, sub, cancel)
+            except Cancelled as exc:
+                _save(proj, req, model, getattr(exc, "partial", []), submitted, flagged, changed)
+                raise
+            done += _save(proj, req, model, results, submitted, flagged, changed)
         progress(1.0, "done")
         return TranslateResult(req.project, req.target, model.id, done, skipped_p, skipped_c, flagged,
-                               session.backend, round(time.monotonic() - t0, 2))
+                               session.backend, round(time.monotonic() - t0, 2), changed_during=len(changed))
     finally:
         proj.close()
         if own:
             session.close()
+
+
+def _save(proj: Project, req: TranslateRequest, model: TranslatorModel, results, submitted: dict,
+          flagged: list, changed: list) -> int:
+    saved = 0
+    if not results:
+        return 0
+    with proj.edit(f"Translate ({req.target})") as g:
+        for r in results:
+            seg = proj.get_segment(r.id)
+            if needs_translation(seg, req.target, True) == "protected":
+                continue  # became protected while we were working
+            if seg.text_ja != submitted.get(r.id):
+                changed.append(r.id)  # Japanese edited meanwhile: the result is for old text
+                continue
+            before = seg.snapshot()
+            seg.translations[req.target] = {
+                "text": r.text, "state": "machine", "stale": False, "model": model.id,
+                "style": req.style if model.format != "plamo" else "natural",
+                "source_text": seg.text_ja, "problems": r.problems, "attempts": r.attempts,
+                "at": now(),
+            }
+            g.update(seg, before)
+            saved += 1
+            if r.problems:
+                flagged.append({"id": r.id, "ja": seg.text_ja, "text": r.text, "problems": r.problems})
+    return saved
 
 
 def set_manual_translation(project: Project, seg_id: str, target: str, text: str) -> Segment:

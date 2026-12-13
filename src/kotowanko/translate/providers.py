@@ -151,7 +151,7 @@ class PlamoTranslator(Translator):
         out: list[Result] = []
         for i, it in enumerate(items):
             if cancel is not None and cancel.is_set():
-                raise Cancelled()
+                raise _cancelled(out)
             p = protect(it.text)
             if not p.body.strip():
                 out.append(Result(it.id, it.text, [], 0))
@@ -170,6 +170,13 @@ class PlamoTranslator(Translator):
             if progress:
                 progress((i + 1) / len(items), "translating")
         return out
+
+
+def _cancelled(partial: list[Result]) -> Cancelled:
+    """Cancellation that carries finished results so the caller can save them."""
+    exc = Cancelled()
+    exc.partial = list(partial)
+    return exc
 
 
 _JSON_BLOCK = re.compile(r"\{.*\}", re.S)
@@ -228,12 +235,14 @@ class JsonBatchTranslator(Translator):
         results: dict[str, Result] = {}
         before = [s for s, _ in history]
         queue = [prepared[i:i + self.batch_size] for i in range(0, len(prepared), self.batch_size)]
-        done = 0
+        attempts: dict[str, int] = {}
         while queue:
             if cancel is not None and cancel.is_set():
-                raise Cancelled()
+                raise _cancelled([results[it.id] for it in items if it.id in results])
             batch = queue.pop(0)
             ids = [it.id for it, _ in batch]
+            for i in ids:
+                attempts[i] = attempts.get(i, 0) + 1
             try:
                 returned = self._call(batch, before, following)
                 problems_batch = None
@@ -248,7 +257,7 @@ class JsonBatchTranslator(Translator):
                     continue
                 text, tok = restore(p, got[it.id])
                 probs = check_line(it.text, text, self.target) + tok
-                results[it.id] = Result(it.id, text, probs, results.get(it.id, Result("", "", [], 0)).attempts + 1)
+                results[it.id] = Result(it.id, text, probs, attempts[it.id])
             if failed:
                 if len(batch) > 1:  # retry failed ids in smaller batches
                     half = max(1, len(failed) // 2)
@@ -256,8 +265,8 @@ class JsonBatchTranslator(Translator):
                     continue
                 it, _p = failed[0]
                 why = problems_batch or ", ".join(k for k in ("missing", "duplicate", "blank") if it.id in chk[k])
-                results[it.id] = Result(it.id, "", [f"no valid translation returned ({why or 'invalid'})"], 1)
-            done += len(batch) - len(failed)
+                results[it.id] = Result(it.id, "", [f"no valid translation returned ({why or 'invalid'})"],
+                                        attempts[it.id])
             before += [it.text for it, _ in batch]
             if progress:
                 progress(min(1.0, len(results) / max(1, len(items))), "translating")
@@ -278,8 +287,9 @@ def parse_batch_response(raw: str) -> list[tuple[str, str]]:
         raise ValueError("JSON has no translations list")
     out = []
     for r in rows:
-        if isinstance(r, dict) and "id" in r:
-            out.append((str(r["id"]), str(r.get("text", ""))))
+        # non-string text (null, numbers, objects) is treated as missing, never stringified
+        if isinstance(r, dict) and "id" in r and isinstance(r.get("text"), str):
+            out.append((str(r["id"]), r["text"]))
     return out
 
 
