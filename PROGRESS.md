@@ -10,7 +10,12 @@
   - Measured on ep01–02: names matched 19/20 → 20/20, chrF +0.1 on both episodes (BENCHMARKS.md).
 - Codex is writing tests: `tests/test_names.py`, `tests/test_glossary.py` and `tests/test_plamo_prompt.py`.
 
-### Exact next task
+### Recognition hotwords (done, same session)
+- Series names now bias ReazonSpeech through sherpa-onnx hotwords. The details and measurements are in BENCHMARKS.md.
+- Code: `pipeline.series_hotwords`, `pipeline.refine_names`, and `hotwords` in `reazon_worker`.
+- Codex is writing `tests/test_hotwords.py`.
+
+### Exact next task (old list, item 1 done)
 1. Use the glossary on the recognition side as well. ReazonSpeech (sherpa-onnx transducer) supports hotwords with
    modified beam search, so feeding the series names back could fix misheard names (岳/学 for ガク).
 2. Use English speaker names from an embedded English track, when one exists, as spelling evidence.

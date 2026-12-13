@@ -8,15 +8,17 @@ you corrected or approved are kept, and only missing/stale translations run.
 
 from __future__ import annotations
 
+import json
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
 from ..asr import presets
 from ..project.store import Project
 from . import export as export_svc
+from . import glossary
 from . import transcribe as tsvc
 from . import translate as trsvc
 
@@ -86,22 +88,95 @@ def preflight(job: SubtitleJob) -> None:
                 raise RuntimeError(f"llama.cpp runtime '{m.runtime}' not imported")
 
 
+def _project_path(job: SubtitleJob) -> Path:
+    return Path(job.project) if job.project else tsvc.default_project_path(Path(job.media).resolve())
+
+
+def _series(job: SubtitleJob) -> str:
+    project = _project_path(job)
+    if project.exists():
+        with Project.open(project) as p:
+            s = glossary.series_of_project(p)
+            if s:
+                return s
+    return glossary.series_from_filename(Path(job.media))
+
+
+def _uses_hotwords(job: SubtitleJob) -> bool:
+    try:
+        return job.names != "off" and presets.get(job.preset).engine == "reazonspeech-k2"
+    except KeyError:
+        return False
+
+
+def series_hotwords(job: SubtitleJob) -> list[str]:
+    """Enabled series names worth biasing recognition towards (2+ characters, written in Japanese)."""
+    if not _uses_hotwords(job):
+        return []
+    g = glossary.load(_series(job))
+    # biasing recognition is riskier than a translation hint: yours, high confidence, or seen in 2+ episodes
+    return sorted({e.source for e in g.enabled()
+                   if len(e.source) >= 2 and not e.source.isascii() and e.kind in ("person", "other")
+                   and (e.origin == "user" or e.confidence == "high" or e.episodes >= 2)})
+
+
+def _last_hotwords(project: Path) -> set[str]:
+    with Project.open(project) as p:
+        runs = [r for r in p.runs() if r["status"] == "done"]
+    if not runs:
+        return set()
+    settings = json.loads(runs[-1]["settings_json"] or "{}")
+    return set(tsvc.split_hotwords(settings.get("hotwords")))
+
+
+def _has_user_work(project: Path) -> bool:
+    """Any line you edited, approved, locked or translated by hand (never re-recognised automatically)."""
+    with Project.open(project) as p:
+        for s in p.segments():
+            if s.review_state not in ("new", "flagged") or s.locks:
+                return True
+            if any(isinstance(t, dict) and t.get("state") in ("approved", "manual") for t in s.translations.values()):
+                return True
+    return False
+
+
 def recognise(job: SubtitleJob, progress: ProgressFn | None = None,
-              cancel: threading.Event | None = None) -> dict | None:
+              cancel: threading.Event | None = None, hotwords: list[str] | None = None) -> dict | None:
     """Recognition step alone (skipped when the project already has it). Returns the backend or None.
 
     Batches run this for every episode first, so the series name glossary sees all episodes
-    before the first one is translated.
+    before the first one is translated. Known series names are passed as hotwords (ReazonSpeech).
     """
     progress = progress or (lambda f, s: None)
     media = Path(job.media).resolve()
-    project = Path(job.project) if job.project else tsvc.default_project_path(media)
+    project = _project_path(job)
     if job.recognise != "always" and _has_recognition(project):
         return None
+    hw = hotwords if hotwords is not None else series_hotwords(job)
     r = tsvc.transcribe(tsvc.TranscribeRequest(media=media, project=project, preset=job.preset,
-                                               stream_index=job.stream_index),
+                                               stream_index=job.stream_index, hotwords=" ".join(hw) or None),
                         lambda f, s: progress(f, f"recognising: {s}"), cancel)
     return r.backend
+
+
+def refine_names(job: SubtitleJob, progress: ProgressFn | None = None,
+                 cancel: threading.Event | None = None) -> bool:
+    """Recognise again when the series glossary now knows names this episode was not recognised with.
+
+    Lines you edited or approved are kept (see transcribe). Returns True when it re-recognised.
+    """
+    if job.names != "auto" or not _uses_hotwords(job):
+        return False
+    project = _project_path(job)
+    if not _has_recognition(project) or _has_user_work(project):
+        return False
+    glossary.build(_series(job), [project])
+    hw = series_hotwords(job)
+    if not hw or set(hw) <= _last_hotwords(project):
+        return False
+    recognise(replace(job, recognise="always"), lambda f, s: (progress or (lambda *a: None))(f, s + " (with series names)"),
+              cancel, hotwords=hw)
+    return True
 
 
 def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
@@ -121,12 +196,16 @@ def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
             raise FileExistsError("refusing to overwrite the source media")
     preflight(job)
     t0 = time.monotonic()
-    rb = recognise(job, lambda f, s: progress(0.70 * f, s), cancel)
+    rb = recognise(job, lambda f, s: progress(0.45 * f, s), cancel)
     if rb is not None:
         res.recognised = True
         res.backend["recognition"] = rb
-        res.timings["recognise_s"] = round(time.monotonic() - t0, 1)
     needs_translation = any(l not in ("ja", "romaji", "hiragana", "katakana") for l in job.languages)
+    if needs_translation and refine_names(job, lambda f, s: progress(0.45 + 0.25 * f, s), cancel):
+        res.recognised = True
+        res.timings["names_rerecognised"] = True
+    if res.recognised:
+        res.timings["recognise_s"] = round(time.monotonic() - t0, 1)
     if needs_translation:
         t1 = time.monotonic()
         tr = trsvc.translate_project(trsvc.TranslateRequest(project=project, target=job.target,

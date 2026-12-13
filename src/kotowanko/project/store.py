@@ -483,6 +483,8 @@ class Project:
                 raise ProjectError("timing is locked")
             before = seg.snapshot()
             seg.start_ticks, seg.end_ticks = start_ticks, end_ticks
+            if seg.review_state in ("new", "flagged"):
+                seg.review_state = "edited"  # retimed by hand: re-recognition must keep it
             g.update(seg, before)
             return seg
 

@@ -167,7 +167,11 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
     """Recompute the auto entries from all episodes of the series; user entries stay untouched."""
     from ..japanese import names as N
 
-    projects = series_projects(series, projects)
+    old = load(series)
+    # projects used before stay in (custom locations too); ones that no longer exist are reported below
+    remembered = [Path(p) for p in old.projects if Path(p).exists()]
+    missing = [p for p in old.projects if not Path(p).exists()]
+    projects = series_projects(series, [*(projects or []), *remembered])
     per_episode: list[tuple[list[str], list[tuple[str, str]]]] = []
     for path in projects:
         with Project.open(path) as proj:
@@ -185,7 +189,6 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
     for c in found.values():
         c.reading = c.readings.most_common(1)[0][0] if c.readings else c.reading
 
-    old = load(series)
     user = {e.source: e for e in old.entries if e.origin == "user"}
     entries: list[Entry] = list(user.values())
     for s, c in found.items():
@@ -224,6 +227,10 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
                              reason=reason + (f"; English: {why_target}" if why_target else "; no English yet"),
                              enabled=enabled, origin="auto", count=c.count, episodes=episodes[s],
                              english=dict(english.most_common(5)), examples=c.examples[:2]))
+    # names learned from episodes whose projects were deleted are kept as they were
+    if missing:
+        have = {e.source for e in entries}
+        entries.extend(e for e in old.entries if e.origin == "auto" and e.source not in have)
     # an auto entry the user switched off stays off across rebuilds
     off = {e.source for e in old.entries if e.origin == "auto" and e.reason.startswith("[off]")}
     for e in entries:
@@ -232,7 +239,7 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
             e.reason = "[off] " + e.reason
     rank = {"high": 0, "medium": 1, "low": 2}
     entries.sort(key=lambda e: (e.origin != "user", rank.get(e.confidence, 3), -e.count, e.source))
-    g = Glossary(series, entries, now(), [str(p) for p in projects])
+    g = Glossary(series, entries, now(), [str(p) for p in projects] + [p for p in missing])
     if save_result:
         save(g)
     return g

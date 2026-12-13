@@ -7,6 +7,11 @@
   - Your entries are never overwritten.
   - Available through `kotowanko names …` and the editor's **Names…** dialog.
   - Batches recognise every episode before translating.
+- Series names as ReazonSpeech hotwords (sherpa-onnx contextual biasing, score 1.5).
+  - It fixed misheard names on ep01–02 (岳 → ガク, 天王寺陽 → 天王寺ハル, a dropped ガク recovered) and left
+    words containing 学 untouched.
+  - An unedited episode is re-recognised automatically once new names qualify.
+  - Glossary rebuilds keep projects from custom locations, and keep names from deleted projects.
 - PLaMo now gets its native PFML3 prompt, with a per-line glossary and an optional `--scene` context.
   Control tokens in subtitle text are stripped. It falls back to the chat API when a server has no completions endpoint.
 - Idle shutdown: after 3 h unused (`idle_hours`, Settings → Resources), the translation model unloads and

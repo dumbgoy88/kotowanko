@@ -29,8 +29,8 @@ def _split_long(audio, sr, start, end, max_len):
 def main(req):
     import numpy as np
     import sherpa_onnx
-    from reazonspeech.k2.asr import audio_from_numpy, transcribe
-    from reazonspeech.k2.asr.interface import TranscribeConfig
+    from reazonspeech.k2.asr import audio_from_numpy
+    from reazonspeech.k2.asr.audio import norm_audio, pad_audio
     from reazonspeech.k2.asr.transcribe import PAD_SECONDS
 
     audio, sr = _proto.read_wav_mono16k(req["audio"])
@@ -38,14 +38,25 @@ def main(req):
     m = req["model"]  # dict of file paths
     t_load = time.monotonic()
     emit("progress", fraction=0.0, stage="loading model")
+    method = req.get("decoding_method", "modified_beam_search")
+    # contextual biasing (series names); needs beam search and the model's character vocabulary
+    hotwords = [w for w in req.get("hotwords") or [] if w] if method == "modified_beam_search" else []
+    extra = {"modeling_unit": "cjkchar", "hotwords_score": float(req.get("hotwords_score", 1.5))} if hotwords else {}
     rec = sherpa_onnx.OfflineRecognizer.from_transducer(
         encoder=m["encoder"], decoder=m["decoder"], joiner=m["joiner"], tokens=m["tokens"],
         num_threads=int(req.get("threads", 8)) or 8, sample_rate=16000, feature_dim=80,
-        decoding_method=req.get("decoding_method", "modified_beam_search"),
-        max_active_paths=int(req.get("max_active_paths", 8)), provider="cpu")
+        decoding_method=method, max_active_paths=int(req.get("max_active_paths", 8)), provider="cpu", **extra)
+
+    def decode(piece):
+        # same as reazonspeech.k2.asr.transcribe(), plus per-stream hotwords
+        audio_in = pad_audio(norm_audio(audio_from_numpy(piece, sr)), PAD_SECONDS)
+        stream = rec.create_stream("/".join(hotwords)) if hotwords else rec.create_stream()
+        stream.accept_waveform(audio_in.samplerate, audio_in.waveform)
+        rec.decode_stream(stream)
+        return stream.result.text, list(zip(stream.result.tokens, stream.result.timestamps))
     load_s = time.monotonic() - t_load
     backend = {"engine": "reazonspeech-k2", "sherpa_onnx": sherpa_onnx.__version__,
-               "device": "cpu", "provider": "cpu", "gpu": False}
+               "device": "cpu", "provider": "cpu", "gpu": False, "hotwords": len(hotwords)}
     emit("info", backend=backend, load_s=round(load_s, 2), audio_s=round(total, 3))
 
     spans = req.get("spans") or [[0, len(audio)]]
@@ -58,13 +69,13 @@ def main(req):
         piece = audio[s:e]
         if len(piece) < int(0.1 * sr):
             continue
-        res = transcribe(rec, audio_from_numpy(np.ascontiguousarray(piece), sr), TranscribeConfig(verbose=False))
-        text = res.text.strip()
+        text, subwords = decode(np.ascontiguousarray(piece))
+        text = text.strip()
         words = []
-        for sw in res.subwords:
+        for token, seconds in subwords:
             # timestamps include the library's leading pad
-            t = s / sr + max(0.0, sw.seconds - PAD_SECONDS)
-            words.append({"start": t, "end": None, "text": sw.token, "prob": None})
+            t = s / sr + max(0.0, seconds - PAD_SECONDS)
+            words.append({"start": t, "end": None, "text": token, "prob": None})
         for a, b in zip(words, words[1:]):
             a["end"] = b["start"]
         if words:

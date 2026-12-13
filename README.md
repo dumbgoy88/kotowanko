@@ -98,6 +98,11 @@ so ハル is "Haru" in episode 1 and in episode 9. This needs no setup.
 - **Where the English spelling comes from:** how the translator already wrote the name in context, or for names written in
   katakana, a subtitle-style romanisation (Tennoji, Yuki, no macrons).
 - **Episode order:** batches recognise all episodes first, so episode 1 already benefits from names found in episode 7.
+- **Recognition hints:** well-established names are also given to ReazonSpeech as hotwords. In tests this fixed
+  misheard names such as 岳 → ガク, and left words like 中学 and 大学 alone. Hotwords need stronger evidence than
+  translation hints: your own entries, high confidence, or seen in at least two episodes. When an episode is
+  first recognised before a name is known, it is recognised once more, about 50 s of CPU time. Episodes you have
+  already edited are never re-recognised automatically.
 - **Fixing a spelling:** use **Names…** in the editor, or the command line:
 
 ```fish

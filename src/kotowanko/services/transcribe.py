@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import threading
 import time
@@ -193,6 +194,22 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
         proj.close()
 
 
+HOTWORDS_SCORE = 1.5  # sherpa-onnx default; 2.5 already changed unrelated spelling in tests (ねェ→ねえ)
+
+
+def split_hotwords(value) -> list[str]:
+    """Hotwords as a list: accepts a list or a string separated by spaces, commas, slashes or newlines."""
+    if not value:
+        return []
+    items = value if isinstance(value, (list, tuple)) else re.split(r"[\s,/、]+", str(value))
+    out = []
+    for w in items:
+        w = str(w).strip()
+        if w and w not in out:
+            out.append(w)
+    return out
+
+
 def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAudio, settings: dict,
                    threads: int, cfg: dict, cancel, progress) -> dict:
     if engine_id == "faster-whisper":
@@ -205,7 +222,9 @@ def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAu
         progress(0.10, "speech regions found")
         return {"audio": str(audio.path), "model": model.files, "threads": threads, "spans": spans,
                 "decoding_method": settings.get("decoding_method", "modified_beam_search"),
-                "max_active_paths": settings.get("max_active_paths", 8)}
+                "max_active_paths": settings.get("max_active_paths", 8),
+                "hotwords": split_hotwords(settings.get("hotwords")),
+                "hotwords_score": float(settings.get("hotwords_score", HOTWORDS_SCORE))}
     raise RuntimeError(f"no request builder for {engine_id}")
 
 

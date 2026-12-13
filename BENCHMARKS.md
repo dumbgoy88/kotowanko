@@ -118,6 +118,23 @@ noisier recognition. The scene note was within noise, so it is off by default (`
 byte-identical to the chat template when there is no glossary or context. On 40 lines, 3 outputs still differed:
 repeated requests gave identical text, so the differences were GPU nondeterminism from prompt-cache reuse.
 
+## Series names as ReazonSpeech hotwords, 2026-12-13
+
+Full ep01–02, ReazonSpeech, with hotwords ハル/ガク/ドラゴンバンク/キリカ/水樹 at score 1.5. Without hotwords the new decode
+path is line-for-line identical to the stored runs (333 and 361 lines).
+
+| | ep01 | ep02 |
+|---|---|---|
+| Changed lines | 6 | 3 |
+| Names fixed | 岳っつったっけ → ガク…, お前 → ガクお前, おおハレー → おっハル, 天王寺陽 → 天王寺ハル | 岳さん → ガクさん |
+| Side effects | くん → 君, やべえ → ヤベー | くん → 君, ハハハ → ハハ |
+| Lines with ハル / ガク | 8→10 / 4→6 | 8→8 / 10→11 |
+| chrF after translation, with names (vs no hotwords) | 43.10 (43.06) | 40.14 (40.14) |
+
+A clip test at score 2.5 also changed unrelated spelling (ねェ → ねえ), so the score stays at 1.5. The control lines
+中学, 入学/退学, 大学 and 平学 did not change at any score. Ep03 through the one-step command, with the glossary from
+ep01–02: one re-recognition after キリカ and 桐姫 qualified, 127 s total, chrF 39.99.
+
 ## Translation, 2026-12-13
 
 PLaMo-3-translate-8B Q4_K_M runs on llama.cpp (Koharu fork build `8c2c4c3`, Vulkan, RX 9070 XT, all layers offloaded).
