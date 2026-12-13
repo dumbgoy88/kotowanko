@@ -1,0 +1,348 @@
+"""Command-line interface.  Uses the same services as the GUI.
+
+Exit codes: 0 ok · 1 error · 2 usage · 3 missing resource · 4 verification
+failed · 130 cancelled.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import signal
+import sys
+import threading
+from pathlib import Path
+
+from . import __version__
+from .asr import engines, presets
+from .media.extract import Cancelled
+from .media.probe import MediaError, probe
+from .project.store import Project, ProjectError
+from .services import export as export_svc
+from .services import transcribe as tsvc
+from .timebase import fmt_clock, parse_clock
+
+EXIT_OK, EXIT_ERR, EXIT_USAGE, EXIT_MISSING, EXIT_VERIFY, EXIT_CANCEL = 0, 1, 2, 3, 4, 130
+
+
+def _print(args, data, human=None) -> None:
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2, default=str))
+    elif human is not None:
+        print(human)
+
+
+def _progress_printer(args):
+    if args.json or not sys.stderr.isatty():
+        last = [-1]
+
+        def quiet(f, stage):
+            pct = int(f * 100)
+            if not args.json and pct // 10 != last[0] // 10:
+                print(f"{pct:3d}% {stage}", file=sys.stderr)
+            last[0] = pct
+        return quiet
+
+    def bar(f, stage):
+        width = 30
+        filled = int(f * width)
+        print(f"\r[{'#' * filled}{'.' * (width - filled)}] {f*100:5.1f}% {stage:<24}", end="",
+              file=sys.stderr, flush=True)
+        if f >= 1:
+            print(file=sys.stderr)
+    return bar
+
+
+# -- commands -----------------------------------------------------------------
+
+def cmd_doctor(args) -> int:
+    from .doctor import run_doctor
+    rep = run_doctor(inference=not args.no_inference, model_ids=args.model or None,
+                     sample=Path(args.sample) if args.sample else None)
+    if args.json:
+        _print(args, rep)
+        return EXIT_OK if rep["ok"] else EXIT_MISSING
+    print(f"ことわんこ！ Kotowanko {__version__} doctor\n")
+    ff = rep["ffmpeg"]
+    print(f"FFmpeg:   {ff.get('version', ff.get('error'))}")
+    print(f"          compiled HW encoders: {', '.join(ff.get('hw_encoders_compiled', [])) or 'none'} (unverified)")
+    print(f"libmpv:   {rep['libmpv']['library'] or 'MISSING'}")
+    for d in rep["gpu"]["vulkan_devices"]:
+        print(f"Vulkan:   {d['name']} [{d['driver']}]")
+    for d in rep["gpu"]["drm"]:
+        print(f"VRAM:     {d['card']}: {d['vram_used_mb']}/{d['vram_total_mb']} MiB used, busy {d['busy_percent']}%")
+    print(f"ROCm:     {'system install found' if rep['gpu']['rocm']['system_rocm'] else rep['gpu']['rocm']['note']}")
+    m = rep["memory"]
+    print(f"RAM:      {m.get('MemAvailable_mb', '?')} MiB available of {m.get('MemTotal_mb', '?')} MiB")
+    for k, v in rep["storage"].items():
+        print(f"Storage:  {k} {v['path']} ({v['free_gb']} GiB free)")
+    print()
+    for e in rep["engines"]:
+        print(f"Engine:   {e['label']}: {'ok' if e['available'] else 'UNAVAILABLE ' + e['reason']}  ({e['python']})")
+    for mo in rep["models"]:
+        print(f"Model:    {mo['id']:<16} {mo['size_bytes']/2**30:5.2f} GiB  {mo['format']}  {mo['license']}")
+    for inf in rep["inference"]:
+        print()
+        if not inf.get("ok"):
+            print(f"Inference {inf['model']}: FAILED {inf.get('error')}")
+            continue
+        b = inf["backend"]
+        print(f"Inference {inf['model']} on {inf['input']}")
+        print(f"          backend {b.get('engine')} device={b.get('device')} compute={b.get('compute_type', b.get('provider'))}")
+        print(f"          GPU offload: {'yes' if inf['gpu_offload'] else 'NO — ' + inf['fallback']}")
+        print(f"          load {inf['load_s']} s, decode {inf['decode_s']} s, RTF {inf['rtf']}, "
+              f"{inf['cpu_cores_busy_avg']} cores busy avg, peak RSS {inf['peak_rss_mb']} MiB")
+        if inf.get("text"):
+            print(f"          text: {inf['text']}")
+    print()
+    print("OK" if rep["ok"] else "Problems: " + "; ".join(rep["problems"]))
+    return EXIT_OK if rep["ok"] else EXIT_MISSING
+
+
+def cmd_models_list(args) -> int:
+    models = engines.discover_models()
+    engs = engines.engines()
+    if args.json:
+        _print(args, {"engines": [e.__dict__ for e in engs], "models": [m.to_json() for m in models]})
+        return EXIT_OK
+    for m in models:
+        print(f"{m.id:<16} {m.size_bytes/2**30:6.2f} GiB  {m.format:<16} {m.quantization}")
+        print(f"{'':<16} {m.path}\n{'':<16} {m.license} · {m.source}")
+    if not models:
+        print("No recognition weights found.")
+    return EXIT_OK
+
+
+def cmd_presets(args) -> int:
+    rows = [p.__dict__ for p in presets.PRESETS.values()]
+    if args.json:
+        _print(args, rows)
+        return EXIT_OK
+    for p in presets.PRESETS.values():
+        state = "" if p.available else f"  [not yet: {p.missing}]"
+        print(f"{p.id:<10} {p.description}{state}")
+    return EXIT_OK
+
+
+def cmd_probe(args) -> int:
+    info = probe(args.media)
+    data = {"path": str(info.path), "format": info.format_name, "start_time": str(info.start_time),
+            "duration": str(info.duration),
+            "streams": [{"index": s.index, "kind": s.kind, "codec": s.codec, "language": s.language,
+                         "title": s.title, "channels": s.channels, "sample_rate": s.sample_rate,
+                         "time_base": f"{s.time_base.num}/{s.time_base.den}",
+                         "offset": str(info.stream_offset(s))} for s in info.streams],
+            "chapters": [{"start": str(c.start), "end": str(c.end), "title": c.title} for c in info.chapters]}
+    if args.json:
+        _print(args, data)
+    else:
+        dur = fmt_clock(info.duration) if info.duration else "?"
+        print(f"{info.path.name}  {info.format_name}  {dur}")
+        for s in info.streams:
+            if s.kind in ("audio", "subtitle", "video"):
+                print(f"  {s.kind:<9} {s.label()}  offset {float(info.stream_offset(s)):+.3f}s")
+    return EXIT_OK
+
+
+def _cancel_on_sigint() -> threading.Event:
+    ev = threading.Event()
+
+    def handler(signum, frame):
+        if ev.is_set():
+            raise KeyboardInterrupt
+        print("\ncancelling… (Ctrl+C again to force)", file=sys.stderr)
+        ev.set()
+    signal.signal(signal.SIGINT, handler)
+    return ev
+
+
+def cmd_transcribe(args) -> int:
+    if args.mode == "lyrics":
+        print("lyrics mode is not implemented yet (milestone 7)", file=sys.stderr)
+        return EXIT_MISSING
+    req = tsvc.TranscribeRequest(
+        media=Path(args.media), project=Path(args.project) if args.project else None,
+        stream_index=args.stream, start=parse_clock(args.start) if args.start else 0,
+        end=parse_clock(args.end) if args.end else None, preset=args.preset, model=args.model,
+        language=args.language, channel_mode=args.channel, initial_prompt=args.prompt,
+        hotwords=args.hotwords, threads=args.threads)
+    cancel = _cancel_on_sigint()
+    try:
+        res = tsvc.transcribe(req, _progress_printer(args), cancel)
+    except Cancelled:
+        _print(args, {"ok": False, "cancelled": True}, "cancelled")
+        return EXIT_CANCEL
+    out = res.to_json()
+    exports = []
+    for fmt in args.export or []:
+        with Project.open(res.project) as proj:
+            dest_dir = Path(args.output_dir) if args.output_dir else Path(args.media).resolve().parent
+            dest = dest_dir / export_svc.default_name(proj, res.source_id, "ja", fmt)
+            exports.append(export_svc.export(proj, fmt, dest, "ja", res.source_id,
+                                             overwrite=args.overwrite).to_json())
+    out["exports"] = exports
+    if args.json:
+        _print(args, out)
+    else:
+        b = res.backend
+        print(f"project   {res.project}")
+        print(f"segments  {res.segments} ({res.flagged} flagged for review; heuristic)")
+        if res.replaced or res.kept_manual:
+            print(f"replaced  {res.replaced} untouched lines; kept {res.kept_manual} edited/approved")
+        print(f"backend   {b.get('engine')} device={b.get('device')} "
+              f"compute={b.get('compute_type', b.get('provider'))} threads={b.get('threads')} "
+              f"{'(CPU — no GPU offload)' if not b.get('gpu') else ''}")
+        print(f"timing    {res.timings} RTF {b.get('rtf')}  peak RSS {(b.get('usage') or {}).get('peak_rss_mb')} MiB")
+        for e in exports:
+            print(f"exported  {e['path']}  {'verified' if e['verified'] else 'VERIFY FAILED'}: {e['detail']}")
+    if any(not e["verified"] for e in exports):
+        return EXIT_VERIFY
+    return EXIT_OK
+
+
+def cmd_export(args) -> int:
+    langs = [l.strip() for l in args.languages.split(",") if l.strip()]
+    results = []
+    with Project.open(args.project) as proj:
+        sources = proj.sources()
+        sid = sources[0]["id"] if len(sources) == 1 else None
+        for lang in langs:
+            if args.output and len(langs) == 1:
+                dest = Path(args.output)
+            else:
+                base = Path(args.output_dir) if args.output_dir else Path(args.project).resolve().parent
+                dest = base / export_svc.default_name(proj, sid, lang, args.format)
+            results.append(export_svc.export(proj, args.format, dest, lang, sid, overwrite=args.overwrite,
+                                             timestamps=args.timestamps).to_json())
+    if args.json:
+        _print(args, results)
+    else:
+        for r in results:
+            print(f"{r['path']}: {r['events']} events, {'verified' if r['verified'] else 'VERIFY FAILED'} — {r['detail']}")
+    return EXIT_OK if all(r["verified"] for r in results) else EXIT_VERIFY
+
+
+def cmd_segments(args) -> int:
+    with Project.open(args.project) as proj:
+        segs = proj.segments()
+        rows = [{"id": s.id, "start": str(s.start), "end": str(s.end), "start_clock": fmt_clock(s.start),
+                 "end_clock": fmt_clock(s.end), "text": s.text_ja, "review": s.review_state,
+                 "flags": s.flags} for s in segs]
+    if args.json:
+        _print(args, rows)
+    else:
+        for r in rows:
+            mark = "⚑" if r["flags"] else " "
+            print(f"{mark} {r['start_clock']} → {r['end_clock']}  {r['text']}")
+    return EXIT_OK
+
+
+def cmd_edit(args) -> int:
+    with Project.open(args.project) as proj:
+        if args.undo:
+            label = proj.undo()
+            _print(args, {"undone": label}, f"undone: {label}")
+            return EXIT_OK
+        seg = proj.set_text(args.segment, args.text)
+        _print(args, {"id": seg.id, "text": seg.text_ja, "review": seg.review_state},
+               f"{seg.id}: {seg.text_ja}")
+    return EXIT_OK
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="kotowanko", description="ことわんこ！ Japanese transcription workstation")
+    p.add_argument("--version", action="version", version=f"kotowanko {__version__}")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--json", action="store_true", help="machine-readable output")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    d = sub.add_parser("doctor", parents=[common], help="check tools, GPU, engines; run a small real inference")
+    d.add_argument("--no-inference", action="store_true", help="skip the inference check")
+    d.add_argument("--model", action="append", help="model id to test (repeatable; default all)")
+    d.add_argument("--sample", help="media file whose first 10 s are used instead of a synthetic tone")
+    d.set_defaults(func=cmd_doctor)
+
+    m = sub.add_parser("models", help="model management")
+    msub = m.add_subparsers(dest="mcmd", required=True)
+    ml = msub.add_parser("list", parents=[common], help="list installed engines and weights")
+    ml.set_defaults(func=cmd_models_list)
+
+    pr = sub.add_parser("presets", parents=[common], help="list recognition presets")
+    pr.set_defaults(func=cmd_presets)
+
+    pb = sub.add_parser("probe", parents=[common], help="show streams of a media file")
+    pb.add_argument("media")
+    pb.set_defaults(func=cmd_probe)
+
+    t = sub.add_parser("transcribe", parents=[common], help="recognise Japanese speech into a project")
+    t.add_argument("media")
+    t.add_argument("--language", default="ja")
+    t.add_argument("--preset", default=presets.DEFAULT_PRESET, help=", ".join(presets.PRESETS))
+    t.add_argument("--mode", choices=["speech", "lyrics"], default="speech")
+    t.add_argument("--model", help="override model id (see `models list`)")
+    t.add_argument("--stream", type=int, help="absolute audio stream index (see `probe`)")
+    t.add_argument("--start", help="range start, e.g. 1:30 or 90.5")
+    t.add_argument("--end", help="range end")
+    t.add_argument("--channel", default="mix", choices=["mix", "left", "right", "center", "mid", "side"])
+    t.add_argument("--project", help="project file (.koto); default ~/.local/share/kotowanko/projects/")
+    t.add_argument("--prompt", help="initial prompt/context hint (names, terms)")
+    t.add_argument("--hotwords", help="hotwords hint")
+    t.add_argument("--threads", type=int)
+    t.add_argument("--export", action="append", choices=list(export_svc.FORMATS), help="also export (repeatable)")
+    t.add_argument("--output-dir", help="export directory (default: next to the media)")
+    t.add_argument("--overwrite", action="store_true")
+    t.set_defaults(func=cmd_transcribe)
+
+    e = sub.add_parser("export", parents=[common], help="export a project")
+    e.add_argument("project")
+    e.add_argument("--format", required=True, choices=list(export_svc.FORMATS))
+    e.add_argument("--languages", default="ja")
+    e.add_argument("--output", help="explicit output file (single language)")
+    e.add_argument("--output-dir")
+    e.add_argument("--timestamps", action="store_true", help="TXT: prefix timestamps")
+    e.add_argument("--overwrite", action="store_true")
+    e.set_defaults(func=cmd_export)
+
+    s = sub.add_parser("segments", parents=[common], help="list a project's segments")
+    s.add_argument("project")
+    s.set_defaults(func=cmd_segments)
+
+    ed = sub.add_parser("edit", parents=[common], help="correct a segment's Japanese text or undo")
+    ed.add_argument("project")
+    ed.add_argument("--segment")
+    ed.add_argument("--text")
+    ed.add_argument("--undo", action="store_true")
+    ed.set_defaults(func=cmd_edit)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not hasattr(args, "json"):
+        args.json = False
+    try:
+        return args.func(args)
+    except (FileNotFoundError, KeyError) as exc:
+        _err(args, exc, EXIT_MISSING)
+        return EXIT_MISSING
+    except FileExistsError as exc:
+        _err(args, exc, EXIT_ERR)
+        return EXIT_ERR
+    except (MediaError, ProjectError, RuntimeError, ValueError) as exc:
+        _err(args, exc, EXIT_ERR)
+        return EXIT_ERR
+    except KeyboardInterrupt:
+        return EXIT_CANCEL
+
+
+def _err(args, exc, code) -> None:
+    msg = str(exc).strip("'\"")
+    if getattr(args, "json", False):
+        print(json.dumps({"ok": False, "error": msg, "type": type(exc).__name__, "exit": code}, ensure_ascii=False))
+    else:
+        print(f"kotowanko: error: {msg}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

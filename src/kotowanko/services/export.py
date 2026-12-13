@@ -1,0 +1,104 @@
+"""Export service shared by the GUI and the CLI."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..formats.srt import parse_srt, write_srt
+from ..formats.txt import write_txt
+from ..project.store import Project, ProjectError, Segment
+from ..timebase import to_milliseconds
+
+FORMATS = ("srt", "txt")
+
+
+@dataclass
+class ExportResult:
+    path: Path
+    format: str
+    language: str
+    events: int
+    verified: bool
+    detail: str = ""
+
+    def to_json(self) -> dict:
+        d = dict(self.__dict__)
+        d["path"] = str(self.path)
+        return d
+
+
+def _text_for(seg: Segment, language: str) -> str:
+    if language == "ja":
+        return seg.text_ja
+    if language == "romaji":
+        return seg.romaji or ""
+    tr = seg.translations.get(language) or {}
+    return tr.get("text", "") if isinstance(tr, dict) else str(tr)
+
+
+def default_name(project: Project, source_id: str | None, language: str, fmt: str) -> str:
+    stem = project.get_meta("title") or project.path.stem
+    if source_id:
+        stem = Path(project.source(source_id)["path"]).stem
+    return f"{stem}.{language}.{fmt}"
+
+
+def atomic_write(path: Path, text: str, overwrite: bool = False) -> None:
+    path = Path(path)
+    if path.exists() and not overwrite:
+        raise FileExistsError(f"{path} exists (pass overwrite to replace it)")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(path)
+
+
+def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_id: str | None = None,
+           overwrite: bool = False, timestamps: bool = False,
+           segment_ids: list[str] | None = None) -> ExportResult:
+    fmt = fmt.lower()
+    if fmt not in FORMATS:
+        raise ProjectError(f"format {fmt} not supported yet (available: {', '.join(FORMATS)})")
+    segs = project.segments(source_id)
+    if segment_ids is not None:
+        wanted = set(segment_ids)
+        segs = [s for s in segs if s.id in wanted]
+    if language != "ja" and not any(_text_for(s, language) for s in segs):
+        raise ProjectError(f"no {language} text in this project yet")
+    rows = [(s.start, s.end, _text_for(s, language)) for s in segs]
+    if fmt == "srt":
+        text = write_srt(rows)
+    else:
+        text = write_txt(rows, timestamps=timestamps)
+    atomic_write(dest, text, overwrite)
+    verified, detail = verify(dest, fmt, rows)
+    events = sum(1 for r in rows if (r[2] or "").strip())
+    return ExportResult(Path(dest), fmt, language, events, verified, detail)
+
+
+def verify(path: Path, fmt: str, rows: list) -> tuple[bool, str]:
+    """Read the written file back and compare against the project."""
+    data = Path(path).read_text(encoding="utf-8")
+    expected = [r for r in rows if (r[2] or "").strip()]
+    if fmt == "srt":
+        events = parse_srt(data)
+        if len(events) != len(expected):
+            return False, f"read back {len(events)} events, expected {len(expected)}"
+        worst = 0
+        for ev, (s, e, text) in zip(events, expected):
+            want_s, want_e = to_milliseconds(s), max(to_milliseconds(e), to_milliseconds(s) + 1)
+            worst = max(worst, abs(ev.start_ms - want_s), abs(ev.end_ms - want_e))
+            norm = "\n".join(l for l in text.strip().split("\n") if l.strip())
+            if ev.text != norm:
+                return False, f"text mismatch in event {ev.index}"
+        if worst:
+            return False, f"timestamps differ by up to {worst} ms"
+        return True, f"{len(events)} events read back; times identical after ms rounding"
+    lines = [l for l in data.split("\n") if l]
+    if len(lines) != len(expected):
+        return False, f"read back {len(lines)} lines, expected {len(expected)}"
+    return True, f"{len(lines)} lines read back"

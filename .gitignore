@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+# private media, projects, models and generated output never go in Git
+*.koto
+*.koto-wal
+*.koto-shm
+/out/
+/scratch/
+*.mkv
+*.mp4
+*.wav
+*.flac
+*.gguf
+*.onnx
+*.bin
+!tests/fixtures/*.srt

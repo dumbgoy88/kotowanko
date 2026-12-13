@@ -1,0 +1,271 @@
+"""Transcription service shared by the GUI and the CLI."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from dataclasses import dataclass, field
+from fractions import Fraction
+from pathlib import Path
+from typing import Callable
+
+from .. import paths
+from ..asr import engines, flags, presets
+from ..asr.runner import run_worker
+from ..media.extract import Cancelled, ExtractedAudio, extract_audio
+from ..media.probe import MediaError, MediaInfo, fingerprint, probe
+from ..project.store import Project, Segment, new_id
+from ..timebase import ASR_SAMPLE_RATE, TimeBase, segment_timebase
+
+ProgressFn = Callable[[float, str], None]
+
+
+@dataclass
+class TranscribeRequest:
+    media: Path
+    project: Path | None = None
+    stream_index: int | None = None
+    start: Fraction = Fraction(0)
+    end: Fraction | None = None
+    preset: str = presets.DEFAULT_PRESET
+    model: str | None = None
+    language: str = "ja"
+    channel_mode: str = "mix"
+    initial_prompt: str | None = None
+    hotwords: str | None = None
+    threads: int | None = None
+
+
+@dataclass
+class TranscribeResult:
+    project: Path
+    source_id: str
+    run_id: str
+    stream_index: int
+    segments: int
+    flagged: int
+    backend: dict
+    timings: dict
+    replaced: int = 0
+    kept_manual: int = 0
+    warnings: list[str] = field(default_factory=list)
+
+    def to_json(self) -> dict:
+        d = dict(self.__dict__)
+        d["project"] = str(self.project)
+        return d
+
+
+def default_project_path(media: Path) -> Path:
+    return paths.projects_dir() / f"{media.stem}.koto"
+
+
+def probe_json(info: MediaInfo) -> dict:
+    return {"format": info.raw.get("format", {}), "streams": info.raw.get("streams", []),
+            "chapters": info.raw.get("chapters", [])}
+
+
+def open_or_create_project(path: Path, title: str | None = None) -> Project:
+    if path.exists():
+        return Project.open(path)
+    return Project.create(path, title)
+
+
+def _cpu_threads(req_threads: int | None) -> int:
+    if req_threads:
+        return req_threads
+    cfg = paths.load_config().get("cpu_threads") or 0
+    if cfg:
+        return int(cfg)
+    n = os.cpu_count() or 4
+    return max(1, n // 2)  # physical cores on SMT machines; leaves the desktop responsive
+
+
+def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
+               cancel: threading.Event | None = None) -> TranscribeResult:
+    progress = progress or (lambda f, s: None)
+    t_start = time.monotonic()
+    preset = presets.get(req.preset)
+    if not preset.available:
+        raise RuntimeError(f"preset {preset.label} is not implemented yet: {preset.missing}")
+    cfg = paths.load_config()
+    model_id = req.model or preset.model
+    model = engines.find_model(model_id, cfg)
+    eng = engines.engine(model.engine, cfg)
+    if not eng.available:
+        raise RuntimeError(f"engine {eng.label} unavailable: {eng.reason}")
+
+    media = Path(req.media).resolve()
+    info = probe(media)
+    stream = info.stream(req.stream_index) if req.stream_index is not None else info.default_audio()
+    if stream.kind != "audio":
+        raise MediaError(f"stream #{stream.index} is not audio")
+    stb = stream.time_base
+    seg_tb = segment_timebase(stb, ASR_SAMPLE_RATE)
+    # quantise the requested range to the stream's own ticks (user input precision)
+    start_ticks = stb.from_seconds_round(req.start)
+    start = stb.to_seconds(start_ticks)
+    end_ticks = stb.from_seconds_round(req.end) if req.end is not None else None
+    end = stb.to_seconds(end_ticks) if end_ticks is not None else None
+
+    progress(0.0, "extracting audio")
+    audio = extract_audio(info, stream, start, end, channel_mode=req.channel_mode,
+                          progress=lambda f, s: progress(0.05 * f, s), cancel=cancel)
+    timings = {"extract_s": round(time.monotonic() - t_start, 2)}
+
+    project_path = Path(req.project) if req.project else default_project_path(media)
+    proj = open_or_create_project(project_path, media.stem)
+    try:
+        with proj.tx():
+            source_id = proj.add_source(media, fingerprint(media), probe_json(info))
+        settings = dict(preset.settings)
+        settings["language"] = req.language
+        if req.initial_prompt:
+            settings["initial_prompt"] = req.initial_prompt
+        if req.hotwords:
+            settings["hotwords"] = req.hotwords
+        run_id = proj.start_run(
+            source_id=source_id, stream_index=stream.index,
+            range_start_ticks=seg_tb.from_seconds_exact(start),
+            range_end_ticks=seg_tb.from_seconds_exact(audio.origin + audio.duration),
+            tb=seg_tb, engine=eng.id, model=model.id, preset=preset.id,
+            settings=settings, audio=audio.to_json())
+
+        threads = _cpu_threads(req.threads)
+        raw_events: list[dict] = []
+        backend: dict = {}
+
+        def on_event(ev: dict) -> None:
+            kind = ev.get("event")
+            if kind == "progress":
+                progress(0.10 + 0.88 * float(ev.get("fraction", 0)), ev.get("stage", "recognising"))
+            elif kind == "segment":
+                raw_events.append(ev)
+            elif kind == "info" and "backend" in ev:
+                backend.update(ev["backend"])
+
+        try:
+            request = _build_request(eng.id, model, audio, settings, threads, cfg, cancel, progress)
+            t_asr = time.monotonic()
+            done = run_worker(eng.python, eng.worker, request, on_event, cancel, threads=threads)
+            timings["asr_s"] = round(time.monotonic() - t_asr, 2)
+        except Cancelled:
+            proj.finish_run(run_id, "cancelled")
+            raise
+        except Exception as exc:
+            proj.finish_run(run_id, "failed", backend, error=str(exc)[:2000])
+            raise
+
+        backend.update(done.get("backend") or {})
+        backend["usage"] = done.get("usage")
+        backend["rtf"] = done.get("rtf")
+        backend["threads"] = threads
+        result = _store_results(proj, run_id, source_id, stream.index, seg_tb, audio, raw_events,
+                                settings, start, audio.origin + audio.duration)
+        proj.finish_run(run_id, "done", backend, model_version=done.get("model_version"))
+        proj.checkpoint()
+        progress(1.0, "done")
+        timings["total_s"] = round(time.monotonic() - t_start, 2)
+        return TranscribeResult(project=project_path, source_id=source_id, run_id=run_id,
+                                stream_index=stream.index, segments=result[0], flagged=result[1],
+                                backend=backend, timings=timings, replaced=result[2],
+                                kept_manual=result[3])
+    finally:
+        proj.close()
+
+
+def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAudio, settings: dict,
+                   threads: int, cfg: dict, cancel, progress) -> dict:
+    if engine_id == "faster-whisper":
+        req = {k: v for k, v in settings.items() if k not in {"flag_review"}}
+        req.update({"mode": "transcribe", "audio": str(audio.path), "model": model.path, "threads": threads})
+        return req
+    if engine_id == "reazonspeech-k2":
+        spans = run_vad(audio, settings.get("vad_parameters", {}), cfg, cancel, threads)
+        progress(0.10, "speech regions found")
+        return {"audio": str(audio.path), "model": model.files, "threads": threads, "spans": spans,
+                "decoding_method": settings.get("decoding_method", "modified_beam_search"),
+                "max_active_paths": settings.get("max_active_paths", 8)}
+    raise RuntimeError(f"no request builder for {engine_id}")
+
+
+def run_vad(audio: ExtractedAudio, vad_parameters: dict, cfg: dict | None = None,
+            cancel: threading.Event | None = None, threads: int | None = None) -> list[list[int]]:
+    """Silero VAD (bundled with faster-whisper) -> speech spans in samples, cached."""
+    cache = audio.path.with_suffix(".vad.json")
+    key = json.dumps(vad_parameters, sort_keys=True)
+    if cache.is_file():
+        data = json.loads(cache.read_text())
+        if data.get("key") == key:
+            return data["spans"]
+    fw = engines.engine("faster-whisper", cfg)
+    if not fw.available:
+        raise RuntimeError("Silero VAD needs the faster-whisper worker environment")
+    spans: list = []
+
+    def on_event(ev):
+        if ev.get("event") == "vad":
+            spans.extend(ev["spans"])
+
+    run_worker(fw.python, fw.worker, {"mode": "vad", "audio": str(audio.path),
+                                      "vad_parameters": vad_parameters}, on_event, cancel, threads=threads)
+    cache.write_text(json.dumps({"key": key, "spans": spans}))
+    return spans
+
+
+def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int, seg_tb: TimeBase,
+                   audio: ExtractedAudio, raw_events: list[dict], settings: dict,
+                   range_start: Fraction, range_end: Fraction) -> tuple[int, int, int, int]:
+    sr = audio.sample_rate
+    max_sample = audio.num_samples
+
+    def to_ticks(t: float) -> int:
+        sample = min(max(0, round(t * sr)), max_sample)
+        return seg_tb.from_seconds_exact(audio.sample_to_seconds(sample))
+
+    n = flagged = replaced = kept = 0
+    with proj.edit("Recognition run") as g:
+        # replace untouched machine segments in the range; keep edited/approved ones
+        lo, hi = range_start, range_end
+        manual = []
+        for old in proj.segments(source_id):
+            if old.stream_index != stream_index or old.end <= lo or old.start >= hi:
+                continue
+            if old.review_state in ("new", "flagged") and not old.locks:
+                before = old.snapshot()
+                old.deleted = True
+                g.update(old, before)
+                replaced += 1
+            else:
+                manual.append(old)
+                kept += 1
+        for seq, ev in enumerate(raw_events):
+            s_ticks = to_ticks(ev["start"])
+            e_ticks = to_ticks(ev["end"])
+            if e_ticks <= s_ticks:
+                e_ticks = s_ticks + seg_tb.from_seconds_exact(Fraction(1, sr))
+            words = []
+            for w in ev.get("words") or []:
+                wd = dict(w)
+                wd["start_ticks"] = to_ticks(w["start"]) if w.get("start") is not None else None
+                wd["end_ticks"] = to_ticks(w["end"]) if w.get("end") is not None else None
+                words.append(wd)
+            metrics = {k: ev.get(k) for k in ("avg_logprob", "no_speech_prob", "compression_ratio",
+                                              "temperature", "tokens")}
+            text = (ev.get("text") or "").strip()
+            raw_id = proj.add_raw_segment(run_id, seq, s_ticks, e_ticks, seg_tb, text, words, metrics)
+            fl = flags.review_flags(text, float(ev["start"]), float(ev["end"]), metrics, ev.get("words") or [])
+            s_sec, e_sec = seg_tb.to_seconds(s_ticks), seg_tb.to_seconds(e_ticks)
+            if any(m.start < e_sec and m.end > s_sec for m in manual):
+                fl.append({"code": "overlaps_manual", "heuristic": False,
+                           "detail": "overlaps a line you edited or approved; compare before replacing"})
+            seg = Segment(id=new_id(), source_id=source_id, stream_index=stream_index,
+                          start_ticks=s_ticks, end_ticks=e_ticks, tb_num=seg_tb.num, tb_den=seg_tb.den,
+                          text_ja=text, run_id=run_id, raw_segment_id=raw_id, flags=fl,
+                          review_state="flagged" if fl else "new", seq=seq)
+            g.insert(seg)
+            n += 1
+            flagged += bool(fl)
+    return n, flagged, replaced, kept
