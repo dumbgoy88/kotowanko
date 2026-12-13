@@ -40,6 +40,7 @@ class TranscribeRequest:
     threads: int | None = None
     subtitle_split: bool = True
     vad_clip: bool = True
+    candidate_only: bool = False  # store raw evidence only; never create or replace lines
 
 
 @dataclass
@@ -169,7 +170,7 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
         backend["rtf"] = done.get("rtf")
         backend["threads"] = threads
         speech_spans = None
-        if settings.get("vad_clip", True):
+        if settings.get("vad_clip", True) and not req.candidate_only:
             progress(0.985, "checking speech timing")
             try:
                 speech_spans = run_vad(audio, CLIP_VAD, cfg, cancel, threads)
@@ -178,7 +179,8 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
             except Exception as exc:  # timing refinement is optional; recognition result stands
                 backend["vad_clip_error"] = str(exc)[:300]
         result = _store_results(proj, run_id, source_id, stream.index, seg_tb, audio, raw_events,
-                                settings, start, audio.origin + audio.duration, speech_spans)
+                                settings, start, audio.origin + audio.duration, speech_spans,
+                                store_segments=not req.candidate_only)
         proj.finish_run(run_id, "done", backend, model_version=done.get("model_version"))
         proj.checkpoint()
         progress(1.0, "done")
@@ -235,7 +237,7 @@ def run_vad(audio: ExtractedAudio, vad_parameters: dict, cfg: dict | None = None
 def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int, seg_tb: TimeBase,
                    audio: ExtractedAudio, raw_events: list[dict], settings: dict,
                    range_start: Fraction, range_end: Fraction,
-                   speech_spans: list | None = None) -> tuple[int, int, int, int]:
+                   speech_spans: list | None = None, store_segments: bool = True) -> tuple[int, int, int, int]:
     sr = audio.sample_rate
     max_sample = audio.num_samples
 
@@ -252,7 +254,7 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
         # replace untouched machine segments in the range; keep edited/approved ones
         lo, hi = range_start, range_end
         manual = []
-        for old in proj.segments(source_id):
+        for old in (proj.segments(source_id) if store_segments else []):
             if old.stream_index != stream_index or old.end <= lo or old.start >= hi:
                 continue
             if old.review_state in ("new", "flagged") and not old.locks:
@@ -283,6 +285,9 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
                                               "temperature", "tokens")}
             text = (ev.get("text") or "").strip()
             raw_id = proj.add_raw_segment(run_id, seq, s_ticks, e_ticks, seg_tb, text, words, metrics)
+            if not store_segments:
+                n += 1
+                continue
             if settings.get("subtitle_split", True):
                 pieces = segmentation.segment(ev.get("text") or "", ev.get("words") or [],
                                               float(ev["start"]), float(ev["end"]), seg_settings)

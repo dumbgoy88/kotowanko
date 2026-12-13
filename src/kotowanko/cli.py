@@ -601,6 +601,21 @@ def cmd_batch(args) -> int:
     return _run_subtitle_jobs(args, files, langs)
 
 
+def cmd_crosscheck(args) -> int:
+    from .services.crosscheck import crosscheck_project
+    cancel, previous = _cancel_on_sigint()
+    try:
+        res = crosscheck_project(Path(args.project), args.preset, args.threshold, _progress_printer(args), cancel)
+    except Cancelled:
+        return EXIT_CANCEL
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    _print(args, [r.to_json() for r in res], "\n".join(
+        f"checked {r.lines_checked} lines: {r.lines_changed} corrected ({r.replacements} words), "
+        f"{r.disagreements} other disagreements flagged" for r in res))
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kotowanko", description="ことわんこ！ Japanese transcription workstation")
     p.add_argument("--version", action="version", version=f"kotowanko {__version__}")
@@ -765,6 +780,13 @@ def build_parser() -> argparse.ArgumentParser:
     ba.add_argument("--languages", help="comma list to export (default: the target, or ja)")
     _job_args(ba)
     ba.set_defaults(func=cmd_batch)
+
+    cc = sub.add_parser("crosscheck", parents=[common],
+                        help="second recogniser fixes words the first was unsure about (evidence kept)")
+    cc.add_argument("project")
+    cc.add_argument("--preset", default="reazon")
+    cc.add_argument("--threshold", type=float, default=0.5, help="replace only below this word probability")
+    cc.set_defaults(func=cmd_crosscheck)
 
     s = sub.add_parser("segments", parents=[common], help="list a project's segments")
     s.add_argument("project")
