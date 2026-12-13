@@ -137,6 +137,10 @@ class SegmentTable(QTableView):
             Qt.Key_Comma: "frame_back", Qt.Key_Period: "frame_fwd", Qt.Key_T: "translate"}
 
     def keyPressEvent(self, ev) -> None:
+        if ev.modifiers() in (Qt.NoModifier, Qt.KeypadModifier) and Qt.Key_1 <= ev.key() <= Qt.Key_9:
+            self.key_action.emit(f"candidate:{ev.key() - Qt.Key_1}")
+            ev.accept()
+            return
         if ev.modifiers() in (Qt.NoModifier, Qt.KeypadModifier) and ev.key() in self.KEYS:
             self.key_action.emit(self.KEYS[ev.key()])
             ev.accept()
@@ -644,8 +648,10 @@ class TranscribePage(QWidget):
                 self.raw_label.setText(f"Raw ({run['model']}): {raw['text']}" + ("" if not same else "  · unchanged"))
             else:
                 self.raw_label.setText("")
-            self.flags_label.setText("\n".join(("heuristic · " if f.get("heuristic") else "") +
-                                               f.get("detail", f["code"]) for f in seg.flags))
+            lines = [("heuristic · " if f.get("heuristic") else "") + f.get("detail", f["code"]) for f in seg.flags]
+            for k, c in enumerate(self._candidates(seg)[:9]):
+                lines.append(f"[{k + 1}] {c['text']}   ({c.get('engine', '?')}; press {k + 1} in the list to use)")
+            self.flags_label.setText("\n".join(lines))
         self.romaji_label.setText(self._romaji_for(seg))
         tr = (seg.translations.get(self.target) if seg else None) or {}
         self.en_editor.setPlainText(tr.get("text", "") if isinstance(tr, dict) else "")
@@ -711,6 +717,30 @@ class TranscribePage(QWidget):
                 self.editor.setPlainText(raw["text"])
                 self.editor.setFocus()
 
+    def _candidates(self, seg) -> list[dict]:
+        out = []
+        for c in (seg.formatting.get("candidates") or []):
+            if c.get("text") and c["text"] != seg.text_ja:
+                out.append(c)
+        if seg.raw_segment_id and self.project:
+            raw = self.project.raw_segment(seg.raw_segment_id)
+            if raw is not None:
+                span = seg.formatting.get("raw_span")
+                rt = raw["text"].strip()
+                original = rt[span[0]:span[1]].strip() if span else rt
+                if original and original != seg.text_ja and all(c["text"] != original for c in out):
+                    out.insert(0, {"text": original, "engine": "original recognition"})
+        return out
+
+    def use_candidate(self, k: int) -> None:
+        if not self.current or not self.project:
+            return
+        cands = self._candidates(self.current)
+        if k < len(cands):
+            self.editor.setPlainText(cands[k]["text"])
+            self.commit_edit(advance=False)
+            self.status.emit(f"Used alternative {k + 1} ({cands[k].get('engine', '')}). Ctrl+Z undoes it.")
+
     def move(self, delta: int) -> None:
         row = self.table.currentIndex().row()
         new = max(0, min(self.model.rowCount() - 1, row + delta))
@@ -759,6 +789,8 @@ class TranscribePage(QWidget):
             self.editor.moveCursor(self.editor.textCursor().MoveOperation.End)
         elif action == "translate":
             self.start_translation(only_current=True)
+        elif action.startswith("candidate:"):
+            self.use_candidate(int(action.split(":")[1]))
         elif action == "frame_back":
             self.player.frame_step(back=True)
         elif action == "frame_fwd":
