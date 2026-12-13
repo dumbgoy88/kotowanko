@@ -1460,7 +1460,7 @@ class SettingsPage(QWidget):
                              "Edits are already saved. 0 = never.")
         rf.addRow("Unload model and close when unused for", self.idle)
         lay.addWidget(res)
-        info = QGroupBox("Storage & privacy")
+        info = QGroupBox("Storage && privacy")
         il = QVBoxLayout(info)
         lbl = QLabel(f"Projects: {paths.projects_dir()}\nAudio cache: {paths.audio_cache_dir()}\n"
                      f"Config: {paths.config_path()}\n\nKotowanko sends nothing over the network, with one exception "

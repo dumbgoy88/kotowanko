@@ -1,5 +1,23 @@
 # Progress
 
+## 2026-12-13 — newcomer documentation and Linux packaging
+
+- Reworked README.md and added docs/INSTALL.md, docs/USAGE.md and docs/PACKAGING.md.
+  Regenerate docs/screenshots/ with `.venv/bin/python scripts/make_screenshots.py`.
+  The offscreen sample is imported SRT with manual translations and isolated settings.
+- `./packaging/appimage/build.sh` produced the ignored dist/Kotowanko-x86_64.AppImage
+  (129,890,808 bytes). Version, CLI doctor with and without inference, sample romanisation
+  and a five-second offscreen launch passed. Doctor used a synthetic tone on all three
+  installed models. Hardware playback and fresh distribution installs were not tested.
+- Flatpak JSON, source references, wheel hashes, desktop entry, desktop ID and XML syntax
+  checked. No SDK or flatpak-builder installed, so no build. AppStream validation failed
+  on missing metadata license. No license selected. The project lacks a LICENSE file
+  despite the MIT field in pyproject.toml.
+- Last suite command `.venv/bin/python -m pytest -o addopts="" -q` passed 402, skipped 1.
+- Next task is to confirm project and metadata licenses, then validate the metainfo again
+  and build packaging/flatpak/io.github.dumbgoy88.Kotowanko.json on a Freedesktop 25.08
+  SDK host. Check sandbox worker execution, codecs and the managed translation runtime.
+
 ## Session 1e — 2026-12-13: automatic series name glossary (user request)
 - Ministral-3-14B was deleted at the user's request: 9.6 GB weights and the config entry. PLaMo-31B was declined
   because the reported gain is too small.

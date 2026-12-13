@@ -1,156 +1,102 @@
 # ことわんこ！ · Kotowanko 🐾
 
-*聞いて、書いて、しっぽを振る。 — Listen, write, and wag your tail.*
+Make English subtitles from Japanese video or audio on Linux, even if you don't
+speak Japanese. Once the [local models are installed](docs/INSTALL.md), pick an
+episode or a whole season and let Kotowanko transcribe, translate and save SRT
+files. You can review the results later.
 
-A Linux-only desktop workstation for Japanese transcription, review and subtitle
-export. Recognition runs locally, and nothing leaves the machine.
+![Home with the Make subtitles panel](docs/screenshots/home.png)
 
-**Status: milestone 1 done; milestone 2 mostly done** (local translation, encodings, romaji/readings).
-See [PROGRESS.md](PROGRESS.md) and [ROADMAP.md](ROADMAP.md). The dictionary, ASS output, muxing and
-burn-in are **not implemented yet** and are hidden in the UI.
+## First subtitles
 
-## What works today
+**[Install on Linux](docs/INSTALL.md)** · [Build an AppImage or Flatpak](docs/PACKAGING.md)
 
-- Open a video or audio file (drag and drop or a native dialog), pick the audio track
-  and time range, and run a local recognizer:
-  - Whisper large-v3 and small via faster-whisper (CTranslate2, CPU int8).
-  - ReazonSpeech k2 v2 via sherpa-onnx, segmented with Silero VAD.
-- Timed Japanese lines with heuristic review flags: loops, silence hallucinations,
-  suspect stock phrases, density, language shift and weak words.
-- Click a line to seek, double-click to play it, loop, adjust pre/post-roll and speed,
-  and step frames. Embedded libmpv playback works on Wayland.
-- Correct a line (Ctrl+Enter saves and advances) or approve/defer it. Undo/redo
-  survives restarts, and the immutable raw recognition is shown beside every edit.
-- Autosave: every edit is a SQLite transaction, so a crash loses at most the edit in flight.
-- Export UTF-8 SRT and TXT. Each export is read back and checked automatically.
-- Local translation with PLaMo-3-translate on your GPU, or any local OpenAI-compatible server.
-  Approved and manual lines are never overwritten, and problems are flagged ⚑.
-- Romaji in modified or traditional Hepburn, Kunrei or Nihon-shiki, with macron, circumflex,
-  kana-faithful or ASCII long vowels. Also hiragana and katakana. Uses UniDic 3.1.
-- Pasted text and TXT/SRT in UTF-8, UTF-16, CP932/Shift-JIS, EUC-JP or ISO-2022-JP.
-- The CLI uses the same services as the GUI: `doctor`, `models list|translators|add-translator|
-  import-runtime|get-unidic`, `presets`, `probe`, `transcribe`, `translate`, `romanize`, `export`,
-  `segments`, `edit`.
+You'll need FFmpeg, mpv/libmpv, Japanese fonts and separate recognition and
+translation environments. Recognition uses the CPU. A GPU is recommended for
+translation. Allow space for the weights below, Python environments and audio
+cache. For RAM planning, measured worker peaks were 0.96 GiB for ReazonSpeech
+and 3.05 GiB for Whisper large-v3, plus the desktop and other processes.
+The tested PLaMo setup used about 5.2 GiB of additional VRAM.
+See [benchmarks](BENCHMARKS.md) and [model notes](MODEL_RESEARCH.md).
 
-## The easy way
+**Desktop** — Run `./scripts/kotowanko-gui` from the checkout. On **Home**,
+leave **English** checked, click **Make subtitles…** and select your files.
+For `Episode 01.mkv` you get `Episode 01.en.srt` beside the video. The video
+stays untouched. Choose **Replace existing subtitle files** only to replace an
+earlier export.
 
-In the GUI's Home page, click **🎬 Make subtitles…**, pick one or more episodes, and you get
-`Episode.en.srt` next to each video. mpv, VLC, Plex and Jellyfin load these automatically.
-On the command line:
+**Terminal** — With the app environment activated, try one of these commands.
+Use `--output-dir` for read-only media folders.
 
 ```fish
-./scripts/kotowanko subtitle "Episode 01.mkv"                    # → Episode 01.en.srt
-./scripts/kotowanko subtitle *.mkv --languages en,ja,romaji
-./scripts/kotowanko batch ~/Videos/Season01 --translate en
+kotowanko subtitle "Episode 01.mkv" --output-dir ~/Subtitles
+kotowanko batch ~/Videos/Season01 --translate en --languages en,ja,romaji --output-dir ~/Subtitles
+kotowanko names list "Episode 01.mkv"
+kotowanko names set ハル Haru --input "Episode 01.mkv"
 ```
 
-Running it again on the same episode reuses the project. Lines you corrected are kept, and only
-missing or stale translations are redone. Pass `--overwrite` to replace existing files.
+Reruns reuse saved projects and fill missing or stale machine translations.
+Manual and approved translations are protected. Use `--overwrite` to replace
+existing subtitle files.
 
-## Quick start (fish)
+## Review and learn
 
-```fish
-cd ~/Projects/translationsuite
-./scripts/setup.fish            # project venv only; add --desktop for a menu entry
-./scripts/kotowanko doctor      # tools, GPU, engines, and a small real inference
-./scripts/kotowanko-gui         # GUI
-./scripts/kotowanko transcribe episode.mkv --language ja --preset accurate \
-    --start 3:00 --end 5:00 --export srt --export txt --output-dir ~/subs
-./scripts/kotowanko export ~/.local/share/kotowanko/projects/episode.koto --format srt
-./scripts/kotowanko translate episode.ja.srt --target en --provider local --export srt
-./scripts/kotowanko romanize episode.ja.srt --system hepburn          # → episode.romaji.srt
-./scripts/kotowanko romanize --text 昨日、学校に行かなかった。          # → Kinō, gakkō ni ikanakatta.
-```
+- **Transcribe** a track or time range, seek to a line, loop it or step through
+  frames. Compare edits with the original recognition and check heuristic flags.
+  SQLite projects save edits and undo history across restarts.
+- **Translate Text** accepts pasted Japanese, TXT and SRT, including legacy
+  Japanese encodings. You can use PLaMo or a local OpenAI-compatible server.
+- **Read along** in hiragana, katakana or romaji with selectable systems and
+  long-vowel styles. Export UTF-8 SRT or TXT with automatic read-back checks.
+- **Names…** keeps a glossary for each series. Your spellings take priority.
+  Established names can also guide ReazonSpeech.
+- **Display timing** gives recognised lines extra reading time at SRT export.
+  Stored times stay intact. Imported subtitles keep their timing by default.
+- **Idle shutdown** unloads the managed translator after three hours of disuse.
+  The GUI also closes after three idle hours. Jobs and playback count as use.
+  Change **Settings → Resources** to zero to disable it.
 
-Exit codes are 0 for ok, 1 for an error, 2 for usage, 3 for a missing resource,
-4 for a failed verification and 130 for a cancelled run. Every command accepts `--json`.
+[More on names, timing, shortcuts and storage](docs/USAGE.md)
 
-## Requirements
+### Sample project
 
-CachyOS/Arch with `ffmpeg`, `mpv` (libmpv), `uv` and Noto CJK fonts. Recognition
-reuses existing Python environments, configured in `~/.config/kotowanko/config.json`:
+Handwritten Japanese imported from SRT with manual English translations and
+UniDic readings. No recognition was run. The offscreen editor has no video.
 
-```json
-{"workers": {"faster-whisper": {"python": "~/.venvs/whisper/bin/python"},
-             "reazonspeech-k2": {"python": "~/.venvs/reazonspeech/bin/python"}}}
-```
+![Sample project in the editor with Japanese, English and romaji](docs/screenshots/editor.png)
 
-Weights are discovered in `~/.cache/huggingface/hub` and in any `model_dirs` you configure.
-Kotowanko never downloads models on its own.
+| Series names | Settings in dark mode |
+| --- | --- |
+| ![Sample glossary](docs/screenshots/names.png) | ![Settings](docs/screenshots/settings.png) |
 
-## Data locations
+[Reproduce these screenshots](scripts/make_screenshots.py)
 
-| What | Where |
-|---|---|
-| Projects (`*.koto`, SQLite) | `~/.local/share/kotowanko/projects/` |
-| Extracted audio cache | `~/.cache/kotowanko/audio/` (safe to delete) |
-| Config | `~/.config/kotowanko/config.json` |
+## Models and privacy
 
-Source media is only ever read. Exports refuse to overwrite files without an explicit choice.
+| Component | Installed size | License |
+| --- | --- | --- |
+| ReazonSpeech k2 v2 · one-step subtitles | 0.57 GiB | Apache-2.0 |
+| Whisper via faster-whisper · small / large-v3 | 0.45 / 2.88 GiB | MIT |
+| Silero VAD · included with faster-whisper | under 3 MB | MIT |
+| PLaMo-3-translate 8B Q4_K_M | 4.92 GiB | PLaMo Community License · non-commercial use permitted, check terms |
+| UniDic 3.1.0 · readings and names | 775 MiB | Distributor offers BSD, LGPL or GPL |
 
-## Names stay consistent
+After setup, the local workflow runs fully offline. The only online feature
+in that workflow is optional **Names… → Look up cast online…**. AniList gets
+the title you confirm or the show ID you select. Audio, video and subtitles
+stay local. The [CLI lookup](docs/USAGE.md) sends the requested title immediately.
+Setup downloads, including the explicit UniDic installer, need internet access.
+Configuring a trusted non-local translator would send text to that server.
+See [Network surface](ARCHITECTURE.md#network-surface).
 
-Kotowanko finds character and other names in every episode of a series and gives them to the translator,
-so ハル is "Haru" in episode 1 and in episode 9. This needs no setup.
+## Status
 
-- **How names are found:** dictionary name tags, names followed by an honorific (〜くん, 〜さん, 社長…) and repetition
-  across episodes. Each found name gets a heuristic confidence label.
-- **Where the English spelling comes from:** how the translator already wrote the name in context, or for names written in
-  katakana, a subtitle-style romanisation (Tennoji, Yuki, no macrons).
-- **Episode order:** batches recognise all episodes first, so episode 1 already benefits from names found in episode 7.
-- **Recognition hints:** well-established names are also given to ReazonSpeech as hotwords. In tests this fixed
-  misheard names such as 岳 → ガク, and left words like 中学 and 大学 alone. Hotwords need stronger evidence than
-  translation hints: your own entries, high confidence, or seen in at least two episodes. When an episode is
-  first recognised before a name is known, it is recognised once more, about 50 s of CPU time. Episodes you have
-  already edited are never re-recognised automatically.
-- **Fixing a spelling:** use **Names…** in the editor, or the command line:
+Early but usable. Recognition, local translation, the editor, romaji/kana, SRT/TXT export, one-step
+subtitles and batches, and the series name glossary work. Not built yet, so hidden in the app: the offline
+dictionary (JMdict), ASS/VTT output, muxing and burn-in, and ASS import. See the [roadmap](ROADMAP.md).
 
-```fish
-./scripts/kotowanko names list "Episode 01.mkv"
-./scripts/kotowanko names set ガク Gaku --input "Episode 01.mkv"     # yours is never overwritten
-./scripts/kotowanko names off 桐 --input "Episode 01.mkv"
-```
+## Project
 
-**Official cast list (optional, online).** In **Names…**, click **Look up cast online…**, or on the command line:
-
-```fish
-./scripts/kotowanko names lookup "Episode 01.mkv"                       # search; sends only the title
-./scripts/kotowanko names lookup "Episode 01.mkv" --anilist-id 169315    # import that show's cast
-```
-
-This asks [AniList](https://anilist.co) for the official cast of an anime. It's the only time Kotowanko
-contacts the internet, and only when you start it. Only the title you confirm is sent. The cast lookup:
-
-- adds full names in Japanese order, given names, the katakana spellings that speech recognition writes, and
-  nicknames (ガク → Gaku, 桐姫 → Kirihime);
-- switches off names that are also ordinary words (桜, cherry blossom) until you switch them on;
-- gives main and supporting characters to recognition as hotwords;
-- never changes your own entries.
-
-Live-action shows are not on AniList.
-
-**Kanji names without English** can be romanised from the dictionary reading. This is a per-series switch
-(*Romanise kanji names…* in **Names…**, or `names build --romanize-kanji on`). It is off by default because
-readings are guesses: 岳 can be Gaku or Takeshi. If the translator already rendered a name's lines and never used
-the guessed reading, that guess stays off.
-
-Lists live in `~/.local/share/kotowanko/glossaries/`, one per series. The series name comes from the file name
-(`[Group] Show - 01 (1080p).mkv` gives "Show"). Change it with `kotowanko names series PROJECT NAME`.
-
-## Idle shutdown
-
-Nothing Kotowanko starts stays in memory unused. After **3 hours** without use (`"idle_hours"` in
-`config.json`, or Settings → Resources; 0 = never):
-
-- the translation model is unloaded, which frees about 5 GiB of VRAM. The next translation loads it again in about 3 s;
-- the GUI closes. Keyboard or mouse input, a running job and playback in the built-in player all count
-  as use. A running job always blocks the shutdown. Edits are saved as you make them, so nothing is lost.
-
-Recognition workers already exit as soon as their job ends. Players you open with **Play** are separate programs
-that you close yourself.
-
-## Documentation
-
-[ARCHITECTURE](ARCHITECTURE.md) · [ROADMAP](ROADMAP.md) · [PROGRESS](PROGRESS.md) ·
-[MODEL_RESEARCH](MODEL_RESEARCH.md) · [BENCHMARKS](BENCHMARKS.md) ·
-[TROUBLESHOOTING](TROUBLESHOOTING.md) · [CHANGELOG](CHANGELOG.md) · [AGENTS](AGENTS.md)
+[Troubleshooting](TROUBLESHOOTING.md) · [Architecture](ARCHITECTURE.md) ·
+[Roadmap](ROADMAP.md) · [Progress](PROGRESS.md) · [Changelog](CHANGELOG.md) ·
+[Contributor instructions](AGENTS.md)

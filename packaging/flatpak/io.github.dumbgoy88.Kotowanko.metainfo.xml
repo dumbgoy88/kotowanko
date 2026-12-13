@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.dumbgoy88.Kotowanko</id>
+  <!-- Supply approved metadata and project licenses before publication. -->
+  <name>Kotowanko</name>
+  <summary>Create and review Japanese and English subtitles locally</summary>
+  <description>
+    <p>Transcribe Japanese audio, translate dialogue into English and export
+    SRT subtitles. Review lines alongside their readings, correct names across
+    episodes and return to saved projects.</p>
+    <p>Recognition environments, model weights, the translation runtime and
+    the reading dictionary require separate installation.</p>
+  </description>
+  <launchable type="desktop-id">io.github.dumbgoy88.Kotowanko.desktop</launchable>
+  <url type="homepage">https://github.com/dumbgoy88/kotowanko</url>
+  <content_rating type="oars-1.1"/>
+</component>

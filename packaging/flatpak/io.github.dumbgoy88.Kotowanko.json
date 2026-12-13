@@ -1,0 +1,61 @@
+{
+  "app-id": "io.github.dumbgoy88.Kotowanko",
+  "runtime": "org.freedesktop.Platform",
+  "runtime-version": "25.08",
+  "sdk": "org.freedesktop.Sdk",
+  "command": "kotowanko-gui",
+  "finish-args": [
+    "--socket=wayland", "--socket=fallback-x11", "--share=ipc",
+    "--socket=pulseaudio", "--device=dri",
+    "--filesystem=~/.venvs/whisper:ro", "--filesystem=~/.venvs/reazonspeech:ro",
+    "--filesystem=~/.local/share/uv/python:ro", "--filesystem=~/.cache/huggingface/hub:ro",
+    "--filesystem=xdg-videos:ro"
+  ],
+  "modules": [
+    {
+      "name": "libass",
+      "sources": [
+        {"type": "git", "url": "https://github.com/libass/libass.git", "tag": "0.17.3"}
+      ]
+    },
+    {
+      "name": "libplacebo",
+      "buildsystem": "meson",
+      "config-opts": ["-Dtests=false", "-Ddemos=false"],
+      "sources": [
+        {"type": "git", "url": "https://github.com/haasn/libplacebo.git", "tag": "v7.349.0"}
+      ]
+    },
+    {
+      "name": "mpv",
+      "buildsystem": "meson",
+      "config-opts": ["-Dlibmpv=true", "-Dlua=disabled", "-Dmanpage-build=disabled"],
+      "sources": [
+        {"type": "git", "url": "https://github.com/mpv-player/mpv.git", "tag": "v0.39.0"}
+      ]
+    },
+    {
+      "name": "python-deps",
+      "buildsystem": "simple",
+      "build-commands": ["pip3 install --no-index --no-deps --prefix=/app *.whl"],
+      "sources": ["wheels.json"]
+    },
+    {
+      "name": "kotowanko",
+      "buildsystem": "simple",
+      "build-commands": [
+        "pip3 install --no-index --no-build-isolation --no-deps --prefix=/app .",
+        "install -Dm644 $FLATPAK_ID.desktop /app/share/applications/$FLATPAK_ID.desktop",
+        "install -Dm644 $FLATPAK_ID.metainfo.xml /app/share/metainfo/$FLATPAK_ID.metainfo.xml",
+        "install -Dm644 kotowanko.svg /app/share/icons/hicolor/scalable/apps/$FLATPAK_ID.svg"
+      ],
+      "sources": [
+        {"type": "dir", "path": "../../src/kotowanko", "dest": "src/kotowanko", "skip": ["__pycache__"]},
+        {"type": "file", "path": "../../pyproject.toml"},
+        {"type": "file", "path": "../kotowanko.svg"},
+        {"type": "file", "path": "io.github.dumbgoy88.Kotowanko.desktop"},
+        {"type": "file", "path": "io.github.dumbgoy88.Kotowanko.metainfo.xml"}
+      ]
+    }
+  ]
+}

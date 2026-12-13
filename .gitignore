@@ -19,3 +19,8 @@ dist/
 *.onnx
 *.bin
 !tests/fixtures/*.srt
+
+# Local packaging workspaces and images
+/.flatpak-builder/
+*.AppDir/
+*.AppImage

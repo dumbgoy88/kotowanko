@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Kotowanko
+Comment=Create and review Japanese and English subtitles locally
+Exec=kotowanko-gui %f
+Icon=io.github.dumbgoy88.Kotowanko
+Terminal=false
+Categories=AudioVideo;Video;
+MimeType=video/x-matroska;video/mp4;video/webm;audio/flac;audio/x-wav;audio/mpeg;
+Keywords=Japanese;transcription;subtitles;Whisper;SRT;
