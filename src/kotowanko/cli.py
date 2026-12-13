@@ -67,6 +67,8 @@ def cmd_doctor(args) -> int:
     print(f"FFmpeg:   {ff.get('version', ff.get('error'))}")
     print(f"          compiled HW encoders: {', '.join(ff.get('hw_encoders_compiled', [])) or 'none'} (unverified)")
     print(f"libmpv:   {rep['libmpv']['library'] or 'MISSING'}")
+    mo = rep["morphology"]
+    print(f"Readings: {'UniDic ' + mo.get('dictionary', '') + ' · ' + mo.get('sample', '') if mo['ok'] else 'UNAVAILABLE ' + mo['detail']}")
     for d in rep["gpu"]["vulkan_devices"]:
         print(f"Vulkan:   {d['name']} [{d['driver']}]")
     for d in rep["gpu"]["drm"]:
@@ -378,6 +380,50 @@ def cmd_translate(args) -> int:
     return EXIT_OK
 
 
+def cmd_romanize(args) -> int:
+    from .japanese import morph
+    from .japanese.romaji import Options
+    from .services import importer
+    from .services import romanize as rz
+    ok, where = morph.available()
+    if not ok:
+        print(f"kotowanko: error: morphology unavailable: {where}", file=sys.stderr)
+        return EXIT_MISSING
+    opt = Options(system=args.system, long_vowels=args.long_vowels, capitalize=not args.no_capitalize,
+                  hyphenate_honorifics=not args.no_hyphen)
+    lang = args.kana or "romaji"
+    src = args.input
+    if src == "-" or args.text:
+        text = args.text if args.text else sys.stdin.read()
+        out = rz.kana_text(text, lang) if args.kana else rz.romanize_text(text, opt)
+        _print(args, {"text": text, lang: out, "options": opt.__dict__}, out)
+        return EXIT_OK
+    if src.endswith(".koto"):
+        project = Path(src)
+        if not project.is_file():
+            raise FileNotFoundError(f"project not found: {project}")
+        base_dir = project.resolve().parent
+    else:
+        path = Path(src)
+        if not path.is_file():
+            raise FileNotFoundError(f"not found: {path}")
+        project = importer.import_file(path, Path(args.project) if args.project else None, args.encoding).project
+        base_dir = path.resolve().parent
+    info = rz.romanize_project(project, opt, force=args.force)
+    fmt = args.format or ("txt" if src.endswith((".txt", ".text")) else "srt")
+    with Project.open(project) as proj:
+        sources = proj.sources()
+        sid = sources[0]["id"] if len(sources) == 1 else None
+        dest = Path(args.output) if args.output else (
+            (Path(args.output_dir) if args.output_dir else base_dir) / export_svc.default_name(proj, sid, lang, fmt))
+        res = export_svc.export(proj, fmt, dest, lang, sid, overwrite=args.overwrite).to_json()
+    out = {"project": str(project), **info, "export": res}
+    _print(args, out, f"{info['romanized']} line(s) romanized ({opt.system}, {opt.long_vowels}); "
+                      f"{info['locked_kept']} locked kept\nexported  {res['path']}  "
+                      f"{'verified' if res['verified'] else 'VERIFY FAILED'}: {res['detail']}")
+    return EXIT_OK if res["verified"] else EXIT_VERIFY
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kotowanko", description="ことわんこ！ Japanese transcription workstation")
     p.add_argument("--version", action="version", version=f"kotowanko {__version__}")
@@ -466,6 +512,24 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--output-dir")
     tr.add_argument("--overwrite", action="store_true")
     tr.set_defaults(func=cmd_translate)
+
+    from .japanese.romaji import LONG_STYLES, SYSTEMS
+    rz = sub.add_parser("romanize", parents=[common], help="romaji or kana for a project, SRT, TXT, text or stdin")
+    rz.add_argument("input", nargs="?", default="-", help="project.koto, subtitles.srt, text.txt or - (stdin)")
+    rz.add_argument("--text", help="romanize this string directly")
+    rz.add_argument("--system", default="hepburn", choices=list(SYSTEMS))
+    rz.add_argument("--long-vowels", default="macron", choices=list(LONG_STYLES))
+    rz.add_argument("--kana", choices=["hiragana", "katakana"], help="output kana instead of romaji")
+    rz.add_argument("--no-capitalize", action="store_true")
+    rz.add_argument("--no-hyphen", action="store_true", help="attach honorifics without a hyphen")
+    rz.add_argument("--encoding")
+    rz.add_argument("--project")
+    rz.add_argument("--force", action="store_true", help="recompute current romaji (locked lines are kept)")
+    rz.add_argument("--format", choices=list(export_svc.FORMATS))
+    rz.add_argument("--output")
+    rz.add_argument("--output-dir")
+    rz.add_argument("--overwrite", action="store_true")
+    rz.set_defaults(func=cmd_romanize)
 
     s = sub.add_parser("segments", parents=[common], help="list a project's segments")
     s.add_argument("project")

@@ -155,6 +155,18 @@ def inference_check(model_id: str, sample: Path | None = None, seconds: float = 
     }
 
 
+def _morph_info() -> dict:
+    from .japanese import morph
+    ok, where = morph.available()
+    info = {"ok": ok, "detail": where}
+    if ok:
+        from .services.romanize import romanize_text
+        info["dictionary"] = morph.dictionary_version()
+        info["sample"] = romanize_text("昨日、学校に行かなかった。")
+        info["sample_ok"] = info["sample"] == "Kinō, gakkō ni ikanakatta."
+    return info
+
+
 def run_doctor(inference: bool = False, model_ids: list[str] | None = None,
                sample: Path | None = None) -> dict:
     cfg = paths.load_config()
@@ -163,6 +175,7 @@ def run_doctor(inference: bool = False, model_ids: list[str] | None = None,
     report = {
         "ffmpeg": ffmpeg_info(), "libmpv": libmpv_info(), "gpu": gpu_info(), "memory": memory_info(),
         "storage": storage_info(), "engines": eng, "models": models, "inference": [],
+        "morphology": _morph_info(),
         "network": "Kotowanko makes no network requests; workers run with HF_HUB_OFFLINE=1",
     }
     if inference:

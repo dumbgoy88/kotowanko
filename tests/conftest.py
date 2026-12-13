@@ -5,12 +5,24 @@ from pathlib import Path
 import pytest
 
 
+REAL_UNIDIC = Path.home() / ".local/share/kotowanko/dicts/unidic-3.1.0"
+
+
 @pytest.fixture(autouse=True)
 def isolated_xdg(tmp_path, monkeypatch):
-    """Never touch the user's real config/cache/data during tests."""
+    """Never touch the user's real config/cache/data during tests.
+
+    The (read-only) UniDic dictionary is the one exception: it is 775 MiB and
+    only ever read, so tests reuse it via KOTOWANKO_UNIDIC_DIR when installed.
+    """
     for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
         monkeypatch.setenv(var, str(tmp_path / var.lower()))
+    if (REAL_UNIDIC / "sys.dic").is_file() and "KOTOWANKO_UNIDIC_DIR" not in __import__("os").environ:
+        monkeypatch.setenv("KOTOWANKO_UNIDIC_DIR", str(REAL_UNIDIC))
     yield
+
+
+needs_unidic = pytest.mark.skipif(not (REAL_UNIDIC / "sys.dic").is_file(), reason="UniDic not installed")
 
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")

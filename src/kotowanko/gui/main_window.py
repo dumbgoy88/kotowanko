@@ -266,6 +266,10 @@ class TranscribePage(QWidget):
         self.editor.setFont(f)
         self.editor.setMaximumHeight(110)
         self.editor.installEventFilter(self)
+        self.romaji_label = QLabel("")
+        self.romaji_label.setWordWrap(True)
+        self.romaji_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.romaji_label.setAccessibleName("Romaji")
         self.raw_label = QLabel("")
         self.raw_label.setWordWrap(True)
         self.raw_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -296,6 +300,9 @@ class TranscribePage(QWidget):
         self.export_lang = QComboBox()
         self.export_lang.addItem("Japanese", "ja")
         self.export_lang.addItem("English", "en")
+        self.export_lang.addItem("Romaji", "romaji")
+        self.export_lang.addItem("Hiragana", "hiragana")
+        self.export_lang.addItem("Katakana", "katakana")
         self.export_lang.setToolTip("Language to export")
         for b in (self.tr_missing_btn, self.tr_line_btn, self.tr_approve_btn, self.tr_unload_btn):
             trow.addWidget(b)
@@ -328,6 +335,7 @@ class TranscribePage(QWidget):
         btns.addWidget(self.export_txt)
         ev.addWidget(self.seg_label)
         ev.addWidget(self.editor)
+        ev.addWidget(self.romaji_label)
         ev.addWidget(self.raw_label)
         ev.addWidget(self.flags_label)
         ev.addLayout(btns)
@@ -594,6 +602,7 @@ class TranscribePage(QWidget):
                 self.raw_label.setText("")
             self.flags_label.setText("\n".join(("heuristic · " if f.get("heuristic") else "") +
                                                f.get("detail", f["code"]) for f in seg.flags))
+        self.romaji_label.setText(self._romaji_for(seg))
         tr = (seg.translations.get(self.target) if seg else None) or {}
         self.en_editor.setPlainText(tr.get("text", "") if isinstance(tr, dict) else "")
         if seg is None or not tr:
@@ -735,6 +744,18 @@ class TranscribePage(QWidget):
         if self.info:
             s = self.info.stream(self.stream_combo.currentData())
             self.player.set_audio_track(s.type_index)
+
+    def _romaji_for(self, seg) -> str:
+        if seg is None or not seg.text_ja.strip():
+            return ""
+        try:
+            from ..services import romanize as rz
+            opt = rz.options_from(self.project)
+            text = rz.segment_romaji(seg, opt)
+            mark = "🔒 " if "romaji" in seg.locks else ""
+            return f"{mark}{text}"
+        except Exception as exc:  # morphology missing: say so, keep editing usable
+            return f"(romaji unavailable: {exc})"
 
     # -- translation ---------------------------------------------------------------
     def start_translation(self, only_current: bool) -> None:

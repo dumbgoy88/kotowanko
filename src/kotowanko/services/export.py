@@ -29,14 +29,16 @@ class ExportResult:
         return d
 
 
-def _text_for(seg: Segment, language: str) -> str:
+def _text_for(seg: Segment, language: str, project: Project | None = None) -> str:
     if language == "ja":
         return seg.text_ja
-    if language == "romaji":
-        return seg.romaji or ""
+    if language in ("romaji", "hiragana", "katakana"):
+        from . import romanize as rz
+        if language == "romaji":
+            return rz.segment_romaji(seg, rz.options_from(project))
+        return rz.kana_text(seg.text_ja, language, seg.reading_overrides)
     tr = seg.translations.get(language) or {}
     return tr.get("text", "") if isinstance(tr, dict) else str(tr)
-
 
 def default_name(project: Project, source_id: str | None, language: str, fmt: str) -> str:
     stem = project.get_meta("title") or project.path.stem
@@ -71,15 +73,15 @@ def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_
     if segment_ids is not None:
         wanted = set(segment_ids)
         segs = [s for s in segs if s.id in wanted]
-    if language != "ja" and not any(_text_for(s, language) for s in segs):
+    if language not in ("ja", "romaji", "hiragana", "katakana") and not any(_text_for(s, language) for s in segs):
         raise ProjectError(f"no {language} text in this project yet")
-    rows = [(s.start, s.end, _text_for(s, language)) for s in segs]
+    rows = [(s.start, s.end, _text_for(s, language, project)) for s in segs]
     untimed = any(s.formatting.get("untimed") for s in segs)
     notes = []
-    if language != "ja":
+    if language not in ("ja", "romaji", "hiragana", "katakana"):
         stale = sum(1 for s in segs if (s.translations.get(language) or {}).get("stale"))
         failed = sum(1 for s in segs if (s.translations.get(language) or {}).get("problems"))
-        missing = sum(1 for s in segs if s.text_ja.strip() and not _text_for(s, language).strip())
+        missing = sum(1 for s in segs if s.text_ja.strip() and not _text_for(s, language, project).strip())
         for n, what in ((stale, "stale"), (failed, "flagged"), (missing, "untranslated")):
             if n:
                 notes.append(f"{n} {what} line(s)")
