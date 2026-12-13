@@ -41,7 +41,9 @@ def _text_for(seg: Segment, language: str) -> str:
 def default_name(project: Project, source_id: str | None, language: str, fmt: str) -> str:
     stem = project.get_meta("title") or project.path.stem
     if source_id:
-        stem = Path(project.source(source_id)["path"]).stem
+        src = Path(project.source(source_id)["path"])
+        if not src.name.startswith("pasted-"):  # pasted text: keep the project title
+            stem = src.stem
     for suffix in (".ja", ".jpn", ".jp"):  # Episode01.ja.srt -> Episode01.en.srt
         stem = stem.removesuffix(suffix)
     return f"{stem}.{language}.{fmt}"
