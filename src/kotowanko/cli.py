@@ -334,7 +334,8 @@ def cmd_translate(args) -> int:
         imported = importer.import_file(path, Path(args.project) if args.project else None, args.encoding)
         project = imported.project
     req = trsvc.TranslateRequest(project=project, target=args.target, model=args.model, style=args.style,
-                                 force=args.force, sentence_units=not args.no_sentence_units)
+                                 force=args.force, sentence_units=not args.no_sentence_units,
+                                 context_lines=args.context)
     cancel, previous = _cancel_on_sigint()
     try:
         res = trsvc.translate_project(req, _progress_printer(args), cancel)
@@ -487,7 +488,7 @@ def cmd_evaluate(args) -> int:
     from . import evaluate as ev
     ref = ev.reference_from_ass(_reference_ass(args.reference, args.ref_stream))
     with Project.open(args.project) as proj:
-        hyp = ev.hyp_from_project(proj, args.language)
+        hyp = ev.hyp_from_project(proj, args.language, exclude_flags=set(args.exclude_flags or []))
         runs = proj.runs()
     start = parse_clock(args.start) if args.start else None
     end = parse_clock(args.end) if args.end else None
@@ -618,6 +619,7 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--encoding", help="override detected text encoding (e.g. cp932, euc_jp)")
     tr.add_argument("--project", help="project file to create/use for SRT/TXT input")
     tr.add_argument("--force", action="store_true", help="re-translate current machine lines (never approved/manual)")
+    tr.add_argument("--context", type=int, default=6, help="previous lines given to the translator as context")
     tr.add_argument("--no-sentence-units", action="store_true",
                     help="translate each subtitle piece alone instead of whole recognised sentences")
     tr.add_argument("--export", action="append", choices=list(export_svc.FORMATS))
@@ -654,6 +656,7 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--end")
     ev.add_argument("--window", type=float, default=30.0)
     ev.add_argument("--windows", action="store_true", help="include per-window texts (JSON)")
+    ev.add_argument("--exclude-flags", nargs="*", help="drop lines carrying these flag codes (e.g. no_speech)")
     ev.set_defaults(func=cmd_evaluate)
 
     rs = sub.add_parser("resegment", parents=[common],

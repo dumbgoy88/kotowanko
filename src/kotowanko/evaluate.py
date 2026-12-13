@@ -160,10 +160,14 @@ def reference_from_ass(ass_text: str) -> list[tuple[float, float, str]]:
     return [(e.start_cs / 100, e.end_cs / 100, e.visible_text.replace("\n", " ")) for e in parse_ass(ass_text).dialogue()]
 
 
-def hyp_from_project(project, language: str = "en", display: bool = True) -> list[tuple[float, float, str]]:
+def hyp_from_project(project, language: str = "en", display: bool = True,
+                     exclude_flags: set[str] | None = None) -> list[tuple[float, float, str]]:
     """What a viewer sees: the same display timing as SRT export (merge, min duration, lead-out)."""
     from .services.export import DisplayTiming, display_rows
-    rows = display_rows(project.segments(), language, project, None if display else DisplayTiming.off())
+    segs = project.segments()
+    if exclude_flags:
+        segs = [s for s in segs if not any(f.get("code") in exclude_flags for f in s.flags)]
+    rows = display_rows(segs, language, project, None if display else DisplayTiming.off())
     return [(float(a), float(b), t.replace("\n", " ")) for a, b, t in rows]
 
 

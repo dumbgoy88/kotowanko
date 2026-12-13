@@ -165,7 +165,8 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
                                    session.backend, round(time.monotonic() - t0, 2))
         progress(0.0, "loading translation model")
         ep = session.ensure()
-        translator = make_translator(model, ep, req.target, req.style, req.glossary)
+        translator = make_translator(model, ep, req.target, req.style, req.glossary,
+                                     history_pairs=req.context_lines)
         index = {s.id: i for i, s in enumerate(segs)}
         done = 0
         # group consecutive lines so each chunk carries neighbouring context

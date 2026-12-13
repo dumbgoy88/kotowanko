@@ -199,9 +199,9 @@ class ManagedServer:
 
 
 def make_translator(model: TranslatorModel, endpoint: Endpoint, target: str = "en", style: str = "natural",
-                    glossary: dict | None = None, **kw) -> Translator:
+                    glossary: dict | None = None, history_pairs: int = 6, **kw) -> Translator:
     if model.format == "plamo":
-        return PlamoTranslator(endpoint, target=target)
+        return PlamoTranslator(endpoint, target=target, history_pairs=history_pairs)
     return JsonBatchTranslator(endpoint, target=target, style=style, glossary=glossary, **kw)
 
 
