@@ -16,6 +16,7 @@ from typing import Callable
 from ..media.extract import Cancelled
 from ..project.store import Project, Segment, now
 from ..translate.providers import Endpoint, Item, ProviderError
+from ..translate.units import split_translation
 from ..translate.server import ManagedServer, TranslatorModel, endpoint_for, get_model, make_translator
 
 ProgressFn = Callable[[float, str], None]
@@ -33,6 +34,7 @@ class TranslateRequest:
     glossary: dict = field(default_factory=dict)
     source_id: str | None = None
     context_lines: int = 6
+    sentence_units: bool = True  # translate pieces of one recognised segment together
 
 
 @dataclass
@@ -63,10 +65,34 @@ def needs_translation(seg: Segment, target: str, force: bool) -> str | None:
     tr = seg.translations.get(target)
     if isinstance(tr, dict) and tr.get("state") in PROTECTED_STATES:
         return "protected"  # even an intentionally empty manual translation
-    if isinstance(tr, dict) and tr.get("text"):
+    if isinstance(tr, dict) and (tr.get("text") or tr.get("cont")):
         if not tr.get("stale") and tr.get("state") == "machine" and not tr.get("problems") and not force:
             return "current"
     return None
+
+
+def _units(segs: list[Segment]) -> list[list[Segment]]:
+    """Consecutive pieces cut from the same recognised segment form one translation unit."""
+    units: list[list[Segment]] = []
+    for s in segs:
+        if (units and s.raw_segment_id and units[-1][-1].raw_segment_id == s.raw_segment_id
+                and "raw_span" in s.formatting and "raw_span" in units[-1][-1].formatting):
+            units[-1].append(s)
+        else:
+            units.append([s])
+    return units
+
+
+def _history(prev: list[Segment], target: str) -> list[tuple[str, str]]:
+    pairs = []
+    for unit in _units(prev):
+        trs = [u.translations.get(target) for u in unit]
+        if any(not isinstance(t, dict) or t.get("problems") for t in trs):
+            continue
+        en = " ".join(t["text"] for t in trs if t.get("text"))
+        if en:
+            pairs.append(("".join(u.text_ja for u in unit), en))
+    return pairs
 
 
 class TranslationSession:
@@ -124,6 +150,14 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
                 skipped_c += 1
             elif why is None:
                 todo.append(s)
+        # keep sentence units whole: a stale piece pulls its (unprotected) machine siblings back in
+        todo_ids = {s.id for s in todo}
+        for unit in _units(segs):
+            if any(u.id in todo_ids for u in unit) and len(unit) > 1:
+                for u in unit:
+                    if u.id not in todo_ids and needs_translation(u, req.target, True) is None:
+                        todo_ids.add(u.id)
+        todo = [s for s in segs if s.id in todo_ids]
         flagged: list[dict] = []
         changed: list[str] = []
         if not todo:
@@ -143,27 +177,24 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
                 chunks.append([s])
         for chunk in chunks:
             first = index[chunk[0].id]
-            prev = segs[max(0, first - req.context_lines):first]
-            history = []
-            for p in prev:
-                tr = p.translations.get(req.target)
-                if isinstance(tr, dict) and tr.get("text") and not tr.get("problems"):
-                    history.append((p.text_ja, tr["text"]))
+            history = _history(segs[max(0, first - req.context_lines):first], req.target)
             last = index[chunk[-1].id]
             following = [s.text_ja for s in segs[last + 1:last + 4]]
-            items = [Item(s.id, s.text_ja, s.speaker) for s in chunk]
+            units = _units(chunk) if req.sentence_units else [[s] for s in chunk]
+            by_unit = {u[0].id: u for u in units}
+            items = [Item(u[0].id, "".join(s.text_ja for s in u), u[0].speaker) for u in units]
+            submitted = {s.id: s.text_ja for s in chunk}
             base = done
 
             def sub(f, stage, base=base, n=len(chunk)):
                 progress((base + f * n) / len(todo), stage)
 
-            submitted = {it.id: it.text for it in items}
             try:
                 results = translator.translate(items, history, following, sub, cancel)
             except Cancelled as exc:
-                _save(proj, req, model, getattr(exc, "partial", []), submitted, flagged, changed)
+                _save(proj, req, model, _spread(getattr(exc, "partial", []), by_unit), submitted, flagged, changed)
                 raise
-            done += _save(proj, req, model, results, submitted, flagged, changed)
+            done += _save(proj, req, model, _spread(results, by_unit), submitted, flagged, changed)
         progress(1.0, "done")
         return TranslateResult(req.project, req.target, model.id, done, skipped_p, skipped_c, flagged,
                                session.backend, round(time.monotonic() - t0, 2), changed_during=len(changed))
@@ -171,6 +202,33 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
         proj.close()
         if own:
             session.close()
+
+
+@dataclass
+class _PieceResult:
+    id: str
+    text: str
+    problems: list
+    attempts: int
+    cont: bool = False
+    unit: list | None = None
+    unit_text: str | None = None
+
+
+def _spread(results, by_unit: dict[str, list[Segment]]) -> list[_PieceResult]:
+    """Distribute each unit translation over its pieces (by duration)."""
+    out: list[_PieceResult] = []
+    for r in results:
+        unit = by_unit.get(r.id, [])
+        if len(unit) <= 1:
+            out.append(_PieceResult(r.id, r.text, r.problems, r.attempts))
+            continue
+        parts = split_translation(r.text, [max(0.1, float(s.duration)) for s in unit])
+        ids = [s.id for s in unit]
+        for s, part in zip(unit, parts):
+            out.append(_PieceResult(s.id, part or "", r.problems, r.attempts, cont=part is None,
+                                    unit=ids, unit_text=r.text))
+    return out
 
 
 def _save(proj: Project, req: TranslateRequest, model: TranslatorModel, results, submitted: dict,
@@ -193,6 +251,8 @@ def _save(proj: Project, req: TranslateRequest, model: TranslatorModel, results,
                 "source_text": seg.text_ja, "problems": r.problems, "attempts": r.attempts,
                 "at": now(),
             }
+            if getattr(r, "unit", None):
+                seg.translations[req.target].update(cont=r.cont, unit=r.unit, unit_text=r.unit_text)
             g.update(seg, before)
             saved += 1
             if r.problems:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
 from ..formats.srt import neutralize, parse_srt, write_srt
@@ -40,6 +41,43 @@ def _text_for(seg: Segment, language: str, project: Project | None = None) -> st
     tr = seg.translations.get(language) or {}
     return tr.get("text", "") if isinstance(tr, dict) else str(tr)
 
+@dataclass
+class DisplayTiming:
+    """Viewer-facing timing applied at export (stored times are never changed)."""
+    min_duration: float = 1.0
+    lead_out: float = 0.3
+    gap: float = 0.04  # minimum gap kept before the next subtitle
+
+    @classmethod
+    def off(cls) -> "DisplayTiming":
+        return cls(0.0, 0.0, 0.0)
+
+
+def display_rows(segs: list[Segment], language: str, project: Project | None = None,
+                 timing: DisplayTiming | None = None) -> list[tuple[Fraction, Fraction, str]]:
+    """Rows as shown to viewers: continuation pieces merged, min duration and lead-out applied."""
+    if timing is None:  # machine-timed lines get viewer timing; imported subtitles keep theirs exactly
+        timing = DisplayTiming() if any(s.run_id for s in segs) else DisplayTiming.off()
+    rows: list[list] = []
+    for s in segs:
+        tr = s.translations.get(language) if language not in ("ja", "romaji", "hiragana", "katakana") else None
+        if isinstance(tr, dict) and tr.get("cont") and rows:
+            rows[-1][1] = max(rows[-1][1], s.end)  # continuation: extend the owner subtitle
+            continue
+        rows.append([s.start, s.end, _text_for(s, language, project)])
+    rows = [r for r in rows if (r[2] or "").strip()]
+    lo, mind, gap = (Fraction(timing.lead_out).limit_denominator(1000),
+                     Fraction(timing.min_duration).limit_denominator(1000),
+                     Fraction(timing.gap).limit_denominator(1000))
+    for i, r in enumerate(rows):
+        limit = rows[i + 1][0] - gap if i + 1 < len(rows) else None
+        want = max(r[1] + lo, r[0] + mind)
+        if limit is not None:
+            want = min(want, max(limit, r[1]))  # never shorten below the spoken end
+        r[1] = max(r[1], want)
+    return [(a, b, t) for a, b, t in rows]
+
+
 def default_name(project: Project, source_id: str | None, language: str, fmt: str) -> str:
     stem = project.get_meta("title") or project.path.stem
     if source_id:
@@ -65,7 +103,7 @@ def atomic_write(path: Path, text: str, overwrite: bool = False) -> None:
 
 def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_id: str | None = None,
            overwrite: bool = False, timestamps: bool = False,
-           segment_ids: list[str] | None = None) -> ExportResult:
+           segment_ids: list[str] | None = None, timing: DisplayTiming | None = None) -> ExportResult:
     fmt = fmt.lower()
     if fmt not in FORMATS:
         raise ProjectError(f"format {fmt} not supported yet (available: {', '.join(FORMATS)})")
@@ -88,6 +126,7 @@ def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_
     if fmt == "srt" and untimed:
         raise ProjectError("this project has no timing (imported text); export TXT instead")
     if fmt == "srt":
+        rows = display_rows(segs, language, project, timing)
         fixed = []
         for r in rows:
             t, changed = neutralize(r[2] or "")

@@ -91,6 +91,7 @@ class Token:
     lemma: str = ""
     override: str | None = None  # user reading override (kana)
     offset: int = -1  # character offset of the surface in its line
+    cform: str = ""  # UniDic conjugation form, e.g. 連体形-一般 (attributive) / 終止形-一般 (final)
 
     @property
     def reading(self) -> str:

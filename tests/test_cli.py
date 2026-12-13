@@ -82,7 +82,7 @@ def test_export_and_overwrite(invoke, project, tmp_path, fmt):
     data = dest.read_text(encoding="utf-8")
     if fmt == "srt":
         event, = parse_srt(data)
-        assert (event.start_ms, event.end_ms, event.text) == (1234, 2345, TEXT)
+        assert (event.start_ms, event.end_ms, event.text) == (1234, 2645, TEXT)  # +0.3 s viewer lead-out
     else:
         assert data == TEXT + "\n"
 
@@ -158,3 +158,11 @@ def test_sigint_handler_restored(invoke):
     before = signal.getsignal(signal.SIGINT)
     invoke("transcribe", "clip.mkv", "--preset", "no-such-resource", code=3)
     assert signal.getsignal(signal.SIGINT) is before
+
+
+def test_export_raw_timing(invoke, project, tmp_path):
+    path, _ = project
+    dest = tmp_path / "raw.srt"
+    invoke("export", path, "--format", "srt", "--output", dest, "--raw-timing")
+    event, = parse_srt(dest.read_text(encoding="utf-8"))
+    assert (event.start_ms, event.end_ms) == (1234, 2345)

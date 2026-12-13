@@ -107,6 +107,16 @@ def vram_used_mib() -> int | None:
     return best
 
 
+def _die_with_parent() -> None:
+    """Child-side: own process group, and SIGTERM if Kotowanko dies (no orphaned VRAM)."""
+    import ctypes
+    os.setsid()
+    try:
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+    except OSError:
+        pass
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -150,7 +160,7 @@ class ManagedServer:
         t0 = time.monotonic()
         with open(log, "ab") as fh:
             self.proc = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                         start_new_session=True)
+                                         preexec_fn=_die_with_parent)
         self.endpoint = Endpoint(f"http://127.0.0.1:{port}", self.model.id, timeout=300)
         try:
             wait_ready(self.endpoint, timeout, alive=lambda: self.proc.poll() is None)

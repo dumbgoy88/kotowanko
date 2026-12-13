@@ -11,7 +11,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Callable
 
-from .. import paths
+from .. import paths, segmentation
 from ..asr import engines, flags, presets
 from ..asr.runner import run_worker
 from ..media.extract import Cancelled, ExtractedAudio, extract_audio
@@ -20,6 +20,8 @@ from ..project.store import Project, Segment, new_id
 from ..timebase import ASR_SAMPLE_RATE, TimeBase, segment_timebase
 
 ProgressFn = Callable[[float, str], None]
+# Silero VAD settings used to snap subtitle start/end to actual speech
+CLIP_VAD = {"threshold": 0.35, "min_silence_duration_ms": 250, "speech_pad_ms": 150}
 
 
 @dataclass
@@ -36,6 +38,8 @@ class TranscribeRequest:
     initial_prompt: str | None = None
     hotwords: str | None = None
     threads: int | None = None
+    subtitle_split: bool = True
+    vad_clip: bool = True
 
 
 @dataclass
@@ -126,6 +130,8 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
             settings["initial_prompt"] = req.initial_prompt
         if req.hotwords:
             settings["hotwords"] = req.hotwords
+        settings["subtitle_split"] = req.subtitle_split
+        settings["vad_clip"] = req.vad_clip
         run_id = proj.start_run(
             source_id=source_id, stream_index=stream.index,
             range_start_ticks=seg_tb.from_seconds_exact(start),
@@ -162,8 +168,17 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
         backend["usage"] = done.get("usage")
         backend["rtf"] = done.get("rtf")
         backend["threads"] = threads
+        speech_spans = None
+        if settings.get("vad_clip", True):
+            progress(0.985, "checking speech timing")
+            try:
+                speech_spans = run_vad(audio, CLIP_VAD, cfg, cancel, threads)
+            except Cancelled:
+                raise
+            except Exception as exc:  # timing refinement is optional; recognition result stands
+                backend["vad_clip_error"] = str(exc)[:300]
         result = _store_results(proj, run_id, source_id, stream.index, seg_tb, audio, raw_events,
-                                settings, start, audio.origin + audio.duration)
+                                settings, start, audio.origin + audio.duration, speech_spans)
         proj.finish_run(run_id, "done", backend, model_version=done.get("model_version"))
         proj.checkpoint()
         progress(1.0, "done")
@@ -179,7 +194,8 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
 def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAudio, settings: dict,
                    threads: int, cfg: dict, cancel, progress) -> dict:
     if engine_id == "faster-whisper":
-        req = {k: v for k, v in settings.items() if k not in {"flag_review"}}
+        req = {k: v for k, v in settings.items()
+               if k not in {"flag_review", "subtitle_split", "vad_clip", "segmentation"}}
         req.update({"mode": "transcribe", "audio": str(audio.path), "model": model.path, "threads": threads})
         return req
     if engine_id == "reazonspeech-k2":
@@ -194,8 +210,9 @@ def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAu
 def run_vad(audio: ExtractedAudio, vad_parameters: dict, cfg: dict | None = None,
             cancel: threading.Event | None = None, threads: int | None = None) -> list[list[int]]:
     """Silero VAD (bundled with faster-whisper) -> speech spans in samples, cached."""
-    cache = audio.path.with_suffix(".vad.json")
     key = json.dumps(vad_parameters, sort_keys=True)
+    import hashlib
+    cache = audio.path.with_suffix(f".vad-{hashlib.sha256(key.encode()).hexdigest()[:10]}.json")
     if cache.is_file():
         data = json.loads(cache.read_text())
         if data.get("key") == key:
@@ -217,7 +234,8 @@ def run_vad(audio: ExtractedAudio, vad_parameters: dict, cfg: dict | None = None
 
 def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int, seg_tb: TimeBase,
                    audio: ExtractedAudio, raw_events: list[dict], settings: dict,
-                   range_start: Fraction, range_end: Fraction) -> tuple[int, int, int, int]:
+                   range_start: Fraction, range_end: Fraction,
+                   speech_spans: list | None = None) -> tuple[int, int, int, int]:
     sr = audio.sample_rate
     max_sample = audio.num_samples
 
@@ -225,6 +243,10 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
         sample = min(max(0, round(t * sr)), max_sample)
         return seg_tb.from_seconds_exact(audio.sample_to_seconds(sample))
 
+    seg_settings = segmentation.Settings(**(settings.get("segmentation") or {}))
+    speech = None
+    if speech_spans is not None:
+        speech = [(a / sr, b / sr) for a, b in speech_spans]
     n = flagged = replaced = kept = 0
     with proj.edit("Recognition run") as g:
         # replace untouched machine segments in the range; keep edited/approved ones
@@ -261,16 +283,36 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
                                               "temperature", "tokens")}
             text = (ev.get("text") or "").strip()
             raw_id = proj.add_raw_segment(run_id, seq, s_ticks, e_ticks, seg_tb, text, words, metrics)
-            fl = flags.review_flags(text, float(ev["start"]), float(ev["end"]), metrics, ev.get("words") or [])
-            s_sec, e_sec = seg_tb.to_seconds(s_ticks), seg_tb.to_seconds(e_ticks)
-            if any(m.start < e_sec and m.end > s_sec for m in manual):
-                fl.append({"code": "overlaps_manual", "heuristic": False,
-                           "detail": "overlaps a line you edited or approved; compare before replacing"})
-            seg = Segment(id=new_id(), source_id=source_id, stream_index=stream_index,
-                          start_ticks=s_ticks, end_ticks=e_ticks, tb_num=seg_tb.num, tb_den=seg_tb.den,
-                          text_ja=text, run_id=run_id, raw_segment_id=raw_id, flags=fl,
-                          review_state="flagged" if fl else "new", seq=seq)
-            g.insert(seg)
-            n += 1
-            flagged += bool(fl)
+            if settings.get("subtitle_split", True):
+                pieces = segmentation.segment(ev.get("text") or "", ev.get("words") or [],
+                                              float(ev["start"]), float(ev["end"]), seg_settings)
+            else:
+                pieces = [segmentation.Piece(float(ev["start"]), float(ev["end"]), text, 0, len(text))]
+            for pc in pieces:
+                p_start, p_end, has_speech = pc.start, pc.end, True
+                if speech is not None:
+                    p_start, p_end, has_speech = segmentation.clip_to_speech(pc.start, pc.end, speech)
+                ps, pe = to_ticks(p_start), to_ticks(p_end)
+                if pe <= ps:
+                    pe = min(ps + seg_tb.from_seconds_exact(Fraction(1, sr)), to_ticks(max_sample / sr))
+                    if pe <= ps:
+                        continue
+                pwords = [w for w in (ev.get("words") or [])
+                          if w.get("start") is not None and pc.start - 1e-6 <= float(w["start"]) < pc.end]
+                fl = flags.review_flags(pc.text, p_start, p_end, metrics, pwords)
+                if not has_speech:
+                    fl.append({"code": "no_speech", "heuristic": True,
+                               "detail": "voice detection found no speech here: possible hallucination"})
+                s_sec, e_sec = seg_tb.to_seconds(ps), seg_tb.to_seconds(pe)
+                if any(m.start < e_sec and m.end > s_sec for m in manual):
+                    fl.append({"code": "overlaps_manual", "heuristic": False,
+                               "detail": "overlaps a line you edited or approved; compare before replacing"})
+                seg = Segment(id=new_id(), source_id=source_id, stream_index=stream_index,
+                              start_ticks=ps, end_ticks=pe, tb_num=seg_tb.num, tb_den=seg_tb.den,
+                              text_ja=pc.text.strip(), run_id=run_id, raw_segment_id=raw_id, flags=fl,
+                              review_state="flagged" if fl else "new", seq=n,
+                              formatting={"raw_span": [pc.char_start, pc.char_end]})
+                g.insert(seg)
+                n += 1
+                flagged += bool(fl)
     return n, flagged, replaced, kept

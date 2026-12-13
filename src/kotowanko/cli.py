@@ -20,6 +20,8 @@ from .media.probe import MediaError, probe
 from .project.store import Project, ProjectError
 from .services import export as export_svc
 from .services import transcribe as tsvc
+from fractions import Fraction
+
 from .timebase import fmt_clock, parse_clock
 
 EXIT_OK, EXIT_ERR, EXIT_USAGE, EXIT_MISSING, EXIT_VERIFY, EXIT_CANCEL = 0, 1, 2, 3, 4, 130
@@ -168,7 +170,8 @@ def cmd_transcribe(args) -> int:
         stream_index=args.stream, start=parse_clock(args.start) if args.start else 0,
         end=parse_clock(args.end) if args.end else None, preset=args.preset, model=args.model,
         language=args.language, channel_mode=args.channel, initial_prompt=args.prompt,
-        hotwords=args.hotwords, threads=args.threads)
+        hotwords=args.hotwords, threads=args.threads, subtitle_split=not args.no_split,
+        vad_clip=not args.no_vad_clip)
     cancel, previous = _cancel_on_sigint()
     try:
         res = tsvc.transcribe(req, _progress_printer(args), cancel)
@@ -218,7 +221,9 @@ def cmd_export(args) -> int:
                 base = Path(args.output_dir) if args.output_dir else Path(args.project).resolve().parent
                 dest = base / export_svc.default_name(proj, sid, lang, args.format)
             results.append(export_svc.export(proj, args.format, dest, lang, sid, overwrite=args.overwrite,
-                                             timestamps=args.timestamps).to_json())
+                                             timestamps=args.timestamps,
+                                             timing=export_svc.DisplayTiming.off() if args.raw_timing else None
+                                             ).to_json())
     if args.json:
         _print(args, results)
     else:
@@ -329,7 +334,7 @@ def cmd_translate(args) -> int:
         imported = importer.import_file(path, Path(args.project) if args.project else None, args.encoding)
         project = imported.project
     req = trsvc.TranslateRequest(project=project, target=args.target, model=args.model, style=args.style,
-                                 force=args.force)
+                                 force=args.force, sentence_units=not args.no_sentence_units)
     cancel, previous = _cancel_on_sigint()
     try:
         res = trsvc.translate_project(req, _progress_printer(args), cancel)
@@ -444,6 +449,84 @@ def cmd_get_unidic(args) -> int:
     return EXIT_OK
 
 
+def _reference_ass(ref: str, stream: int | None) -> str:
+    """Read an .ass/.srt file, or extract a subtitle stream from a media file (read-only)."""
+    import subprocess
+    import tempfile
+    path = Path(ref)
+    if not path.is_file():
+        raise FileNotFoundError(f"reference not found: {path}")
+    if path.suffix.lower() in (".ass", ".ssa"):
+        from .text.encoding import read_text
+        return read_text(path).text
+    if path.suffix.lower() == ".srt":
+        from .formats.srt import parse_srt
+        from .text.encoding import read_text
+        ev = parse_srt(read_text(path).text)
+        # minimal ASS wrapper so one code path handles both
+        from .formats.ass import cs_to_ass
+        body = "\n".join(f"Dialogue: 0,{cs_to_ass(e.start_ms // 10)},{cs_to_ass(e.end_ms // 10)},Default,,0,0,0,,"
+                         + e.text.replace("\n", "\\N") for e in ev)
+        return "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n" + body
+    info = probe(path)
+    subs = info.subtitle_streams()
+    if not subs:
+        raise MediaError(f"{path.name} has no subtitle stream")
+    st = info.stream(stream) if stream is not None else next(
+        (s for s in subs if (s.language or "").startswith("en")), subs[0])
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "ref.ass"
+        r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", str(path), "-map", f"0:{st.index}",
+                            "-c:s", "ass", str(out)], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise MediaError(f"could not extract subtitles: {r.stderr[-300:]}")
+        return out.read_text(encoding="utf-8")
+
+
+def cmd_evaluate(args) -> int:
+    from . import evaluate as ev
+    ref = ev.reference_from_ass(_reference_ass(args.reference, args.ref_stream))
+    with Project.open(args.project) as proj:
+        hyp = ev.hyp_from_project(proj, args.language)
+        runs = proj.runs()
+    start = parse_clock(args.start) if args.start else None
+    end = parse_clock(args.end) if args.end else None
+    if start is None or end is None:  # default: the span covered by recognition runs
+        from .timebase import TimeBase
+        spans = [(TimeBase(r["tb_num"], r["tb_den"]).to_seconds(r["range_start_ticks"]),
+                  TimeBase(r["tb_num"], r["tb_den"]).to_seconds(r["range_end_ticks"]))
+                 for r in runs if r["status"] == "done" and r["range_end_ticks"] is not None]
+        if not spans and hyp:
+            spans = [(Fraction(0), Fraction(max(h[1] for h in hyp)))]
+        start = start if start is not None else min(s for s, _ in spans)
+        end = end if end is not None else max(e for _, e in spans)
+    res = ev.evaluate(hyp, ref, float(start), float(end), args.window)
+    tm = ev.timing(hyp, ref, float(start), float(end))
+    out = {**res.to_json(), "timing": tm, "start": float(start), "end": float(end), "window_s": args.window,
+           "reference": args.reference, "language": args.language,
+           "note": "chrF vs one human reference; compare variants, not an absolute accuracy"}
+    if args.windows:
+        out["per_window"] = [{"start": w.start, "chrf": round(w.chrf, 1), "hyp": w.hyp, "ref": w.ref}
+                             for w in res.windows]
+    _print(args, out, f"chrF {res.chrf:.2f} over {len(res.windows)} × {args.window:g}s windows "
+                      f"({float(start):.0f}–{float(end):.0f}s), coverage {res.coverage:.0%}, "
+                      f"hyp/ref chars {res.hyp_chars}/{res.ref_chars}\n"
+                      f"timing: on-screen recall {tm['time_recall']:.0%}, precision {tm['time_precision']:.0%}, "
+                      f"median start offset {tm['start_offset_median_ms']} ms, "
+                      f"{tm['starts_within_500ms']:.0%} of cue starts within 0.5 s")
+    return EXIT_OK
+
+
+def cmd_resegment(args) -> int:
+    from .services.resegment import resegment
+    seg = {k: v for k, v in (("max_dur", args.max_dur), ("max_chars", args.max_chars)) if v is not None}
+    res = resegment(Path(args.project), args.run, split=not args.no_split, vad_clip=not args.no_vad_clip,
+                    seg_settings=seg)
+    _print(args, res.to_json(), f"replaced {res.replaced} line(s) with {res.created} "
+                                f"({res.flagged} flagged); kept {res.kept_manual} edited/approved")
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kotowanko", description="ことわんこ！ Japanese transcription workstation")
     p.add_argument("--version", action="version", version=f"kotowanko {__version__}")
@@ -506,6 +589,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--prompt", help="initial prompt/context hint (names, terms)")
     t.add_argument("--hotwords", help="hotwords hint")
     t.add_argument("--threads", type=int)
+    t.add_argument("--no-split", action="store_true", help="keep the recogniser's long segments")
+    t.add_argument("--no-vad-clip", action="store_true", help="do not snap line timing to detected speech")
     t.add_argument("--export", action="append", choices=list(export_svc.FORMATS), help="also export (repeatable)")
     t.add_argument("--output-dir", help="export directory (default: next to the media)")
     t.add_argument("--overwrite", action="store_true")
@@ -518,6 +603,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--output", help="explicit output file (single language)")
     e.add_argument("--output-dir")
     e.add_argument("--timestamps", action="store_true", help="TXT: prefix timestamps")
+    e.add_argument("--raw-timing", action="store_true",
+                   help="SRT: exact recognised times (no 0.3 s lead-out / 1 s minimum display)")
     e.add_argument("--overwrite", action="store_true")
     e.set_defaults(func=cmd_export)
 
@@ -531,6 +618,8 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--encoding", help="override detected text encoding (e.g. cp932, euc_jp)")
     tr.add_argument("--project", help="project file to create/use for SRT/TXT input")
     tr.add_argument("--force", action="store_true", help="re-translate current machine lines (never approved/manual)")
+    tr.add_argument("--no-sentence-units", action="store_true",
+                    help="translate each subtitle piece alone instead of whole recognised sentences")
     tr.add_argument("--export", action="append", choices=list(export_svc.FORMATS))
     tr.add_argument("--output", help="explicit output file (single export)")
     tr.add_argument("--output-dir")
@@ -554,6 +643,28 @@ def build_parser() -> argparse.ArgumentParser:
     rz.add_argument("--output-dir")
     rz.add_argument("--overwrite", action="store_true")
     rz.set_defaults(func=cmd_romanize)
+
+    ev = sub.add_parser("evaluate", parents=[common],
+                        help="score a project's subtitles against a reference track (chrF per time window)")
+    ev.add_argument("project")
+    ev.add_argument("--reference", required=True, help="media with a subtitle stream, or .ass/.srt")
+    ev.add_argument("--ref-stream", type=int, help="subtitle stream index (default: first English)")
+    ev.add_argument("--language", default="en")
+    ev.add_argument("--start")
+    ev.add_argument("--end")
+    ev.add_argument("--window", type=float, default=30.0)
+    ev.add_argument("--windows", action="store_true", help="include per-window texts (JSON)")
+    ev.set_defaults(func=cmd_evaluate)
+
+    rs = sub.add_parser("resegment", parents=[common],
+                        help="rebuild subtitle lines from stored raw recognition (no re-recognition)")
+    rs.add_argument("project")
+    rs.add_argument("--run", help="run id (default: latest finished)")
+    rs.add_argument("--no-split", action="store_true")
+    rs.add_argument("--no-vad-clip", action="store_true")
+    rs.add_argument("--max-dur", type=float)
+    rs.add_argument("--max-chars", type=int)
+    rs.set_defaults(func=cmd_resegment)
 
     s = sub.add_parser("segments", parents=[common], help="list a project's segments")
     s.add_argument("project")
