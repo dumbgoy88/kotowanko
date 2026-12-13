@@ -25,3 +25,22 @@ It is safe to delete.
 
 **A line kept its old text after a re-run.** Re-running a range replaces only untouched
 lines. Lines you edited or approved are kept, and the new overlapping lines are flagged `overlaps_manual`.
+
+**The translation model won't start: "runtime not imported".** Run
+`kotowanko models import-runtime <Koharu install>/bin --name llama.cpp-plamo`. Kotowanko keeps a private copy
+(about 65 MB) in `~/.local/share/kotowanko/runtime/`, because builds stored on the NTFS drive can't be run directly:
+
+- **No exec bits.** The drive is mounted with the in-kernel `ntfs3` driver with `fmask=0113`.
+- **Broken library symlinks.** ntfs-3g "IntxLNK" stubs appear as 50-byte files, so `libllama-common.so.0`
+  reports "file too short".
+
+The same breakage affects `<another local launcher script>` until that drive is mounted with ntfs-3g again.
+Kotowanko never changes your mounts.
+
+**`unknown tokenizer: 'plamo3'`.** The upstream llama.cpp build doesn't support PLaMo 3, but Koharu's fork does.
+
+**A translation shows ⟳ (stale).** You changed the Japanese after it was translated. "Translate missing"
+redoes stale machine lines. Approved and manual translations stay as they are and keep the ⟳ marker for your review.
+
+**A translation shows ⚑.** Validation found a problem: blank output, untranslated output, a repetition loop,
+leaked control tokens or lost formatting tags. The text is kept for you to fix. Nothing is silently replaced.

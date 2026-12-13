@@ -1,5 +1,41 @@
 # Progress
 
+## Session 1b — 2026-12-13: local translation (milestone 2, part 1)
+
+### Done and verified on this machine
+- PLaMo-3-translate-8B, the default translator, runs on Vulkan0 (RX 9070 XT) through a managed loopback llama-server,
+  using a private copy of the Koharu llama.cpp fork: load 2.6 s, +5.2 GiB VRAM, about 0.18 s per line.
+  It unloads after each CLI run, and the GUI has an "Unload translator" button.
+- The real project's 24 Trillion Game lines were translated, exported to English SRT and verified.
+  A manual English edit survived a second "Translate missing" run.
+- A CP932 TXT (path with spaces and Japanese characters) was auto-detected, translated and exported to TXT with paragraphs kept.
+- Pasted text goes through the Translate Text page into a text project, then translation (offscreen GUI script `scratch/gui_translate.py`).
+
+### Commands
+```fish
+kotowanko models import-runtime <Koharu install>/bin --name llama.cpp-plamo   # once
+kotowanko models add-translator plamo-3-translate --gguf <models dir>/plamo-3-translate-8b/plamo-3-translate-8b-Q4_K_M.gguf --format plamo --default
+kotowanko translate project.koto --target en --export srt
+kotowanko translate notes.txt --encoding cp932 --export txt     # encoding optional
+echo 昨日、学校に行かなかった。 | kotowanko translate - --export txt --output-dir ~/out
+```
+
+### Known limits
+- PLaMo doesn't accept style, honorific or glossary instructions. Those options apply only to
+  `json-batch` instruct models, and no such model is installed or tested yet.
+- Inline formatting tags round-trip only through ⟦n⟧ placeholders. PLaMo sometimes drops or moves them,
+  and validation flags this (⚑).
+- No glossary UI, translation memory, romaji or ASS import yet.
+
+### Exact next task
+1. Romaji and readings (`kotowanko romanize`): pick SudachiPy or fugashi+UniDic versus pykakasi. Ask before
+   installing the dictionaries. The regression target is 昨日、学校に行かなかった。 → `Kinō, gakkō ni ikanakatta.`
+2. A series glossary and translation memory in the project DB, fed into the JSON-batch prompts and used as
+   PLaMo history examples.
+3. ASS import with dialogue/command separation (shared with milestone 6).
+
+---
+
 ## Session 1 — 2026-12-13 (Claude lead, Codex tests/benchmarks)
 
 ### Milestone 1: done and verified

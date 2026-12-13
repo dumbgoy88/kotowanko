@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (milestone 2, part 1)
+- Local translation through a managed loopback llama-server (PLaMo-3-translate default) or any local
+  OpenAI-compatible endpoint. ID-keyed JSON batches with validation and smaller-batch retries for instruct
+  models. Formatting-tag protection. Approved, manual and locked translations are never overwritten,
+  and stale tracking is kept.
+- Japanese encoding detection (UTF-8/BOM, UTF-16, CP932, EUC-JP, ISO-2022-JP) with manual override and preview.
+- SRT/TXT/pasted-text import into projects without media. Paragraph breaks are preserved.
+- CLI: `translate`, `models import-runtime`, `models add-translator`, `models translators`.
+- GUI: English column and editor, translate/retranslate/approve/unload controls, T shortcut,
+  export language choice, Translate Text page.
+
 ## 0.1.0 — 2026-12-13 (milestone 1)
 - Exact integer timebase model; rounding only at export.
 - FFprobe probing and audio extraction with exact presentation-timeline mapping, including

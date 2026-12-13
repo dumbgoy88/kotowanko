@@ -52,3 +52,18 @@ Each segment start is compared with the nearest English fansub cue start in the 
 | reazon k2 | 1.00 | 0.03 | 887 | はい |
 
 *Short inputs are dominated by fixed overhead, so this RTF is not representative.
+
+## Translation, 2026-12-13
+
+PLaMo-3-translate-8B Q4_K_M runs on llama.cpp (Koharu fork build `8c2c4c3`, Vulkan, RX 9070 XT, all layers offloaded).
+Input: the 24 Japanese lines from the recognition run above, after one manual correction (元金→現金).
+
+| Load s | Translate s (24 lines) | VRAM delta | Gen speed |
+|---:|---:|---:|---:|
+| 2.56 | 4.2 | +5191 MiB | ~94 tok/s (server log) |
+
+Qualitative check against the English fansub track (a human translation, not ground truth): meaning
+matched on most lines, for example 「なんだてめえ」→ "Who the hell are you?", identical to the fansub. The visible
+errors trace back to recognition errors, not to translation: 落としたまま (should be お年玉) →
+"kept everything I've dropped", and 視覚だった (should be 死角) → "It was visual". No formal
+translation score has been computed yet.
