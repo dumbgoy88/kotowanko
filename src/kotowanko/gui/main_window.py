@@ -30,6 +30,7 @@ from ..translate.providers import ProviderError
 from ..translate.server import get_model
 from ..timebase import fmt_clock, parse_clock
 from . import theme
+from .idle import IdleWatcher
 from .player import Player
 from .puppy import Puppy
 from .segments_model import SegmentsModel
@@ -151,9 +152,11 @@ class SegmentTable(QTableView):
 class TranscribePage(QWidget):
     status = Signal(str)
     puppy_state = Signal(str)
+    _tr_unloaded = Signal(str)  # emitted from the idle watchdog thread
 
     def __init__(self, colors: dict, settings: QSettings, parent=None):
         super().__init__(parent)
+        self._tr_unloaded.connect(self._on_tr_unloaded, Qt.QueuedConnection)
         self.colors = colors
         self.settings = settings
         self.info: MediaInfo | None = None
@@ -846,7 +849,7 @@ class TranscribePage(QWidget):
         if self.tr_session is None or self.tr_session.model.id != model.id:
             if self.tr_session:
                 self.tr_session.close()
-            self.tr_session = trsvc.TranslationSession(model)
+            self.tr_session = trsvc.TranslationSession(model, on_unload=self._tr_unloaded.emit)
         ids = [self.current.id] if (only_current and self.current) else None
         req = trsvc.TranslateRequest(project=self.project_path, target=self.target, model=model.id,
                                      segment_ids=ids, force=only_current, source_id=self.source_id)
@@ -902,6 +905,10 @@ class TranscribePage(QWidget):
         self.current = seg
         self.model.replace(seg)
         self._load_editor(seg)
+
+    def _on_tr_unloaded(self, msg: str) -> None:
+        self.status.emit(msg)
+        self._update_enabled()
 
     def unload_translator(self) -> None:
         if self.tr_session:
@@ -1411,6 +1418,20 @@ class SettingsPage(QWidget):
         form.addRow(self.puppy)
         form.addRow(self.motion)
         lay.addWidget(box)
+        res = QGroupBox("Resources")
+        rf = QFormLayout(res)
+        self.idle = QDoubleSpinBox()
+        self.idle.setRange(0, 48)
+        self.idle.setSingleStep(0.5)
+        self.idle.setDecimals(1)
+        self.idle.setSuffix(" h")
+        self.idle.setSpecialValueText("Never")
+        self.idle.setValue((paths.idle_seconds() or 0) / 3600)
+        self.idle.setToolTip("After this long without use, the translation model is unloaded (GPU memory "
+                             "freed) and Kotowanko closes. Running jobs and playback count as use. "
+                             "Edits are already saved. 0 = never.")
+        rf.addRow("Unload model and close when unused for", self.idle)
+        lay.addWidget(res)
         info = QGroupBox("Storage & privacy")
         il = QVBoxLayout(info)
         lbl = QLabel(f"Projects: {paths.projects_dir()}\nAudio cache: {paths.audio_cache_dir()}\n"
@@ -1425,6 +1446,21 @@ class SettingsPage(QWidget):
         self.scale.valueChanged.connect(self._save)
         self.puppy.toggled.connect(self._save)
         self.motion.toggled.connect(self._save)
+        self.idle.editingFinished.connect(self._save_idle)
+
+    def _save_idle(self) -> None:
+        if (paths.idle_seconds() or 0) / 3600 == self.idle.value():
+            return
+        # write only our key into the user's file (not the merged defaults)
+        import json
+        path = paths.config_path()
+        try:
+            user = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        except (OSError, json.JSONDecodeError):
+            return
+        user["idle_hours"] = self.idle.value()
+        paths.save_config(user)
+        self.changed.emit()
 
     def _save(self) -> None:
         self.settings.setValue("theme", self.theme.currentData())
@@ -1484,6 +1520,11 @@ class MainWindow(QMainWindow):
 
         self._actions()
         self.statusBar().showMessage("Ready. わんこ is napping.")
+        if self.settings.value("closed_idle", False, type=bool):
+            self.settings.remove("closed_idle")
+            self.statusBar().showMessage("Ready. Kotowanko closed itself last time after being unused "
+                                         "(Settings → Resources).", 20000)
+        self.idle = IdleWatcher(QApplication.instance(), paths.idle_seconds(), self._in_use, self._idle_quit)
         geo = self.settings.value("geometry")
         if geo is not None:
             self.restoreGeometry(geo)
@@ -1530,6 +1571,27 @@ class MainWindow(QMainWindow):
         self.puppy.setVisible(self.settings.value("puppy", True, type=bool))
         self.puppy.set_reduced_motion(self.settings.value("reduced_motion", False, type=bool))
         self.transcribe.table.viewport().update()
+        limit = paths.idle_seconds()
+        self.idle.limit = limit
+        if not self.idle.timer.isActive():
+            self.idle.timer.start()
+        if self.transcribe.tr_session:
+            self.transcribe.tr_session.idle_timeout = limit
+
+    def _in_use(self) -> bool:
+        return self.transcribe.running or self.home.busy() or self.transcribe.player.playing
+
+    def _idle_quit(self) -> None:
+        modal = QApplication.activeModalWidget()
+        if modal is not None:
+            # a forgotten dialog must not keep the app (and its memory) alive; dismiss, then retry
+            modal.close()
+            self.idle.timer.start()
+            self.idle.last_activity -= self.idle.limit or 0
+            QTimer.singleShot(0, self.idle.check)
+            return
+        self.settings.setValue("closed_idle", True)
+        self.close()
 
     def closeEvent(self, ev) -> None:
         if self.transcribe.running or self.home.busy():

@@ -53,6 +53,8 @@ DEFAULT_CONFIG: dict = {
     "hf_cache": "~/.cache/huggingface/hub",
     "cpu_threads": 0,  # 0 = auto (physical cores)
     "unknown_marker": "[聞き取り不能]",
+    # Unload the translation model and close the GUI after this many hours unused (0 = never).
+    "idle_hours": 3,
 }
 
 
@@ -66,6 +68,16 @@ def load_config() -> dict:
             user = {}
         _merge(cfg, user)
     return cfg
+
+
+def idle_seconds(cfg: dict | None = None) -> float | None:
+    """Idle limit in seconds, or None when idle shutdown is disabled."""
+    cfg = cfg or load_config()
+    try:
+        hours = float(cfg.get("idle_hours", 3))
+    except (TypeError, ValueError):
+        hours = 3.0
+    return hours * 3600 if hours > 0 else None
 
 
 def save_config(cfg: dict) -> None:

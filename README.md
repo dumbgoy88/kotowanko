@@ -88,6 +88,18 @@ Kotowanko never downloads models on its own.
 
 Source media is only ever read. Exports refuse to overwrite files without an explicit choice.
 
+## Idle shutdown
+
+Nothing Kotowanko starts stays in memory unused. After **3 hours** without use (`"idle_hours"` in
+`config.json`, or Settings → Resources; 0 = never):
+
+- the translation model is unloaded, which frees about 5 GiB of VRAM. The next translation loads it again in about 3 s;
+- the GUI closes. Keyboard or mouse input, a running job and playback in the built-in player all count
+  as use. A running job always blocks the shutdown. Edits are saved as you make them, so nothing is lost.
+
+Recognition workers already exit as soon as their job ends. Players you open with **Play** are separate programs
+that you close yourself.
+
 ## Documentation
 
 [ARCHITECTURE](ARCHITECTURE.md) · [ROADMAP](ROADMAP.md) · [PROGRESS](PROGRESS.md) ·

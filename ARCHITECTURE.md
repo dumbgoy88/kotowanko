@@ -53,6 +53,9 @@ carries the backend actually used (device, compute type), RTF and rusage (CPU, p
 ## GUI
 `gui/main_window.py` has the pages Home, Transcribe, Models and Settings. Unfinished pages
 stay hidden. Recognition runs in a `QThread` that calls the same service as the CLI, and
-the worker process is separate again. Playback uses the libmpv OpenGL render API
+the worker process is separate again. The managed llama-server is started from one long-lived
+spawner thread with PR_SET_PDEATHSIG. It dies with Kotowanko and survives between jobs. A watchdog
+unloads it after `idle_hours` unused, and the GUI's `IdleWatcher` closes the app after the same idle time.
+Playback uses the libmpv OpenGL render API
 (`gui/player.py`), which works under Wayland. Single-key review shortcuts live on the segment table only,
 so they never fire while typing or composing with an IME.

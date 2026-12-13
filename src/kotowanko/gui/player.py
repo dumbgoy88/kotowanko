@@ -103,6 +103,15 @@ class Player(QWidget):
     def ok(self) -> bool:
         return self.player is not None
 
+    @property
+    def playing(self) -> bool:
+        if not self.ok:
+            return False
+        try:
+            return not self.player.pause
+        except Exception:  # player shutting down
+            return False
+
     def load(self, path: str, audio_type_index: int = 0) -> None:
         if not self.ok:
             return

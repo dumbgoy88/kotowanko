@@ -37,6 +37,10 @@ lines. Lines you edited or approved are kept, and the new overlapping lines are 
 The same breakage affects `<another local launcher script>` until that drive is mounted with ntfs-3g again.
 Kotowanko never changes your mounts.
 
+**Kotowanko closed by itself / the translator reloads.** That is the idle shutdown: 3 h without use
+unloads the model and closes the GUI. Change it in Settings → Resources or with `"idle_hours"` in
+`~/.config/kotowanko/config.json`, where 0 disables it. The status bar mentions it on the next start.
+
 **`unknown tokenizer: 'plamo3'`.** The upstream llama.cpp build doesn't support PLaMo 3, but Koharu's fork does.
 
 **A translation shows ⟳ (stale).** You changed the Japanese after it was translated. "Translate missing"

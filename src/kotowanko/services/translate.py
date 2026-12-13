@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -127,34 +128,116 @@ def _history(prev: list[Segment], target: str) -> list[tuple[str, str]]:
 
 
 class TranslationSession:
-    """Owns a translator endpoint; reuse across calls (GUI) or use once (CLI)."""
+    """Owns a translator endpoint; reuse across calls (GUI) or use once (CLI).
 
-    def __init__(self, model: TranslatorModel, device: str | None = None):
+    A model Kotowanko started itself is unloaded after ``idle_timeout`` seconds without a
+    translation (default: ``idle_hours`` in config.json, 3 h). The next request loads it again.
+    """
+
+    def __init__(self, model: TranslatorModel, device: str | None = None,
+                 idle_timeout: float | None | bool = True,
+                 on_unload: Callable[[str], None] | None = None):
         self.model = model
         self.server: ManagedServer | None = None
         self.endpoint: Endpoint | None = None
         self.backend: dict = {}
         self.device = device
+        if idle_timeout is True:
+            from .. import paths
+            idle_timeout = paths.idle_seconds()
+        self.idle_timeout: float | None = idle_timeout or None
+        self.on_unload = on_unload
+        self.last_used = time.monotonic()
+        self._busy = 0
+        self._lock = threading.RLock()
+        self._closed = threading.Event()
+        self._watchdog: threading.Thread | None = None
+
+    @property
+    def loaded(self) -> bool:
+        return self.server is not None and self.server.alive()
 
     def ensure(self) -> Endpoint:
-        if self.endpoint and (self.server is None or self.server.alive()):
+        with self._lock:
+            self.last_used = time.monotonic()
+            if self.endpoint and (self.server is None or self.server.alive()):
+                if self.server is not None:
+                    self._start_watchdog()  # idle_timeout may have been changed in Settings
+                return self.endpoint
+            if self.model.kind == "gguf":
+                self.server = ManagedServer(self.model, self.device)
+                self.endpoint = self.server.start()
+                self.backend = {"kind": "managed llama-server", **self.server.info}
+                self._start_watchdog()
+            else:
+                self.endpoint = endpoint_for(self.model)
+                if not self.endpoint.models():
+                    raise ProviderError(f"translation endpoint {self.model.url} is not reachable")
+                self.backend = {"kind": "external endpoint", "url": self.model.url}
             return self.endpoint
-        if self.model.kind == "gguf":
-            self.server = ManagedServer(self.model, self.device)
-            self.endpoint = self.server.start()
-            self.backend = {"kind": "managed llama-server", **self.server.info}
-        else:
-            self.endpoint = endpoint_for(self.model)
-            if not self.endpoint.models():
-                raise ProviderError(f"translation endpoint {self.model.url} is not reachable")
-            self.backend = {"kind": "external endpoint", "url": self.model.url}
-        return self.endpoint
 
-    def close(self) -> None:
+    def begin(self) -> None:
+        """Mark the session busy (never unloaded mid-job) and refresh its idle clock."""
+        with self._lock:
+            self._busy += 1
+            self.last_used = time.monotonic()
+
+    def end(self) -> None:
+        with self._lock:
+            self._busy = max(0, self._busy - 1)
+            self.last_used = time.monotonic()
+
+    @contextmanager
+    def using(self):
+        self.begin()
+        try:
+            yield self
+        finally:
+            self.end()
+
+    def idle_for(self) -> float:
+        return time.monotonic() - self.last_used
+
+    def unload_if_idle(self, now: float | None = None) -> bool:
+        """Stop a model we started when it has been unused for ``idle_timeout``. True if unloaded."""
+        with self._lock:
+            if self.idle_timeout is None or self._busy or not self.loaded:
+                return False
+            if (now if now is not None else time.monotonic()) - self.last_used < self.idle_timeout:
+                return False
+            self._stop_server()
+        if self.on_unload:
+            self.on_unload(f"Translation model unloaded after {self.idle_timeout / 3600:g} h unused; "
+                           "it loads again on the next translation.")
+        return True
+
+    def _start_watchdog(self) -> None:
+        if self.idle_timeout is None or (self._watchdog and self._watchdog.is_alive()):
+            return
+        self._closed.clear()
+        period = max(1.0, min(60.0, self.idle_timeout / 10))
+
+        def watch() -> None:
+            while not self._closed.wait(period):
+                if not self.loaded:
+                    return
+                if self.unload_if_idle():
+                    return
+        self._watchdog = threading.Thread(target=watch, name="kotowanko-idle-unload", daemon=True)
+        self._watchdog.start()
+
+    def _stop_server(self) -> None:
         if self.server:
             self.server.stop()
         self.server = None
-        self.endpoint = None
+        if self.model.kind == "gguf":
+            self.endpoint = None
+
+    def close(self) -> None:
+        self._closed.set()
+        with self._lock:
+            self._stop_server()
+            self.endpoint = None
 
 
 def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
@@ -166,6 +249,7 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
     own = session is None
     session = session or TranslationSession(model)
     proj = Project.open(req.project)
+    busy = False
     try:
         segs = proj.segments(req.source_id)
         wanted = set(req.segment_ids) if req.segment_ids is not None else None
@@ -195,6 +279,8 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
             return TranslateResult(req.project, req.target, model.id, 0, skipped_p, skipped_c, [],
                                    session.backend, round(time.monotonic() - t0, 2))
         progress(0.0, "loading translation model")
+        session.begin()
+        busy = True
         ep = session.ensure()
         translator = make_translator(model, ep, req.target, req.style, req.glossary,
                                      history_pairs=req.context_lines)
@@ -232,6 +318,8 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
                                session.backend, round(time.monotonic() - t0, 2), changed_during=len(changed))
     finally:
         proj.close()
+        if busy:
+            session.end()
         if own:
             session.close()
 

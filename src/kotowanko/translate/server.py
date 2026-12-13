@@ -8,6 +8,7 @@ import re
 import signal
 import socket
 import subprocess
+import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -117,6 +118,25 @@ def _die_with_parent() -> None:
         pass
 
 
+_spawner = None
+_spawner_lock = threading.Lock()
+
+
+def _spawn(*args, **kw) -> subprocess.Popen:
+    """Start a child from one long-lived thread.
+
+    PR_SET_PDEATHSIG fires when the *thread* that forked exits, so starting the server from a
+    short-lived job thread would kill it as soon as the job ends. A dedicated thread that lives as
+    long as the process keeps the model loaded between jobs and still kills it if Kotowanko dies.
+    """
+    global _spawner
+    with _spawner_lock:
+        if _spawner is None:
+            from concurrent.futures import ThreadPoolExecutor
+            _spawner = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kotowanko-spawn")
+    return _spawner.submit(subprocess.Popen, *args, **kw).result()
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -159,7 +179,7 @@ class ManagedServer:
         before = vram_used_mib()
         t0 = time.monotonic()
         with open(log, "ab") as fh:
-            self.proc = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            self.proc = _spawn(cmd, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                          preexec_fn=_die_with_parent)
         self.endpoint = Endpoint(f"http://127.0.0.1:{port}", self.model.id, timeout=300)
         try:
