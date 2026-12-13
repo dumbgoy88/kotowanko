@@ -1,0 +1,4 @@
+#!/bin/sh
+# Reproducible launcher: always uses the project's own venv.
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/../.venv/bin/python" -m kotowanko.gui.app "$@"

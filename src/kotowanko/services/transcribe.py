@@ -244,8 +244,13 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
         for seq, ev in enumerate(raw_events):
             s_ticks = to_ticks(ev["start"])
             e_ticks = to_ticks(ev["end"])
-            if e_ticks <= s_ticks:
-                e_ticks = s_ticks + seg_tb.from_seconds_exact(Fraction(1, sr))
+            if e_ticks <= s_ticks:  # keep >= 1 sample, never past the extracted audio
+                one = seg_tb.from_seconds_exact(Fraction(1, sr))
+                end_limit = to_ticks(max_sample / sr)
+                if s_ticks + one <= end_limit:
+                    e_ticks = s_ticks + one
+                else:
+                    s_ticks, e_ticks = end_limit - one, end_limit
             words = []
             for w in ev.get("words") or []:
                 wd = dict(w)

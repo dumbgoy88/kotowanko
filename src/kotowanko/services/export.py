@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..formats.srt import parse_srt, write_srt
+from ..formats.srt import neutralize, parse_srt, write_srt
 from ..formats.txt import write_txt
 from ..project.store import Project, ProjectError, Segment
 from ..timebase import to_milliseconds
@@ -70,12 +70,22 @@ def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_
     if language != "ja" and not any(_text_for(s, language) for s in segs):
         raise ProjectError(f"no {language} text in this project yet")
     rows = [(s.start, s.end, _text_for(s, language)) for s in segs]
+    notes = []
     if fmt == "srt":
+        fixed = []
+        for r in rows:
+            t, changed = neutralize(r[2] or "")
+            if changed:
+                notes.append(f"line at {float(r[0]):.3f}s contained a timing arrow; broken with U+200B")
+            fixed.append((r[0], r[1], t))
+        rows = fixed
         text = write_srt(rows)
     else:
         text = write_txt(rows, timestamps=timestamps)
     atomic_write(dest, text, overwrite)
     verified, detail = verify(dest, fmt, rows)
+    if notes:
+        detail += "; " + "; ".join(notes)
     events = sum(1 for r in rows if (r[2] or "").strip())
     return ExportResult(Path(dest), fmt, language, events, verified, detail)
 

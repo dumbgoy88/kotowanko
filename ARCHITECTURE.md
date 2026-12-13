@@ -1,0 +1,58 @@
+# Architecture
+
+```
+GUI (PySide6)            CLI (argparse, --json, exit codes)
+      \                        /
+       services/ (transcribe, export)   ← single implementation of each workflow
+         |        |          |
+      media/    asr/      project/store.py (SQLite *.koto)
+   probe,extract engines,     raw_segments (immutable) · segments · runs · history
+                 runner,flags,presets
+                    |
+         workers/*.py  — run in existing venvs as isolated processes (JSON lines)
+         fw_worker.py  (~/.venvs/whisper: faster-whisper/CTranslate2, Silero VAD)
+         reazon_worker.py (~/.venvs/reazonspeech: sherpa-onnx ReazonSpeech k2)
+```
+
+## Time model
+- Each stored time is an integer tick count with an explicit time base (`tb_num/tb_den`).
+- Recognized segments use `segment_timebase(stream_tb, 16000)`, the lcm of the stream base
+  and the ASR sample rate. That is 1/16000 for Matroska, 1/720000 for MPEG-TS and 1/7056000 for 44.1 kHz audio,
+  so both stream ticks and sample positions are exact.
+- **Presentation timeline** means seconds since the container's `start_time`, which is
+  what mpv `time-pos` and subtitle files use.
+- Extraction maps sample `n` to `origin + n/16000`. FFmpeg runs with `-copyts`, an explicit
+  `asetpts=PTS-(format_start+range_start)/TB` rebase and
+  `aresample=async=1:first_pts=0` to pad or trim, then `atrim` to the range end.
+  Without `-copyts`, MPEG-TS silently lost a 0.49 s audio offset (found and fixed during development).
+  This is verified on MKV/MP4/TS fixtures with nonzero offsets
+  (`tests/test_extract.py`) and on real media against an independent full decode (0.19 ms).
+- Rounding happens only in format writers: milliseconds for SRT, centiseconds for ASS (planned).
+
+## Data integrity
+- `raw_segments` stores what the model said, including words, scores and settings.
+  UPDATE and DELETE are rejected by triggers.
+- `segments` are the editable lines. Each has a stable UUID and `parent_ids` that are kept
+  across split and merge, plus review state, flags (each marked heuristic or not), locks,
+  reading overrides, romaji and translations.
+- Each edit is one transaction and one history group with before/after snapshots.
+  Undo/redo is stored in the database, and a new edit discards the redo branch.
+- Editing Japanese marks romaji and translations **stale** and never rewrites them.
+- Re-running recognition over a range soft-deletes only *untouched* machine lines.
+  Edited or approved lines are kept, and new overlapping lines are flagged `overlaps_manual`.
+- An extraction is cached by source fingerprint, stream, range, filter chain and format version.
+  The VAD cache key also includes the VAD parameters.
+
+## Workers
+`asr/runner.py` starts `python worker.py` with the request on stdin. The worker writes JSON
+events (`info`, `progress`, `segment`, `vad`, `done` or `error`) to a duplicated stdout fd,
+while library prints go to stderr. Workers run in their own session at nice 5 with bounded
+thread env vars. Cancellation sends SIGTERM and then SIGKILL to the process group. `done`
+carries the backend actually used (device, compute type), RTF and rusage (CPU, peak RSS).
+
+## GUI
+`gui/main_window.py` has the pages Home, Transcribe, Models and Settings. Unfinished pages
+stay hidden. Recognition runs in a `QThread` that calls the same service as the CLI, and
+the worker process is separate again. Playback uses the libmpv OpenGL render API
+(`gui/player.py`), which works under Wayland. Single-key review shortcuts live on the segment table only,
+so they never fire while typing or composing with an IME.

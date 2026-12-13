@@ -43,6 +43,10 @@ class ProjectError(RuntimeError):
     pass
 
 
+class ProjectNotFound(ProjectError, FileNotFoundError):
+    pass
+
+
 @dataclass
 class Segment:
     id: str
@@ -225,7 +229,7 @@ class Project:
                 raise ProjectError(f"refusing to overwrite existing project {self.path}")
             self.path.parent.mkdir(parents=True, exist_ok=True)
         elif not self.path.is_file():
-            raise ProjectError(f"project not found: {self.path}")
+            raise ProjectNotFound(f"project not found: {self.path}")
         self.db = sqlite3.connect(str(self.path), isolation_level=None, timeout=10)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")

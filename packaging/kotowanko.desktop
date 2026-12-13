@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Kotowanko
+Name[ja]=ことわんこ！
+GenericName=Japanese transcription workstation
+Comment=Listen, write, and wag your tail — Japanese transcription and subtitles
+Exec=@LAUNCHER@ %f
+Icon=kotowanko
+Terminal=false
+Categories=AudioVideo;Video;Education;Languages;
+MimeType=video/x-matroska;video/mp4;video/webm;video/x-msvideo;video/quicktime;video/mp2t;audio/flac;audio/x-wav;audio/mpeg;audio/ogg;audio/opus;audio/aac;
+Keywords=Japanese;transcription;subtitles;Whisper;SRT;
+StartupWMClass=kotowanko

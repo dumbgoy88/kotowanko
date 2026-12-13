@@ -27,6 +27,18 @@ def ms_to_srt(ms: int) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{milli:03d}"
 
 
+def neutralize(text: str) -> tuple[str, bool]:
+    """SubRip has no escaping: a body line that looks like a timing line would
+    split the cue on read-back.  Break such lines with a zero-width space."""
+    lines = text.split("\n")
+    changed = False
+    for i, line in enumerate(lines):
+        if _ARROW.match(line):
+            lines[i] = line.replace("-->", "--\u200b>")
+            changed = True
+    return "\n".join(lines), changed
+
+
 def write_srt(events: Iterable[tuple[Fraction, Fraction, str]]) -> str:
     """``events`` are (start_seconds, end_seconds, text) with exact Fractions."""
     out = []
@@ -37,6 +49,7 @@ def write_srt(events: Iterable[tuple[Fraction, Fraction, str]]) -> str:
             continue
         # SRT cannot express blank lines inside an event
         text = "\n".join(line for line in text.split("\n") if line.strip())
+        text, _ = neutralize(text)
         s, e = to_milliseconds(start), to_milliseconds(end)
         if e <= s:
             e = s + 1

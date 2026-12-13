@@ -1,0 +1,11 @@
+# CLAUDE.md
+
+Read and follow [AGENTS.md](AGENTS.md): it is the shared instruction file for Claude and Codex.
+Current state and the exact next task are in [PROGRESS.md](PROGRESS.md).
+
+Claude-specific notes:
+- Delegate repetitive testing, benchmarking and bulk verification to Codex (T3 `delegate_task`,
+  provider `codex`) with a self-contained brief and strict file ownership. Review its diffs
+  and fix small findings yourself.
+- The user's shell is fish. Give fish-compatible commands.
+- Repo-local git identity is set. Commit focused changes and never push.

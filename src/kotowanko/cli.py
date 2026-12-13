@@ -144,8 +144,9 @@ def cmd_probe(args) -> int:
     return EXIT_OK
 
 
-def _cancel_on_sigint() -> threading.Event:
+def _cancel_on_sigint() -> tuple[threading.Event, object]:
     ev = threading.Event()
+    previous = signal.getsignal(signal.SIGINT)
 
     def handler(signum, frame):
         if ev.is_set():
@@ -153,7 +154,7 @@ def _cancel_on_sigint() -> threading.Event:
         print("\ncancelling… (Ctrl+C again to force)", file=sys.stderr)
         ev.set()
     signal.signal(signal.SIGINT, handler)
-    return ev
+    return ev, previous
 
 
 def cmd_transcribe(args) -> int:
@@ -166,12 +167,14 @@ def cmd_transcribe(args) -> int:
         end=parse_clock(args.end) if args.end else None, preset=args.preset, model=args.model,
         language=args.language, channel_mode=args.channel, initial_prompt=args.prompt,
         hotwords=args.hotwords, threads=args.threads)
-    cancel = _cancel_on_sigint()
+    cancel, previous = _cancel_on_sigint()
     try:
         res = tsvc.transcribe(req, _progress_printer(args), cancel)
     except Cancelled:
         _print(args, {"ok": False, "cancelled": True}, "cancelled")
         return EXIT_CANCEL
+    finally:
+        signal.signal(signal.SIGINT, previous)
     out = res.to_json()
     exports = []
     for fmt in args.export or []:
@@ -238,6 +241,9 @@ def cmd_segments(args) -> int:
 
 
 def cmd_edit(args) -> int:
+    if not args.undo and (not args.segment or args.text is None):
+        print("kotowanko: error: edit needs --segment and --text (or --undo)", file=sys.stderr)
+        return EXIT_USAGE
     with Project.open(args.project) as proj:
         if args.undo:
             label = proj.undo()

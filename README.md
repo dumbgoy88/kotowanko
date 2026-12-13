@@ -1,0 +1,71 @@
+# ことわんこ！ · Kotowanko 🐾
+
+*聞いて、書いて、しっぽを振る。 — Listen, write, and wag your tail.*
+
+A Linux-only desktop workstation for Japanese transcription, review and subtitle
+export. Recognition runs locally, and nothing leaves the machine.
+
+**Status: milestone 1 of 8 (first working workflow).** See [PROGRESS.md](PROGRESS.md)
+and [ROADMAP.md](ROADMAP.md). Translation, readings, the dictionary, ASS output, muxing
+and burn-in are **not implemented yet** and are hidden in the UI.
+
+## What works today
+
+- Open a video or audio file (drag and drop or a native dialog), pick the audio track
+  and time range, and run a local recognizer:
+  - Whisper large-v3 and small via faster-whisper (CTranslate2, CPU int8).
+  - ReazonSpeech k2 v2 via sherpa-onnx, segmented with Silero VAD.
+- Timed Japanese lines with heuristic review flags: loops, silence hallucinations,
+  suspect stock phrases, density, language shift and weak words.
+- Click a line to seek, double-click to play it, loop, adjust pre/post-roll and speed,
+  and step frames. Embedded libmpv playback works on Wayland.
+- Correct a line (Ctrl+Enter saves and advances) or approve/defer it. Undo/redo
+  survives restarts, and the immutable raw recognition is shown beside every edit.
+- Autosave: every edit is a SQLite transaction, so a crash loses at most the edit in flight.
+- Export UTF-8 SRT and TXT. Each export is read back and checked automatically.
+- The CLI uses the same services as the GUI: `doctor`, `models list`, `presets`,
+  `probe`, `transcribe`, `export`, `segments`, `edit`.
+
+## Quick start (fish)
+
+```fish
+cd ~/Projects/translationsuite
+./scripts/setup.fish            # project venv only; add --desktop for a menu entry
+./scripts/kotowanko doctor      # tools, GPU, engines, and a small real inference
+./scripts/kotowanko-gui         # GUI
+./scripts/kotowanko transcribe episode.mkv --language ja --preset accurate \
+    --start 3:00 --end 5:00 --export srt --export txt --output-dir ~/subs
+./scripts/kotowanko export ~/.local/share/kotowanko/projects/episode.koto --format srt
+```
+
+Exit codes are 0 for ok, 1 for an error, 2 for usage, 3 for a missing resource,
+4 for a failed verification and 130 for a cancelled run. Every command accepts `--json`.
+
+## Requirements
+
+CachyOS/Arch with `ffmpeg`, `mpv` (libmpv), `uv` and Noto CJK fonts. Recognition
+reuses existing Python environments, configured in `~/.config/kotowanko/config.json`:
+
+```json
+{"workers": {"faster-whisper": {"python": "~/.venvs/whisper/bin/python"},
+             "reazonspeech-k2": {"python": "~/.venvs/reazonspeech/bin/python"}}}
+```
+
+Weights are discovered in `~/.cache/huggingface/hub` and in any `model_dirs` you configure.
+Kotowanko never downloads models on its own.
+
+## Data locations
+
+| What | Where |
+|---|---|
+| Projects (`*.koto`, SQLite) | `~/.local/share/kotowanko/projects/` |
+| Extracted audio cache | `~/.cache/kotowanko/audio/` (safe to delete) |
+| Config | `~/.config/kotowanko/config.json` |
+
+Source media is only ever read. Exports refuse to overwrite files without an explicit choice.
+
+## Documentation
+
+[ARCHITECTURE](ARCHITECTURE.md) · [ROADMAP](ROADMAP.md) · [PROGRESS](PROGRESS.md) ·
+[MODEL_RESEARCH](MODEL_RESEARCH.md) · [BENCHMARKS](BENCHMARKS.md) ·
+[TROUBLESHOOTING](TROUBLESHOOTING.md) · [CHANGELOG](CHANGELOG.md) · [AGENTS](AGENTS.md)
