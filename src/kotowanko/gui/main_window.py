@@ -26,7 +26,6 @@ from ..project.store import Project, ProjectError, Segment
 from ..services import export as export_svc
 from ..services import transcribe as tsvc
 from ..services import translate as trsvc
-from ..translate.providers import ProviderError
 from ..translate.server import get_model
 from ..timebase import fmt_clock, parse_clock
 from . import theme
@@ -1464,8 +1463,9 @@ class SettingsPage(QWidget):
         info = QGroupBox("Storage & privacy")
         il = QVBoxLayout(info)
         lbl = QLabel(f"Projects: {paths.projects_dir()}\nAudio cache: {paths.audio_cache_dir()}\n"
-                     f"Config: {paths.config_path()}\n\nKotowanko sends nothing over the network. "
-                     "Recognition workers run offline.")
+                     f"Config: {paths.config_path()}\n\nKotowanko sends nothing over the network, with one exception "
+                     "you start yourself: Names… → Look up cast online sends the show title you confirm to AniList. "
+                     "Recognition and translation run offline.")
         lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
         il.addWidget(lbl)
         lay.addWidget(info)

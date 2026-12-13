@@ -8,4 +8,6 @@ Claude-specific notes:
   provider `codex`) with a self-contained brief and strict file ownership. Review its diffs
   and fix small findings yourself.
 - The user's shell is fish. Give fish-compatible commands.
-- Repo-local git identity is set. Commit focused changes and never push.
+- Repo-local git identity is set. Commit focused changes. The remote is the public repo
+  `github.com/dumbgoy88/kotowanko`. Push only when the user asks, and never commit local paths,
+  media names or personal data, because the repo is public.

@@ -10,6 +10,14 @@
   - Measured on ep01–02: names matched 19/20 → 20/20, chrF +0.1 on both episodes (BENCHMARKS.md).
 - Codex is writing tests: `tests/test_names.py`, `tests/test_glossary.py` and `tests/test_plamo_prompt.py`.
 
+### Online cast lookup and kanji toggle (user approved, same session)
+- The lookup is user-started, sends only the title, and is the only network code (`services/cast_lookup.py`).
+- Trillion Game result: 55 names, 46 used as hotwords. Ep01 recovered 「うるせぇな桐姫」, matching the
+  official "Shut up, Kirihime.", and no false insertions were found in the diff.
+- The kanji romanisation toggle is saved per series and off by default.
+- Next: publish `github.com/dumbgoy88/kotowanko`, public, after scrubbing local paths from the history. Codex
+  is handling README, install instructions, screenshots and AppImage/Flatpak packaging.
+
 ### Recognition hotwords (done, same session)
 - Series names now bias ReazonSpeech through sherpa-onnx hotwords. The details and measurements are in BENCHMARKS.md.
 - Code: `pipeline.series_hotwords`, `pipeline.refine_names`, and `hotwords` in `reazon_worker`.

@@ -81,7 +81,9 @@ def test_build_across_episodes_and_rebuild():
     g.set_enabled("Show", "ユウキ", False)
     episode("three", ["Haru"])
     rebuilt = g.build("Show")
-    assert rebuilt.get("ハル") == manual
+    kept = rebuilt.get("ハル")  # your entry is unchanged except for the refreshed display counts
+    assert (kept.target, kept.origin, kept.enabled, kept.reason, kept.kind) == (
+        manual.target, manual.origin, manual.enabled, manual.reason, manual.kind)
     assert not rebuilt.get("ユウキ").enabled
     g.set_enabled("Show", "ユウキ", True)
     assert g.build("Show").get("ユウキ").enabled

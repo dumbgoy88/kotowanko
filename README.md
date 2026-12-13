@@ -111,6 +111,29 @@ so ハル is "Haru" in episode 1 and in episode 9. This needs no setup.
 ./scripts/kotowanko names off 桐 --input "Episode 01.mkv"
 ```
 
+**Official cast list (optional, online).** In **Names…**, click **Look up cast online…**, or on the command line:
+
+```fish
+./scripts/kotowanko names lookup "Episode 01.mkv"                       # search; sends only the title
+./scripts/kotowanko names lookup "Episode 01.mkv" --anilist-id 169315    # import that show's cast
+```
+
+This asks [AniList](https://anilist.co) for the official cast of an anime. It's the only time Kotowanko
+contacts the internet, and only when you start it. Only the title you confirm is sent. The cast lookup:
+
+- adds full names in Japanese order, given names, the katakana spellings that speech recognition writes, and
+  nicknames (ガク → Gaku, 桐姫 → Kirihime);
+- switches off names that are also ordinary words (桜, cherry blossom) until you switch them on;
+- gives main and supporting characters to recognition as hotwords;
+- never changes your own entries.
+
+Live-action shows are not on AniList.
+
+**Kanji names without English** can be romanised from the dictionary reading. This is a per-series switch
+(*Romanise kanji names…* in **Names…**, or `names build --romanize-kanji on`). It is off by default because
+readings are guesses: 岳 can be Gaku or Takeshi. If the translator already rendered a name's lines and never used
+the guessed reading, that guess stays off.
+
 Lists live in `~/.local/share/kotowanko/glossaries/`, one per series. The series name comes from the file name
 (`[Group] Show - 01 (1080p).mkv` gives "Show"). Change it with `kotowanko names series PROJECT NAME`.
 

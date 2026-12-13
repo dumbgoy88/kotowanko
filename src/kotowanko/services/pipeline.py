@@ -117,7 +117,8 @@ def series_hotwords(job: SubtitleJob) -> list[str]:
     # biasing recognition is riskier than a translation hint: yours, high confidence, or seen in 2+ episodes
     return sorted({e.source for e in g.enabled()
                    if len(e.source) >= 2 and not e.source.isascii() and e.kind in ("person", "other")
-                   and (e.origin == "user" or e.confidence == "high" or e.episodes >= 2)})
+                   and (e.origin == "user" or e.confidence == "high" or e.episodes >= 2
+                        or (e.origin == "online" and e.role in ("MAIN", "SUPPORTING")))})
 
 
 def _last_hotwords(project: Path) -> set[str]:

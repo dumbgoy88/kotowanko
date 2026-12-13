@@ -7,6 +7,14 @@
   - Your entries are never overwritten.
   - Available through `kotowanko names …` and the editor's **Names…** dialog.
   - Batches recognise every episode before translating.
+- Optional online cast lookup (AniList, anime only). It runs only when you start it, and sends only the
+  title you confirm.
+  - Imports official names, katakana given names and nicknames, in subtitle spelling and Japanese order.
+  - Names that are also ordinary words start switched off.
+  - On ep01 its hotwords recovered a dropped line ("Shut up, Kirihime.") without false insertions.
+- Per-series switch to romanise kanji names from their dictionary reading. It is off by default; a guess
+  the translator contradicted stays off.
+- Fixed names romanised as "Inoe" (now Inoue) and missing long-vowel folding at the end of a name (Kokuryu).
 - Series names as ReazonSpeech hotwords (sherpa-onnx contextual biasing, score 1.5).
   - It fixed misheard names on ep01–02 (岳 → ガク, 天王寺陽 → 天王寺ハル, a dropped ガク recovered) and left
     words containing 学 untouched.

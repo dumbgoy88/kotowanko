@@ -5,7 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog, QLabel,
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog, QLabel,
                                QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from ..project.store import Project
@@ -37,6 +38,12 @@ class NamesDialog(QDialog):
         note.setWordWrap(True)
         note.setObjectName("muted")
         lay.addWidget(note)
+        self.kanji = QCheckBox("Romanise kanji names that have no English yet (a guess from the dictionary reading)")
+        self.kanji.setToolTip("Readings of kanji names are guesses: 岳 can be Gaku or Takeshi. A guess the translator "
+                              "already contradicted stays switched off. Saved for this series.")
+        self.kanji.setChecked(bool(G.load(self.series).options.get("romanize_kanji", False)))
+        self.kanji.toggled.connect(self._kanji_toggled)
+        lay.addWidget(self.kanji)
         self.table = QTableWidget(0, len(COLS))
         self.table.setHorizontalHeaderLabels(COLS)
         self.table.verticalHeader().setVisible(False)
@@ -48,6 +55,9 @@ class NamesDialog(QDialog):
         rebuild.clicked.connect(self.rebuild)
         add = buttons.addButton("Add name…", QDialogButtonBox.ActionRole)
         add.clicked.connect(self._add)
+        online = buttons.addButton("Look up cast online…", QDialogButtonBox.ActionRole)
+        online.setToolTip("Asks AniList (anime only) for the official cast. Sends only the title you confirm.")
+        online.clicked.connect(self.lookup_online)
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
         self._loading = False
@@ -64,6 +74,47 @@ class NamesDialog(QDialog):
             QMessageBox.warning(self, "Kotowanko", f"Could not build the name list: {exc}")
             return
         self._fill(g)
+
+    def _kanji_toggled(self, on: bool) -> None:
+        G.set_option(self.series, "romanize_kanji", on)
+        self.rebuild()
+
+    def lookup_online(self) -> None:
+        from ..services import cast_lookup as CL
+        title, ok = QInputDialog.getText(
+            self, "Look up cast online",
+            f"Kotowanko will send this title to {CL.HOST} (AniList) and nothing else.\n"
+            "AniList covers anime; live-action shows are not in it.\n\nTitle to search:", text=self.series)
+        if not ok or not title.strip():
+            return
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            shows = CL.search(title.strip())
+        except CL.LookupError_ as exc:
+            QGuiApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Kotowanko", str(exc))
+            return
+        QGuiApplication.restoreOverrideCursor()
+        if not shows:
+            QMessageBox.information(self, "Kotowanko", "No match on AniList.")
+            return
+        labels = [s.label() for s in shows]
+        choice, ok = QInputDialog.getItem(self, "Look up cast online", "Which show is it?", labels, 0, False)
+        if not ok:
+            return
+        show = shows[labels.index(choice)]
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            g, show, n = CL.import_cast(self.series, show.id)
+        except CL.LookupError_ as exc:
+            QGuiApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Kotowanko", str(exc))
+            return
+        QGuiApplication.restoreOverrideCursor()
+        self._fill(g)
+        QMessageBox.information(self, "Kotowanko", f"Added {n} names from {show.label()}.\n\nNames that are also "
+                                "ordinary words (like 桜, cherry blossom) are off until you switch them on. "
+                                "Your own entries were kept.")
 
     def _fill(self, g: G.Glossary) -> None:
         self._loading = True

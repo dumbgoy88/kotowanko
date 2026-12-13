@@ -580,7 +580,8 @@ def cmd_names(args) -> int:
             for pp in projects:
                 with Project.open(pp) as proj:
                     G.set_series(proj, args.series)
-        g = G.build(series, projects)
+        rk = None if args.romanize_kanji is None else args.romanize_kanji == "on"
+        g = G.build(series, projects, romanize_kanji=rk)
         _print(args, g.to_json(), f"{series}: {len(g.enabled())} name(s) in use, {len(g.entries)} listed "
                                   f"from {len(g.projects)} episode(s) → {G.glossary_path(series)}\n"
                                   + "\n".join(_entry_line(e) for e in g.entries))
@@ -594,6 +595,30 @@ def cmd_names(args) -> int:
         return EXIT_OK
     args.target_path = getattr(args, "input", None)
     series = _series_arg(args)
+    if act == "lookup":
+        from .services import cast_lookup as CL
+        try:
+            if args.anilist_id is None:
+                title = args.title or series
+                if not args.json:
+                    print(f"Sending the title {title!r} to {CL.HOST} (nothing else is sent)…", file=sys.stderr)
+                shows = CL.search(title)
+                _print(args, [s.__dict__ for s in shows],
+                       "\n".join(f"  {s.id:>7}  {s.label()}" for s in shows) +
+                       ("\n\nImport one with: kotowanko names lookup --series "
+                        f"{json.dumps(series, ensure_ascii=False)} --anilist-id ID" if shows else "no matches "
+                        "(AniList covers anime; live-action shows are not in it)"))
+                return EXIT_OK if shows else EXIT_MISSING
+            if not args.json:
+                print(f"Fetching the cast of AniList show {args.anilist_id} from {CL.HOST}…", file=sys.stderr)
+            g, show, n = CL.import_cast(series, args.anilist_id)
+        except CL.LookupError_ as exc:
+            print(str(exc), file=sys.stderr)
+            return EXIT_ERR
+        online = [e for e in g.entries if e.origin == "online"]
+        _print(args, g.to_json(), f"{series}: imported {n} name(s) from {show.label()} ({show.url})\n" +
+               "\n".join(_entry_line(e) for e in online))
+        return EXIT_OK
     if act == "list":
         g = G.load(series)
         _print(args, g.to_json(), f"{series} ({G.glossary_path(series)})\n" +
@@ -835,6 +860,14 @@ def build_parser() -> argparse.ArgumentParser:
     nb = nsub.add_parser("build", parents=[common], help="find names in all episodes of a series")
     nb.add_argument("inputs", nargs="*", help="projects (.koto) or media files of the series")
     nb.add_argument("--series", help="series name (default: from the file name); also assigns the inputs to it")
+    nb.add_argument("--romanize-kanji", choices=["on", "off"],
+                    help="give kanji names without English their romanised reading (a guess; saved per series)")
+    nk = nsub.add_parser("lookup", parents=[common],
+                         help="ONLINE, only when you run it: look up the official cast on AniList (sends the title)")
+    nk.add_argument("input", nargs="?", help="a project or media file of the series")
+    nk.add_argument("--series")
+    nk.add_argument("--title", help="search with this title instead of the series name")
+    nk.add_argument("--anilist-id", type=int, help="import the cast of this AniList show (from the search list)")
     nl = nsub.add_parser("list", parents=[common], help="show a series glossary")
     nl.add_argument("input", nargs="?", help="a project or media file of the series")
     nl.add_argument("--series")

@@ -85,11 +85,13 @@ class Entry:
     confidence: str = "low"  # heuristic label: high / medium / low
     reason: str = ""
     enabled: bool = False
-    origin: str = "auto"  # auto | user
+    origin: str = "auto"  # auto | online (looked up, then kept like yours) | user
     count: int = 0
     episodes: int = 0
     english: dict = field(default_factory=dict)  # spelling → times the translator used it
     examples: list = field(default_factory=list)
+    ref: str = ""  # where an online entry came from (URL)
+    role: str = ""  # online: MAIN / SUPPORTING / BACKGROUND
 
     @classmethod
     def from_json(cls, d: dict) -> "Entry":
@@ -103,6 +105,8 @@ class Glossary:
     entries: list[Entry] = field(default_factory=list)
     updated: str = ""
     projects: list = field(default_factory=list)
+    options: dict = field(default_factory=dict)  # romanize_kanji: bool
+    online: dict = field(default_factory=dict)  # last cast lookup: source, id, title, url, fetched
 
     def get(self, source: str) -> Entry | None:
         return next((e for e in self.entries if e.source == source), None)
@@ -112,7 +116,7 @@ class Glossary:
 
     def to_json(self) -> dict:
         return {"version": VERSION, "series": self.series, "updated": self.updated, "projects": self.projects,
-                "entries": [asdict(e) for e in self.entries]}
+                "options": self.options, "online": self.online, "entries": [asdict(e) for e in self.entries]}
 
 
 def load(series: str) -> Glossary:
@@ -124,7 +128,7 @@ def load(series: str) -> Glossary:
     except (OSError, json.JSONDecodeError):
         return Glossary(series)
     return Glossary(d.get("series", series), [Entry.from_json(e) for e in d.get("entries", [])],
-                    d.get("updated", ""), d.get("projects", []))
+                    d.get("updated", ""), d.get("projects", []), d.get("options", {}) or {}, d.get("online", {}) or {})
 
 
 def save(g: Glossary) -> Path:
@@ -163,8 +167,15 @@ def _segment_english(seg, target: str) -> str:
     return tr.get("unit_text") or tr.get("text") or ""
 
 
-def build(series: str, projects: list[Path] | None = None, target: str = "en", save_result: bool = True) -> Glossary:
-    """Recompute the auto entries from all episodes of the series; user entries stay untouched."""
+def build(series: str, projects: list[Path] | None = None, target: str = "en", save_result: bool = True,
+          romanize_kanji: bool | None = None) -> Glossary:
+    """Recompute the auto entries from all episodes of the series; user and online entries stay untouched.
+
+    ``romanize_kanji`` (saved per series; default off): give kanji names without any English their
+    romanised dictionary reading. Off by default because readings are guesses (岳 → "Takeshi" where
+    the dialogue says Gaku); when the translator already rendered such a name's lines without that
+    reading, the guess is shown but stays switched off.
+    """
     from ..japanese import names as N
 
     old = load(series)
@@ -189,8 +200,13 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
     for c in found.values():
         c.reading = c.readings.most_common(1)[0][0] if c.readings else c.reading
 
-    user = {e.source: e for e in old.entries if e.origin == "user"}
+    if romanize_kanji is None:
+        romanize_kanji = bool(old.options.get("romanize_kanji", False))
+    user = {e.source: e for e in old.entries if e.origin in ("user", "online")}
     entries: list[Entry] = list(user.values())
+    for e in entries:  # keep counts current for display
+        if e.source in found:
+            e.count, e.episodes = found[e.source].count, episodes[e.source]
     for s, c in found.items():
         if s in user:
             continue
@@ -199,10 +215,12 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
             continue  # well-known places (日本, フランス): the translator already knows them
         romaji = N.romanize_name(c.reading) if c.reading else ""
         english: Counter = Counter()
+        translated_lines = 0
         if romaji or s.isascii():
             for lines, pairs in per_episode:
                 for ja, en in pairs:
                     if en and s in ja and N.count_at_boundaries(ja, s):
+                        translated_lines += 1
                         if s.isascii():
                             if re.search(rf"\b{re.escape(s)}\b", en, re.I):
                                 english[s] += 1
@@ -220,9 +238,17 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
             target_text, why_target = romaji, "romanised reading"
         if not target_text and s.isascii():
             target_text, why_target = s, "written in Latin letters"
+        guess_blocked = False
+        if not target_text and romanize_kanji and romaji and c.kind == "person":
+            target_text = romaji
+            if translated_lines:  # the translator rendered these lines and never used this reading
+                guess_blocked = True
+                why_target = f"reading guess, but the translator never wrote it in {translated_lines} line(s)"
+            else:
+                why_target = "romanised reading (guess)"
         if conf == "low" and not english:
             continue  # one-off noise; keeps the list reviewable
-        enabled = bool(target_text) and conf in ("high", "medium")
+        enabled = bool(target_text) and conf in ("high", "medium") and not guess_blocked
         entries.append(Entry(source=s, target=target_text, kind=c.kind, reading=c.reading, confidence=conf,
                              reason=reason + (f"; English: {why_target}" if why_target else "; no English yet"),
                              enabled=enabled, origin="auto", count=c.count, episodes=episodes[s],
@@ -237,11 +263,35 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
         if e.source in off:
             e.enabled = False
             e.reason = "[off] " + e.reason
-    rank = {"high": 0, "medium": 1, "low": 2}
+    rank = {"user": -2, "online": -1, "high": 0, "medium": 1, "low": 2}
     entries.sort(key=lambda e: (e.origin != "user", rank.get(e.confidence, 3), -e.count, e.source))
-    g = Glossary(series, entries, now(), [str(p) for p in projects] + [p for p in missing])
+    options = dict(old.options, romanize_kanji=romanize_kanji)
+    g = Glossary(series, entries, now(), [str(p) for p in projects] + [p for p in missing], options, old.online)
     if save_result:
         save(g)
+    return g
+
+
+def apply_online(series: str, entries: list[Entry], info: dict) -> Glossary:
+    """Replace the series' online entries with a new lookup. Your own entries always win."""
+    g = load(series)
+    mine = {e.source for e in g.entries if e.origin == "user"}
+    fresh = {e.source: e for e in entries if e.source not in mine}
+    kept = [e for e in g.entries if e.origin != "online" and e.source not in fresh]
+    counts = {e.source: (e.count, e.episodes) for e in g.entries}
+    for e in fresh.values():
+        e.count, e.episodes = counts.get(e.source, (0, 0))
+    g.entries = [*[e for e in kept if e.origin == "user"], *fresh.values(), *[e for e in kept if e.origin != "user"]]
+    g.online = dict(info, fetched=now())
+    g.updated = now()
+    save(g)
+    return g
+
+
+def set_option(series: str, key: str, value) -> Glossary:
+    g = load(series)
+    g.options[key] = value
+    save(g)
     return g
 
 
@@ -283,7 +333,6 @@ def remove_entry(series: str, source: str) -> bool:
 
 def terms_for_line(entries: list[Entry], line: str, tokens=None) -> list[tuple[str, str]]:
     """Enabled entries that occur in ``line`` at token boundaries; longer names win over their parts."""
-    from ..japanese import names as N
     from ..japanese import morph
 
     hits = [e for e in entries if e.source and e.source in line]

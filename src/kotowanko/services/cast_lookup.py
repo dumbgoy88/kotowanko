@@ -1,0 +1,250 @@
+"""Optional, user-started cast lookup (AniList) for the series name glossary.
+
+This is the only place Kotowanko contacts the internet, and only when you ask it to: the request
+carries the series title you search for (or the AniList id you picked), nothing else — no media,
+subtitles, file paths or account data. Results are untrusted text: they are cleaned, length-limited
+and only ever used as glossary entries you can review, switch off or override.
+
+AniList covers anime (and manga). Live-action dramas and films are not in it.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+
+from .. import __version__
+from . import glossary as G
+
+ENDPOINT = "https://graphql.anilist.co"
+HOST = "graphql.anilist.co"
+TIMEOUT = 20
+
+_SEARCH = """query ($search: String) { Page(perPage: 8) { media(search: $search, type: ANIME) {
+  id title { romaji english native } format seasonYear episodes siteUrl } } }"""
+_CHARS = """query ($id: Int, $page: Int) { Media(id: $id, type: ANIME) {
+  id title { romaji english native } siteUrl
+  characters(page: $page, perPage: 50, sort: [ROLE, RELEVANCE]) { pageInfo { hasNextPage }
+    edges { role node { siteUrl name { full native first last alternative } } } } } }"""
+
+
+class LookupError_(RuntimeError):
+    pass
+
+
+@dataclass
+class Show:
+    id: int
+    romaji: str = ""
+    english: str = ""
+    native: str = ""
+    format: str = ""
+    year: int | None = None
+    episodes: int | None = None
+    url: str = ""
+
+    def label(self) -> str:
+        names = " / ".join(dict.fromkeys(t for t in (self.english, self.romaji, self.native) if t))
+        extra = ", ".join(str(x) for x in (self.format, self.year, f"{self.episodes} ep" if self.episodes else None) if x)
+        return f"{names} ({extra})" if extra else names
+
+
+@dataclass
+class Character:
+    role: str
+    full: str = ""
+    native: str = ""
+    first: str = ""
+    last: str = ""
+    alternative: list = field(default_factory=list)
+    url: str = ""
+
+
+_CTRL = re.compile(r"[\x00-\x1f\x7f<>|{}\\]")
+
+
+def _clean(text, limit: int = 40) -> str:
+    """Untrusted strings from the internet: no control or markup characters, bounded length."""
+    if not isinstance(text, str):
+        return ""
+    text = _CTRL.sub("", text).strip()
+    return text if len(text) <= limit else ""
+
+
+def _post(query: str, variables: dict) -> dict:
+    body = json.dumps({"query": query, "variables": variables}).encode()
+    req = urllib.request.Request(ENDPOINT, body, {"Content-Type": "application/json", "Accept": "application/json",
+                                                  "User-Agent": f"Kotowanko/{__version__}"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            data = json.load(r)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            raise LookupError_("AniList asked us to slow down (rate limit); try again in a minute") from exc
+        raise LookupError_(f"AniList returned HTTP {exc.code}") from exc
+    except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as exc:
+        raise LookupError_(f"could not reach AniList: {exc}") from exc
+    if data.get("errors"):
+        raise LookupError_("AniList: " + "; ".join(str(e.get("message", e)) for e in data["errors"])[:300])
+    return data.get("data") or {}
+
+
+def search(title: str) -> list[Show]:
+    """Shows matching ``title`` (the title is the only thing sent)."""
+    title = title.strip()
+    if not title:
+        return []
+    media = (_post(_SEARCH, {"search": title}).get("Page") or {}).get("media") or []
+    out = []
+    for m in media:
+        t = m.get("title") or {}
+        out.append(Show(int(m["id"]), _clean(t.get("romaji"), 200), _clean(t.get("english"), 200),
+                        _clean(t.get("native"), 200), _clean(m.get("format")), m.get("seasonYear"),
+                        m.get("episodes"), _clean(m.get("siteUrl"), 200)))
+    return out
+
+
+def characters(show_id: int, max_pages: int = 6) -> tuple[Show, list[Character]]:
+    chars: list[Character] = []
+    show = Show(int(show_id))
+    for page in range(1, max_pages + 1):
+        media = _post(_CHARS, {"id": int(show_id), "page": page}).get("Media") or {}
+        t = media.get("title") or {}
+        show = Show(int(show_id), _clean(t.get("romaji"), 200), _clean(t.get("english"), 200),
+                    _clean(t.get("native"), 200), url=_clean(media.get("siteUrl"), 200))
+        conn = media.get("characters") or {}
+        for edge in conn.get("edges") or []:
+            node = edge.get("node") or {}
+            n = node.get("name") or {}
+            chars.append(Character(_clean(edge.get("role")), _clean(n.get("full")), _clean(n.get("native")),
+                                   _clean(n.get("first")), _clean(n.get("last")),
+                                   [a for a in (_clean(x, 60) for x in n.get("alternative") or []) if a],
+                                   _clean(node.get("siteUrl"), 200)))
+        if not (conn.get("pageInfo") or {}).get("hasNextPage"):
+            break
+    return show, chars
+
+
+# --- turning a cast list into glossary entries --------------------------------------------------
+
+_ALT = re.compile(r"^(?P<latin>[^()（）]+?)\s*[（(](?P<native>[^()（）]+)[)）]$")
+
+
+def _spell(romaji: str) -> str:
+    """AniList spelling → the glossary's subtitle style (Tennouji → Tennoji, Kokuryuu → Kokuryu)."""
+    from ..japanese.names import romanize_name
+    from ..japanese.romaji import romaji_to_katakana
+    parts = []
+    for word in romaji.split():
+        kana = romaji_to_katakana(word)
+        parts.append(romanize_name(kana) if kana else word)
+    return " ".join(parts)
+
+
+def _reading(text: str) -> str:
+    from ..japanese import morph
+    from ..japanese.romaji import is_kana, to_katakana
+    out = []
+    for t in morph.tokenize(text):
+        r = t.kana or (t.surface if is_kana(t.surface) else "")
+        if not r:
+            return ""
+        out.append(to_katakana(r))
+    return "".join(out)
+
+
+def _split_native(native: str, last: str) -> tuple[str, str] | None:
+    """黒龍キリカ + "Kokuryuu" → (黒龍, キリカ): the prefix whose reading spells the family name."""
+    from ..japanese.names import romanize_name, similarity
+    from ..japanese.romaji import romaji_to_katakana
+    want = romaji_to_katakana(last) if last else None
+    if not want or len(native) < 2:
+        return None
+    target = romanize_name(want)
+    best, best_score = None, 0.85
+    for k in range(1, len(native)):
+        if native[k] in "々ゝゞヽヾー":  # never split before an iteration mark or long-vowel sign
+            continue
+        r = _reading(native[:k])
+        score = similarity(romanize_name(r), target) if r else 0.0
+        if score > best_score:  # best match wins; on a tie the shorter prefix stays
+            best, best_score = (native[:k], native[k:]), score
+    return best
+
+
+_KANJI = re.compile(r"[㐀-鿿々]")
+
+
+def _common_word(surface: str) -> bool:
+    """Names that are also ordinary words, which a glossary would mistranslate: 桜 (cherry blossom),
+    黒龍, トレーナー, ホストクラブ店長. Katakana spellings of Japanese names (ハル, ガク) are not."""
+    from ..japanese import morph
+    if len(surface) == 1:
+        return True
+    toks = morph.tokenize(surface)
+    if any("-" in (t.lemma or "") for t in toks):  # UniDic loanword lemmas: トレーナー-trainer
+        return True
+    if len(toks) == 1:  # the whole name is one ordinary dictionary word: 桜, 黒龍
+        t = toks[0]
+        return not t.unk and t.pos2 != "固有名詞" and bool(_KANJI.search(surface))
+    return False  # names built from several pieces (桐姫, 斜森) are names
+
+
+def _description(native: str) -> bool:
+    """広告代理店の男 (has a particle), 神社長 / ホストクラブ店長 (ends in a title): a role, not a name."""
+    from ..japanese import morph
+    from ..japanese.names import TITLES
+    toks = morph.tokenize(native.replace(" ", ""))
+    if any(t.pos1 == "助詞" for t in toks):
+        return True
+    return len(toks) > 1 and (toks[-1].surface in TITLES or toks[-1].surface in ("店長", "男", "女", "さん"))
+
+
+def entries_from_cast(show: Show, chars: list[Character]) -> list[G.Entry]:
+    from ..japanese.romaji import is_kana, romaji_to_katakana
+    out: dict[str, G.Entry] = {}
+
+    def add(source: str, target: str, why: str, url: str, role: str = "") -> None:
+        source, target = source.replace(" ", "").replace("・", "").strip(), target.strip()
+        if not source or not target or source in out or source.isascii():
+            return
+        risky = _common_word(source)
+        out[source] = G.Entry(source=source, target=target, kind="person", confidence="online",
+                              reason=f"AniList: {why}" + ("; also an ordinary word, so off until you switch it on"
+                                                          if risky else ""),
+                              enabled=not risky, origin="online", ref=url or show.url, role=role,
+                              reading=source if is_kana(source) else "")
+
+    for c in chars:
+        if not c.native or re.search(r"[A-Za-z]", c.native) or _description(c.native):
+            continue  # "BXTV社長", "広告代理店の男", "神社長": role descriptions, not names
+        if c.role not in ("MAIN", "SUPPORTING") and not (c.first and c.last):
+            continue  # background extras are listed by description ("Idol", "Trainer")
+        role = {"MAIN": "main character", "SUPPORTING": "supporting character"}.get(c.role, "character")
+        first, last = _spell(c.first) if c.first else "", _spell(c.last) if c.last else ""
+        full = " ".join(x for x in (last, first) if x) or _spell(c.full)  # Japanese order, as the dialogue says it
+        add(c.native, full, f"{c.full} ({role})", c.url, c.role)
+        split = _split_native(c.native.replace(" ", ""), c.last) if c.last and c.first else None
+        if split:
+            add(split[0], last, f"family name of {c.full}", c.url, c.role)
+            add(split[1], first, f"given name of {c.full}", c.url, c.role)
+        if c.first:
+            kana = romaji_to_katakana(c.first)
+            if kana:
+                add(kana, first, f"given name of {c.full}, as speech recognition writes it", c.url, c.role)
+        for alt in c.alternative:
+            m = _ALT.match(alt)
+            if m and not m.group("native").isascii():
+                add(m.group("native"), _spell(m.group("latin")), f"nickname of {c.full}", c.url, c.role)
+    return list(out.values())
+
+
+def import_cast(series: str, show_id: int) -> tuple[G.Glossary, Show, int]:
+    show, chars = characters(show_id)
+    entries = entries_from_cast(show, chars)
+    g = G.apply_online(series, entries, {"source": "AniList", "id": show.id, "title": show.label(), "url": show.url,
+                                         "characters": len(chars)})
+    return g, show, len(entries)

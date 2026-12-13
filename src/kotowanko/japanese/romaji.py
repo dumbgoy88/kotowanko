@@ -400,3 +400,69 @@ def furigana(tokens: list[Token]) -> list[tuple[str, str | None]]:
         r = to_hiragana(t.reading) if (has_kanji and t.reading and t.reading != "*") else None
         out.append((t.surface, r))
     return out
+
+
+# --- romaji → katakana (for names from online sources, e.g. "Kirika" → キリカ) ------------------
+
+_R2K = {
+    "kya": "キャ", "kyu": "キュ", "kyo": "キョ", "gya": "ギャ", "gyu": "ギュ", "gyo": "ギョ",
+    "sha": "シャ", "shu": "シュ", "sho": "ショ", "she": "シェ", "shi": "シ",
+    "ja": "ジャ", "ju": "ジュ", "jo": "ジョ", "je": "ジェ", "ji": "ジ", "jya": "ジャ", "jyu": "ジュ", "jyo": "ジョ",
+    "cha": "チャ", "chu": "チュ", "cho": "チョ", "che": "チェ", "chi": "チ",
+    "nya": "ニャ", "nyu": "ニュ", "nyo": "ニョ", "hya": "ヒャ", "hyu": "ヒュ", "hyo": "ヒョ",
+    "bya": "ビャ", "byu": "ビュ", "byo": "ビョ", "pya": "ピャ", "pyu": "ピュ", "pyo": "ピョ",
+    "mya": "ミャ", "myu": "ミュ", "myo": "ミョ", "rya": "リャ", "ryu": "リュ", "ryo": "リョ",
+    "tsu": "ツ", "dzu": "ヅ", "fu": "フ", "fa": "ファ", "fi": "フィ", "fe": "フェ", "fo": "フォ",
+    "ti": "ティ", "di": "ディ", "tu": "トゥ", "du": "ドゥ", "wi": "ウィ", "we": "ウェ", "wo": "ヲ", "va": "ヴァ",
+    "vi": "ヴィ", "vu": "ヴ", "ve": "ヴェ", "vo": "ヴォ",
+}
+for _c, _row in (("", "アイウエオ"), ("k", "カキクケコ"), ("g", "ガギグゲゴ"), ("s", "サ?スセソ"), ("z", "ザジズゼゾ"),
+                 ("t", "タ?テト"), ("d", "ダ?デド"), ("n", "ナニヌネノ"), ("h", "ハヒ?ヘホ"), ("b", "バビブベボ"),
+                 ("p", "パピプペポ"), ("m", "マミムメモ"), ("y", "ヤ?ユ?ヨ"), ("r", "ラリルレロ"), ("w", "ワ???")):
+    _vowels = "aiueo" if _c != "t" and _c != "d" else "aeo"
+    _chars = [ch for ch in _row if ch != "?"] if _c in ("t", "d") else list(_row)
+    for _v, _k in zip(_vowels, _chars):
+        if _k != "?":
+            _R2K.setdefault(_c + _v, _k)
+_R2K.update({"ta": "タ", "te": "テ", "to": "ト", "da": "ダ", "de": "デ", "do": "ド"})
+_MACRONS = {"ā": "aa", "ī": "ii", "ū": "uu", "ē": "ee", "ō": "ou", "â": "aa", "î": "ii", "û": "uu", "ê": "ee", "ô": "ou"}
+
+
+def romaji_to_katakana(text: str) -> str | None:
+    """Hepburn (or close) romaji → katakana; None when it cannot be read as Japanese.
+
+    "Kirika" → キリカ, "Tennouji" → テンノウジ, "Kazuki" → カズキ, "Shin'ichi" → シンイチ, "Ippei" → イッペイ.
+    """
+    s = "".join(_MACRONS.get(c, c) for c in text.strip().lower())
+    s = s.replace("'", "'").replace("-", "")
+    out, i = [], 0
+    while i < len(s):
+        c = s[i]
+        if c == "'":
+            i += 1
+            continue
+        if c == "n" and (i + 1 == len(s) or s[i + 1] not in "aiueoy" or s[i + 1:i + 2] == "'"):
+            out.append("ン")
+            i += 1
+            continue
+        if c == "m" and i + 1 < len(s) and s[i + 1] in "bmp":  # Hepburn "Kemmochi", "Sampei"
+            out.append("ン")
+            i += 1
+            continue
+        if i + 1 < len(s) and c == s[i + 1] and c not in "aiueon":  # double consonant → ッ
+            out.append("ッ")
+            i += 1
+            continue
+        if c == "t" and s[i + 1:i + 3] == "ch":  # "Hatchi"
+            out.append("ッ")
+            i += 1
+            continue
+        for n in (3, 2, 1):
+            k = _R2K.get(s[i:i + n])
+            if k:
+                out.append(k)
+                i += n
+                break
+        else:
+            return None
+    return "".join(out) or None

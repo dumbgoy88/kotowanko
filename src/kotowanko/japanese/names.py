@@ -218,7 +218,10 @@ def _pron(kana: str) -> str:
     out = []
     for i, ch in enumerate(kana):
         prev = out[-1] if out else ""
-        if ch in "ウ" and prev and _vowel(prev) in ("o", "u"):
+        nxt = kana[i + 1] if i + 1 < len(kana) else ""
+        if nxt and nxt in "アイウエオ":  # イノウエ: the ウ starts its own mora (Inoue), never a long vowel
+            out.append(ch)
+        elif ch in "ウ" and prev and _vowel(prev) in ("o", "u"):
             out.append("ー")
         elif ch == "オ" and prev and _vowel(prev) == "o":
             out.append("ー")
