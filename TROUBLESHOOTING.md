@@ -41,6 +41,11 @@ Kotowanko never changes your mounts.
 unloads the model and closes the GUI. Change it in Settings → Resources or with `"idle_hours"` in
 `~/.config/kotowanko/config.json`, where 0 disables it. The status bar mentions it on the next start.
 
+**A name is spelled wrong or inconsistently.** Open **Names…** in the editor, or run
+`kotowanko names list FILE`, and fix it with `kotowanko names set ガク Gaku --input FILE`. Then run
+"Translate missing" with retranslation, or `kotowanko translate P --force`. A wrong *Japanese* name (a mishearing)
+must be corrected in the Japanese line first.
+
 **`unknown tokenizer: 'plamo3'`.** The upstream llama.cpp build doesn't support PLaMo 3, but Koharu's fork does.
 
 **A translation shows ⟳ (stale).** You changed the Japanese after it was translated. "Translate missing"

@@ -50,6 +50,14 @@ while library prints go to stderr. Workers run in their own session at nice 5 wi
 thread env vars. Cancellation sends SIGTERM and then SIGKILL to the process group. `done`
 carries the backend actually used (device, compute type), RTF and rusage (CPU, peak RSS).
 
+## Names
+`japanese/names.py` finds name candidates in Japanese lines. The evidence is UniDic proper-noun tags, honorifics and titles,
+unknown words and repetition at token boundaries. It labels each candidate with a heuristic confidence. `services/glossary.py`
+keeps one JSON glossary per series (`$XDG_DATA_HOME/kotowanko/glossaries/`) and rebuilds the auto entries from every
+project of that series. The English for an entry comes from the user, from the translator's majority spelling matched
+to the reading, or from romanising a kana-written name. Translation passes only the enabled entries found in each line.
+PLaMo gets them through its PFML3 `glossary` element, and json-batch models through the system prompt.
+
 ## GUI
 `gui/main_window.py` has the pages Home, Transcribe, Models and Settings. Unfinished pages
 stay hidden. Recognition runs in a `QThread` that calls the same service as the CLI, and

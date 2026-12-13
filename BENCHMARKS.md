@@ -102,6 +102,22 @@ A side-by-side read agreed with the scores. Ministral is sometimes more idiomati
 had a trillion dollars..."), but it more often drifts from the meaning ("Our demands are the best in the
 world" for 世界一わがままな男たち) and garbles names. PLaMo stays the default.
 
+## Name glossary and PLaMo context, ep01–02, 2026-12-13
+
+The glossary was built automatically from both episodes and had 6 names enabled (Haru, Gaku, Kiri, Dragon Bank, Kirika,
+Mizuki). "Names as glossary" counts lines containing an enabled name whose English uses that spelling.
+
+| Setting | ep01 chrF | ep02 chrF | Names as glossary (ep01 / ep02) |
+|---|---:|---:|---:|
+| no glossary (baseline) | 42.95 | 40.09 | 19/20 · 22/22 |
+| glossary | **43.06** | 40.14 | **20/20** · 22/22 |
+| glossary + scene note ("TV drama…, ASR transcript") | 42.69 | **40.24** | — |
+
+On these episodes PLaMo was already consistent, so the glossary mostly guards against drift in later episodes and
+noisier recognition. The scene note was within noise, so it is off by default (`--scene`). The direct PFML3 prompt is
+byte-identical to the chat template when there is no glossary or context. On 40 lines, 3 outputs still differed:
+repeated requests gave identical text, so the differences were GPU nondeterminism from prompt-cache reuse.
+
 ## Translation, 2026-12-13
 
 PLaMo-3-translate-8B Q4_K_M runs on llama.cpp (Koharu fork build `8c2c4c3`, Vulkan, RX 9070 XT, all layers offloaded).

@@ -88,6 +88,27 @@ Kotowanko never downloads models on its own.
 
 Source media is only ever read. Exports refuse to overwrite files without an explicit choice.
 
+## Names stay consistent
+
+Kotowanko finds character and other names in every episode of a series and gives them to the translator,
+so ハル is "Haru" in episode 1 and in episode 9. This needs no setup.
+
+- **How names are found:** dictionary name tags, names followed by an honorific (〜くん, 〜さん, 社長…) and repetition
+  across episodes. Each found name gets a heuristic confidence label.
+- **Where the English spelling comes from:** how the translator already wrote the name in context, or for names written in
+  katakana, a subtitle-style romanisation (Tennoji, Yuki, no macrons).
+- **Episode order:** batches recognise all episodes first, so episode 1 already benefits from names found in episode 7.
+- **Fixing a spelling:** use **Names…** in the editor, or the command line:
+
+```fish
+./scripts/kotowanko names list "Episode 01.mkv"
+./scripts/kotowanko names set ガク Gaku --input "Episode 01.mkv"     # yours is never overwritten
+./scripts/kotowanko names off 桐 --input "Episode 01.mkv"
+```
+
+Lists live in `~/.local/share/kotowanko/glossaries/`, one per series. The series name comes from the file name
+(`[Group] Show - 01 (1080p).mkv` gives "Show"). Change it with `kotowanko names series PROJECT NAME`.
+
 ## Idle shutdown
 
 Nothing Kotowanko starts stays in memory unused. After **3 hours** without use (`"idle_hours"` in

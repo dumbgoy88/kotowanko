@@ -109,9 +109,26 @@ class SubtitleBatchJob(QObject):
                         self.file_failed.emit(str(f), str(exc))
                     self.finished.emit(False)
                     return
+            failed: set[Path] = set()
+            if session and len(self.files) > 1:
+                # recognise every episode first, so the series name glossary covers all of them
+                for i, f in enumerate(self.files):
+                    if self.cancel.is_set():
+                        break
+                    job = pipeline.SubtitleJob(media=f, languages=self.languages, overwrite=self.overwrite)
+                    try:
+                        pipeline.preflight(job)
+                        pipeline.recognise(job, lambda fr, st, i=i: self.progress.emit(i, 0.7 * fr, st), self.cancel)
+                    except Cancelled:
+                        break
+                    except Exception as exc:
+                        failed.add(f)
+                        self.file_failed.emit(str(f), f"{type(exc).__name__}: {exc}")
             for i, f in enumerate(self.files):
                 if self.cancel.is_set():
                     break
+                if f in failed:
+                    continue
                 job = pipeline.SubtitleJob(media=f, languages=self.languages, overwrite=self.overwrite)
                 try:
                     res = pipeline.make_subtitles(job, lambda fr, st, i=i: self.progress.emit(i, fr, st),
@@ -348,6 +365,10 @@ class TranscribePage(QWidget):
         self.tr_unload_btn = QPushButton("Unload translator")
         self.tr_unload_btn.setToolTip("Free the GPU memory used by the translation model")
         self.tr_unload_btn.clicked.connect(self.unload_translator)
+        self.names_btn = QPushButton("Names…")
+        self.names_btn.setToolTip("Character and other names found in this series; the translator keeps "
+                                  "their spelling consistent")
+        self.names_btn.clicked.connect(self.edit_names)
         self.export_lang = QComboBox()
         self.export_lang.addItem("Japanese", "ja")
         self.export_lang.addItem("English", "en")
@@ -355,7 +376,7 @@ class TranscribePage(QWidget):
         self.export_lang.addItem("Hiragana", "hiragana")
         self.export_lang.addItem("Katakana", "katakana")
         self.export_lang.setToolTip("Language to export")
-        for b in (self.tr_missing_btn, self.tr_line_btn, self.tr_approve_btn, self.tr_unload_btn):
+        for b in (self.tr_missing_btn, self.tr_line_btn, self.tr_approve_btn, self.names_btn, self.tr_unload_btn):
             trow.addWidget(b)
         trow.addStretch(1)
         trow.addWidget(QLabel("Export"))
@@ -906,6 +927,13 @@ class TranscribePage(QWidget):
         self.model.replace(seg)
         self._load_editor(seg)
 
+    def edit_names(self) -> None:
+        if not self.project_path or self.running:
+            return
+        self.commit_edit(advance=False)
+        from .names_dialog import NamesDialog
+        NamesDialog(self.project_path, self).exec()
+
     def _on_tr_unloaded(self, msg: str) -> None:
         self.status.emit(msg)
         self._update_enabled()
@@ -962,6 +990,7 @@ class TranscribePage(QWidget):
             w.setEnabled(has_segs and not running)
         self.en_editor.setEnabled(has_seg and not running)
         self.tr_line_btn.setEnabled(has_seg and not running)
+        self.names_btn.setEnabled(has_segs and not running)
         cur_tr = (self.current.translations.get(self.target) or {}) if self.current else {}
         self.tr_approve_btn.setEnabled(has_seg and not running and bool(cur_tr.get("text")))
         self.tr_unload_btn.setEnabled(self.tr_session is not None and self.tr_session.endpoint is not None

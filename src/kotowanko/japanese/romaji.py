@@ -92,6 +92,9 @@ class Token:
     override: str | None = None  # user reading override (kana)
     offset: int = -1  # character offset of the surface in its line
     cform: str = ""  # UniDic conjugation form, e.g. 連体形-一般 (attributive) / 終止形-一般 (final)
+    pos3: str = ""  # e.g. 人名 / 地名 under 固有名詞
+    pos4: str = ""  # e.g. 姓 / 名
+    unk: bool = False  # not in the dictionary (reading unknown)
 
     @property
     def reading(self) -> str:

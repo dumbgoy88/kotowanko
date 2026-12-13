@@ -95,6 +95,15 @@ class Endpoint:
         except (KeyError, IndexError, TypeError) as exc:
             raise ProviderError(f"unexpected response shape: {str(data)[:300]}") from exc
 
+    def complete(self, prompt: str, **params) -> str:
+        """Raw text completion (OpenAI-compatible /v1/completions; llama-server parses special tokens)."""
+        body = {"model": self.model, "prompt": prompt, "stream": False, **params}
+        data = self._post("/v1/completions", body)
+        try:
+            return data["choices"][0]["text"] or ""
+        except (KeyError, IndexError, TypeError) as exc:
+            raise ProviderError(f"unexpected response shape: {str(data)[:300]}") from exc
+
     def models(self) -> list[str]:
         req = urllib.request.Request(self.url + "/v1/models")
         try:
@@ -110,6 +119,7 @@ class Item:
     id: str
     text: str
     speaker: str | None = None
+    terms: list[tuple[str, str]] = field(default_factory=list)  # glossary entries that occur in this line
 
 
 @dataclass
@@ -128,23 +138,67 @@ class Translator:
         raise NotImplementedError
 
 
+_PLAMO_CTRL = re.compile(r"<\|plamo:[A-Za-z_]+\|>")
+
+
+def _plamo_safe(text: str) -> str:
+    """Untrusted text must not inject PFML3 structure (control tokens are parsed in raw prompts)."""
+    text = text or ""
+    while True:  # removing one token can join the pieces of another: repeat until none is left
+        cleaned = _PLAMO_CTRL.sub("", text)
+        if cleaned == text:
+            return cleaned
+        text = cleaned
+
+
 class PlamoTranslator(Translator):
-    capabilities = {"styles": ["natural"], "glossary": False, "batch": False,
-                    "note": "PLaMo translate takes no style instructions; history lines give context."}
+    """PLaMo-3 translate through its native PFML3 prompt: history, optional context and glossary.
+
+    Falls back to the chat template (no glossary/context) when the server has no completions API.
+    """
+    capabilities = {"styles": ["natural"], "glossary": True, "batch": False,
+                    "note": "PLaMo translate takes no style instructions; history, context and a glossary guide it."}
     STOP = ["<|plamo:tag|>", "<|plamo:bos|>", "<|plamo:op|>"]
 
-    def __init__(self, endpoint: Endpoint, source: str = "ja", target: str = "en", history_pairs: int = 6):
+    def __init__(self, endpoint: Endpoint, source: str = "ja", target: str = "en", history_pairs: int = 6,
+                 context: str | None = None):
         self.ep, self.source, self.target, self.n_hist = endpoint, source, target, history_pairs
+        self.context = context
+        self.raw = True
 
     def _system(self) -> str:
         return f"[plamo-translate]\ntarget_lang={self.target}\nsource_lang={self.source}"
 
-    def _one(self, body: str, history: list[tuple[str, str]]) -> str:
+    def prompt(self, body: str, history: list[tuple[str, str]], terms: list[tuple[str, str]] = ()) -> str:
+        S = _plamo_safe
+        parts = ["<|plamo:tag|>dataset<|plamo:msg|>translation"]
+        if self.context:
+            parts.append(f"<|plamo:tag|>context<|plamo:msg|>{S(self.context)}")
+        src = f"<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>{self.source}<|plamo:msg|>"
+        out = f"<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>{self.target}<|plamo:msg|>"
+        for s, t in history[-self.n_hist:] if self.n_hist else []:
+            parts.append(src + S(s) + out + S(t))
+        if terms:
+            parts.append("<|plamo:tag|>glossary" + "".join(
+                f"<|plamo:index|>{S(a)}<|plamo:item|>{S(b)}" for a, b in terms if a and b))
+        parts.append(src + S(body) + out)
+        return "".join(parts)
+
+    def _one(self, body: str, history: list[tuple[str, str]], terms: list[tuple[str, str]] = ()) -> str:
+        max_tokens = min(1024, 8 * len(body) + 96)
+        if self.raw:
+            try:
+                return self.ep.complete(self.prompt(body, history, terms), temperature=0, max_tokens=max_tokens,
+                                        stop=self.STOP).strip()
+            except ProviderError as exc:
+                if not any(f"HTTP {c}" in str(exc) for c in (400, 404, 405, 501)):
+                    raise
+                self.raw = False  # server without a completions API: chat template, no glossary
         msgs = [{"role": "system", "content": self._system()}]
-        for s, t in history[-self.n_hist:]:
+        for s, t in history[-self.n_hist:] if self.n_hist else []:
             msgs += [{"role": "user", "content": s}, {"role": "assistant", "content": t}]
         msgs.append({"role": "user", "content": body})
-        return self.ep.chat(msgs, temperature=0, max_tokens=min(1024, 8 * len(body) + 96), stop=self.STOP).strip()
+        return self.ep.chat(msgs, temperature=0, max_tokens=max_tokens, stop=self.STOP).strip()
 
     def translate(self, items, history, following, progress=None, cancel=None):
         hist = [(protect(s).body, protect(t).body) for s, t in history if s and t]
@@ -159,7 +213,7 @@ class PlamoTranslator(Translator):
             attempts, problems, text = 0, [], ""
             for use_hist in (True, False):  # retry once without context if validation fails
                 attempts += 1
-                raw = self._one(p.body, hist if use_hist else [])
+                raw = self._one(p.body, hist if use_hist else [], it.terms)
                 text, tok_problems = restore(p, raw)
                 problems = check_line(it.text, text, self.target) + tok_problems
                 if not problems:
@@ -220,10 +274,11 @@ class JsonBatchTranslator(Translator):
         self.context_lines = context_lines
         self.json_mode = json_mode  # grammar-constrained JSON (llama-server, Ollama); dropped if refused
 
-    def system_prompt(self) -> str:
+    def system_prompt(self, extra: dict[str, str] | None = None) -> str:
         gl = ""
-        if self.glossary:
-            gl = "- Glossary (use these renderings):\n" + "\n".join(f"  {k} → {v}" for k, v in self.glossary.items())
+        terms = {**(extra or {}), **self.glossary}
+        if terms:
+            gl = "- Glossary (use these renderings):\n" + "\n".join(f"  {k} → {v}" for k, v in terms.items())
         return self.template.format(
             target_name={"en": "English"}.get(self.target, self.target),
             style=STYLES.get(self.style, self.style),
@@ -246,7 +301,8 @@ class JsonBatchTranslator(Translator):
             "translate": rows,
             "context_after": after[:3],
         }
-        msgs = [{"role": "system", "content": self.system_prompt()},
+        extra = {a: b for it, _p in batch for a, b in it.terms}
+        msgs = [{"role": "system", "content": self.system_prompt(extra)},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
         params = {"temperature": self.temperature, "max_tokens": 256 + 128 * len(batch)}
         if self.json_mode:

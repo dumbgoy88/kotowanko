@@ -1,5 +1,21 @@
 # Progress
 
+## Session 1e — 2026-12-13: automatic series name glossary (user request)
+- Ministral-3-14B was deleted at the user's request: 9.6 GB weights and the config entry. PLaMo-31B was declined
+  because the reported gain is too small.
+- PLaMo now gets direct PFML3 prompts (`glossary` and `context` elements); the parity with the chat template is checked.
+- Name glossary:
+  - Code: `japanese/names.py`, `services/glossary.py`, the `kotowanko names` commands and the GUI **Names…** dialog.
+  - Behaviour: translation refreshes it automatically (`--names auto`). Batches recognise all episodes first.
+  - Measured on ep01–02: names matched 19/20 → 20/20, chrF +0.1 on both episodes (BENCHMARKS.md).
+- Codex is writing tests: `tests/test_names.py`, `tests/test_glossary.py` and `tests/test_plamo_prompt.py`.
+
+### Exact next task
+1. Use the glossary on the recognition side as well. ReazonSpeech (sherpa-onnx transducer) supports hotwords with
+   modified beam search, so feeding the series names back could fix misheard names (岳/学 for ガク).
+2. Use English speaker names from an embedded English track, when one exists, as spelling evidence.
+3. Run episodes 03–07 through the full pipeline to measure the glossary across a whole season.
+
 ## Session 1d — 2026-12-13: measured defaults and idle shutdown
 
 ### Decisions from measurements (details in BENCHMARKS.md)

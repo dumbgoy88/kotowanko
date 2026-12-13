@@ -70,7 +70,8 @@ def tokenize(text: str, overrides: dict | None = None) -> list[Token]:
             offset = pos + len(surf)
         f = w.feature
         tok = Token(surface=surf, kana=_feat(f, "kana"), pron=_feat(f, "pron"), pos1=_feat(f, "pos1"),
-                    pos2=_feat(f, "pos2"), lemma=_feat(f, "lemma"), offset=pos, cform=_feat(f, "cForm"))
+                    pos2=_feat(f, "pos2"), lemma=_feat(f, "lemma"), offset=pos, cform=_feat(f, "cForm"),
+                    pos3=_feat(f, "pos3"), pos4=_feat(f, "pos4"), unk=bool(getattr(w, "is_unk", False)))
         tok.override = overrides.get(f"{pos}:{surf}")
         out.append(tok)
     return _fixups(out, overrides)

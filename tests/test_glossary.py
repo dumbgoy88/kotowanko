@@ -1,0 +1,169 @@
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from kotowanko import cli
+from kotowanko.project.store import Project
+from kotowanko.services import glossary as g, pipeline
+from kotowanko.services.importer import import_file, import_text
+from kotowanko.services.translate import set_manual_translation
+
+from .conftest import needs_unidic
+from .fake_llm import fake_llm
+
+
+@pytest.mark.parametrize("filename, series", [
+    ("[Group] Trillion Game - 01 (1080p).mkv", "Trillion Game"),
+    ("Show.Name.S01E03.1080p.mkv", "Show Name"),
+    ("葬送のフリーレン 第3話.mkv", "葬送のフリーレン"),
+    ("/v/Frieren/Season 2/Episode 03.mkv", "Frieren"),
+    ("/v/Show/12.mkv", "Show"),
+])
+def test_series_filename(filename, series):
+    assert g.series_from_filename(filename) == series
+
+
+def test_series_override_and_xdg_storage(tmp_path):
+    source = tmp_path / "Show - 02.txt"
+    source.write_text("こんにちは", encoding="utf-8")
+    path = import_file(source).project
+    with Project.open(path) as project:
+        assert g.series_of_project(project) == "Show"
+        g.set_series(project, "My Show")
+    with Project.open(path) as project:
+        assert g.series_of_project(project) == "My Show"
+        g.set_series(project, None)
+        assert g.series_of_project(project) == "Show"
+
+    series = "../ＭＹ Show / 春"
+    assert g.slug(series) == "my-show-春"
+    assert g.slug("...") == "untitled"
+    glossary = g.Glossary(series, [g.Entry("春", "Haru", enabled=True)], projects=[str(path)])
+    saved = g.save(glossary)
+    assert saved == g.glossary_path(series)
+    assert saved == Path(os.environ["XDG_DATA_HOME"]) / "kotowanko/glossaries/my-show-春.json"
+    assert g.load(series) == glossary
+    assert not list(source.parent.glob("*.json"))
+
+
+def episode(title, spellings, series="Show"):
+    lines = ["ハルくん！"] * len(spellings) + ["ユウキくん", "平学です。", "日本"]
+    path = import_text("\n".join(lines), title=title).project
+    with Project.open(path) as project:
+        g.set_series(project, series)
+        for seg, spelling in zip(project.segments(), spellings):
+            set_manual_translation(project, seg.id, "en", spelling + "!")
+    return path
+
+
+@needs_unidic
+def test_build_across_episodes_and_rebuild():
+    first = episode("one", ["Haru"])
+    second = episode("two", ["Halu", "Halu"])
+    episode("unrelated", ["Haru"] * 4, series="Other")
+    assert g.series_projects("Show", [first, first]) == [first, second]
+    glossary = g.build("Show", [first])
+    assert g.load("Show") == glossary
+    haru = glossary.get("ハル")
+    assert (haru.count, haru.episodes, haru.origin) == (3, 2, "auto")
+    assert haru.english == {"Halu": 2, "Haru": 1}
+    assert haru.target == "Halu" and haru.enabled
+    yuki = glossary.get("ユウキ")
+    assert yuki.target == "Yuki" and yuki.enabled and not yuki.english
+    kanji = glossary.get("平学")
+    assert kanji.reading and not kanji.target and not kanji.enabled
+    assert glossary.get("日本") is None
+
+    manual = g.set_entry("Show", "ハル", "Harry")
+    g.set_enabled("Show", "ユウキ", False)
+    episode("three", ["Haru"])
+    rebuilt = g.build("Show")
+    assert rebuilt.get("ハル") == manual
+    assert not rebuilt.get("ユウキ").enabled
+    g.set_enabled("Show", "ユウキ", True)
+    assert g.build("Show").get("ユウキ").enabled
+    assert g.remove_entry("Show", "ハル")
+    assert g.load("Show").get("ハル") is None
+    assert not g.remove_entry("Show", "ハル")
+
+
+@needs_unidic
+def test_longest_match_and_enabled_filter():
+    short = ("天王寺", "Tennoji")
+    full = ("天王寺陽", "Haru Tennoji")
+    glossary = g.Glossary("Show", [
+        g.Entry(*short, enabled=True), g.Entry(*full, enabled=True),
+        g.Entry("学", "Gaku", enabled=True), g.Entry("大学", "College"),
+        g.Entry("日本", "", enabled=True),
+    ])
+    entries = glossary.enabled()
+    assert g.terms_for_line(entries, "天王寺陽") == [full]
+    assert g.terms_for_line(entries, "天王寺陽と天王寺") == [full, short]
+    assert g.terms_for_line(entries, "日本の大学") == []
+
+
+@needs_unidic
+def test_embedded_substring_does_not_defeat_longest_match():
+    entries = [g.Entry("平学", "Manabu Taira", enabled=True), g.Entry("学", "Manabu", enabled=True)]
+    assert g.terms_for_line(entries, "平学と大学") == [("平学", "Manabu Taira")]
+
+
+@needs_unidic
+def test_names_cli(capsys):
+    def run(*args, code=0):
+        status = cli.main(["names", *map(str, args), "--json"])
+        output = capsys.readouterr()
+        assert status == code, output
+        return json.loads(output.out) if output.out else None
+
+    first = episode("one", ["Haru"])
+    second = episode("two", ["Haru"])
+    built = run("build", first, second, "--series", "Drama")
+    assert built["projects"] == [str(first), str(second)]
+    assert run("list", second) == built
+    assert any(e["source"] == "ハル" and e["count"] == 2 for e in built["entries"])
+    run("set", "ハル", "Halu", "--input", first)
+    edited = run("list", "--series", "Drama")
+    entry = next(e for e in edited["entries"] if e["source"] == "ハル")
+    assert (entry["origin"], entry["target"]) == ("user", "Halu")
+    for action, enabled in [("off", False), ("on", True)]:
+        assert run(action, "ハル", "--series", "Drama")["enabled"] is enabled
+        assert g.load("Drama").get("ハル").enabled is enabled
+    assert run("remove", "ハル", "--input", second)["removed"]
+    for action in ("on", "off", "remove"):
+        run(action, "ハル", "--series", "Drama", code=3)
+    assert run("series", first, "New")["series"] == "New"
+    assert run("series", first)["series"] == "New"
+
+
+@pytest.mark.parametrize("mode", ["auto", "use", "off"])
+def test_subtitle_recognition_order(mode, fake_llm, monkeypatch, tmp_path):
+    files = [tmp_path / "one.mkv", tmp_path / "two.mkv"]
+    for path in files:
+        path.touch()
+    calls = []
+
+    def recognise(job, progress, cancel):
+        calls.append(("recognise", job.media, job.recognise, job.names))
+
+    def finish(job, progress, cancel, session):
+        calls.append(("finish", job.media, job.recognise, job.names))
+        return SimpleNamespace(files=[], to_json=lambda: {})
+
+    monkeypatch.setattr(pipeline, "recognise", recognise)
+    monkeypatch.setattr(pipeline, "make_subtitles", finish)
+    assert cli.main(["subtitle", *map(str, files), "--names", mode, "--redo-recognition", "--json"]) == 0
+    expected = []
+    if mode == "auto":
+        expected.extend(("recognise", f, "always", mode) for f in files)
+    expected.extend(("finish", f, "if-needed" if mode == "auto" else "always", mode) for f in files)
+    assert calls == expected
+
+
+@needs_unidic
+def test_tied_evidence_falls_back_to_kana_reading():
+    episode("one", ["Halu", "Haru"])
+    assert g.build("Show").get("ハル").target == "Haru"

@@ -35,6 +35,7 @@ class SubtitleJob:
     project: Path | None = None
     recognise: str = "if-needed"  # "if-needed" | "always"
     context_lines: int = 20
+    names: str = "auto"  # series name glossary: auto | use | off
 
 
 @dataclass
@@ -85,6 +86,24 @@ def preflight(job: SubtitleJob) -> None:
                 raise RuntimeError(f"llama.cpp runtime '{m.runtime}' not imported")
 
 
+def recognise(job: SubtitleJob, progress: ProgressFn | None = None,
+              cancel: threading.Event | None = None) -> dict | None:
+    """Recognition step alone (skipped when the project already has it). Returns the backend or None.
+
+    Batches run this for every episode first, so the series name glossary sees all episodes
+    before the first one is translated.
+    """
+    progress = progress or (lambda f, s: None)
+    media = Path(job.media).resolve()
+    project = Path(job.project) if job.project else tsvc.default_project_path(media)
+    if job.recognise != "always" and _has_recognition(project):
+        return None
+    r = tsvc.transcribe(tsvc.TranscribeRequest(media=media, project=project, preset=job.preset,
+                                               stream_index=job.stream_index),
+                        lambda f, s: progress(f, f"recognising: {s}"), cancel)
+    return r.backend
+
+
 def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
                    cancel: threading.Event | None = None,
                    session: trsvc.TranslationSession | None = None) -> SubtitleResult:
@@ -102,18 +121,16 @@ def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
             raise FileExistsError("refusing to overwrite the source media")
     preflight(job)
     t0 = time.monotonic()
-    if job.recognise == "always" or not _has_recognition(project):
-        r = tsvc.transcribe(tsvc.TranscribeRequest(media=media, project=project, preset=job.preset,
-                                                   stream_index=job.stream_index),
-                            lambda f, s: progress(0.70 * f, f"recognising: {s}"), cancel)
+    rb = recognise(job, lambda f, s: progress(0.70 * f, s), cancel)
+    if rb is not None:
         res.recognised = True
-        res.backend["recognition"] = r.backend
+        res.backend["recognition"] = rb
         res.timings["recognise_s"] = round(time.monotonic() - t0, 1)
     needs_translation = any(l not in ("ja", "romaji", "hiragana", "katakana") for l in job.languages)
     if needs_translation:
         t1 = time.monotonic()
         tr = trsvc.translate_project(trsvc.TranslateRequest(project=project, target=job.target,
-                                                            context_lines=job.context_lines),
+                                                            context_lines=job.context_lines, names=job.names),
                                      lambda f, s: progress(0.70 + 0.27 * f, f"translating: {s}"), cancel,
                                      session)
         res.translated = tr.translated

@@ -335,7 +335,8 @@ def cmd_translate(args) -> int:
         project = imported.project
     req = trsvc.TranslateRequest(project=project, target=args.target, model=args.model, style=args.style,
                                  force=args.force, sentence_units=not args.no_sentence_units,
-                                 context_lines=args.context)
+                                 context_lines=args.context, names=args.names, series=args.series,
+                                 scene=args.scene)
     cancel, previous = _cancel_on_sigint()
     try:
         res = trsvc.translate_project(req, _progress_printer(args), cancel)
@@ -528,6 +529,92 @@ def cmd_resegment(args) -> int:
     return EXIT_OK
 
 
+def _series_arg(args) -> str:
+    """--series wins; otherwise the series of the given project or media file."""
+    from .services import glossary as G
+    if getattr(args, "series", None):
+        return args.series
+    target = getattr(args, "target_path", None)
+    if target:
+        p = Path(target)
+        if p.suffix == ".koto":
+            with Project.open(p) as proj:
+                s = G.series_of_project(proj)
+                if s:
+                    return s
+        return G.series_from_filename(p)
+    raise SystemExit("give --series NAME or a project/media file")
+
+
+def _entry_line(e) -> str:
+    state = "on " if e.enabled else "off"
+    eng = e.target or "(no English yet)"
+    return f"  {state} {e.confidence:6} {e.source:<12} → {eng:<18} {e.kind:<6} {e.count:>3}×  {e.reason}"
+
+
+def cmd_names(args) -> int:
+    from .services import glossary as G
+    act = args.names_cmd
+    if act == "build":
+        paths_in = [Path(p) for p in args.inputs]
+        projects = []
+        for p in paths_in:
+            if p.suffix == ".koto":
+                projects.append(p)
+            else:
+                from .services.transcribe import default_project_path
+                pp = default_project_path(p.resolve())
+                if not pp.exists():
+                    print(f"no project for {p} yet (run `kotowanko subtitle` or `transcribe` first)", file=sys.stderr)
+                    return EXIT_MISSING
+                projects.append(pp)
+        if args.series:
+            series = args.series
+        elif projects:
+            with Project.open(projects[0]) as proj:
+                series = G.series_of_project(proj)
+        else:
+            print("give project/media files or --series", file=sys.stderr)
+            return EXIT_USAGE
+        if args.series:
+            for pp in projects:
+                with Project.open(pp) as proj:
+                    G.set_series(proj, args.series)
+        g = G.build(series, projects)
+        _print(args, g.to_json(), f"{series}: {len(g.enabled())} name(s) in use, {len(g.entries)} listed "
+                                  f"from {len(g.projects)} episode(s) → {G.glossary_path(series)}\n"
+                                  + "\n".join(_entry_line(e) for e in g.entries))
+        return EXIT_OK
+    if act == "series":
+        with Project.open(Path(args.project)) as proj:
+            if args.name is not None:
+                G.set_series(proj, args.name)
+            s = G.series_of_project(proj)
+        _print(args, {"project": args.project, "series": s}, s or "(none)")
+        return EXIT_OK
+    args.target_path = getattr(args, "input", None)
+    series = _series_arg(args)
+    if act == "list":
+        g = G.load(series)
+        _print(args, g.to_json(), f"{series} ({G.glossary_path(series)})\n" +
+               ("\n".join(_entry_line(e) for e in g.entries) or "  (empty — run `kotowanko names build`)"))
+        return EXIT_OK
+    try:
+        if act == "set":
+            e = G.set_entry(series, args.source, args.english, args.kind)
+        elif act in ("on", "off"):
+            e = G.set_enabled(series, args.source, act == "on")
+        elif act == "remove":
+            ok = G.remove_entry(series, args.source)
+            _print(args, {"removed": ok}, "removed" if ok else "not found")
+            return EXIT_OK if ok else EXIT_MISSING
+    except KeyError as exc:
+        print(str(exc).strip("'\""), file=sys.stderr)
+        return EXIT_MISSING
+    _print(args, e.__dict__, _entry_line(e))
+    return EXIT_OK
+
+
 MEDIA_EXT = {".mkv", ".mp4", ".avi", ".mov", ".webm", ".mpg", ".mpeg", ".ts", ".m2ts", ".vob", ".wmv", ".flv",
              ".ogm", ".wav", ".flac", ".mp3", ".aac", ".m4a", ".ogg", ".opus", ".wma", ".ape"}
 
@@ -541,14 +628,36 @@ def _run_subtitle_jobs(args, files: list[Path], languages: list[str]) -> int:
         session = trsvc.TranslationSession(get_model(args.model))
     cancel, previous = _cancel_on_sigint()
     results, failures = [], []
+
+    def job_for(f: Path, recognise: str):
+        return pipeline.SubtitleJob(media=f, target=args.target, languages=tuple(languages), preset=args.preset,
+                                    output_dir=Path(args.output_dir) if args.output_dir else None,
+                                    overwrite=args.overwrite, stream_index=args.stream, recognise=recognise,
+                                    names=getattr(args, "names", "auto"))
     try:
+        recognise = "always" if args.redo_recognition else "if-needed"
+        if session and len(files) > 1 and getattr(args, "names", "auto") == "auto":
+            # recognise every episode first: the name glossary then covers the whole series
+            for i, f in enumerate(list(files), 1):
+                if not args.json:
+                    print(f"[{i}/{len(files)}] recognising {f.name}", file=sys.stderr)
+                try:
+                    pipeline.preflight(job_for(f, recognise))
+                    pipeline.recognise(job_for(f, recognise), _progress_printer(args), cancel)
+                except Cancelled:
+                    _print(args, {"ok": False, "cancelled": True, "done": []},
+                           "cancelled (finished work is saved in the projects)")
+                    return EXIT_CANCEL
+                except (MediaError, RuntimeError, ProjectError) as exc:
+                    failures.append({"media": str(f), "error": str(exc)})
+                    files.remove(f)
+                    if not args.json:
+                        print(f"  ✗ {exc}", file=sys.stderr)
+            recognise = "if-needed"
         for i, f in enumerate(files, 1):
             if not args.json:
                 print(f"[{i}/{len(files)}] {f.name}", file=sys.stderr)
-            job = pipeline.SubtitleJob(media=f, target=args.target, languages=tuple(languages), preset=args.preset,
-                                       output_dir=Path(args.output_dir) if args.output_dir else None,
-                                       overwrite=args.overwrite, stream_index=args.stream,
-                                       recognise="always" if args.redo_recognition else "if-needed")
+            job = job_for(f, recognise)
             try:
                 r = pipeline.make_subtitles(job, _progress_printer(args), cancel, session)
             except Cancelled:
@@ -710,11 +819,40 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--context", type=int, default=20, help="previous lines given to the translator as context")
     tr.add_argument("--no-sentence-units", action="store_true",
                     help="translate each subtitle piece alone instead of whole recognised sentences")
+    tr.add_argument("--names", default="auto", choices=["auto", "use", "off"],
+                    help="series name glossary: auto = refresh from all episodes and use (default)")
+    tr.add_argument("--series", help="series this project belongs to (default: from the media file name)")
+    tr.add_argument("--scene", help="optional note for the translator about the setting (PLaMo context), "
+                                    "e.g. 'TV drama about two friends founding a startup'")
     tr.add_argument("--export", action="append", choices=list(export_svc.FORMATS))
     tr.add_argument("--output", help="explicit output file (single export)")
     tr.add_argument("--output-dir")
     tr.add_argument("--overwrite", action="store_true")
     tr.set_defaults(func=cmd_translate)
+
+    nm = sub.add_parser("names", parents=[common], help="series name glossary (built automatically; edit here)")
+    nsub = nm.add_subparsers(dest="names_cmd", required=True)
+    nb = nsub.add_parser("build", parents=[common], help="find names in all episodes of a series")
+    nb.add_argument("inputs", nargs="*", help="projects (.koto) or media files of the series")
+    nb.add_argument("--series", help="series name (default: from the file name); also assigns the inputs to it")
+    nl = nsub.add_parser("list", parents=[common], help="show a series glossary")
+    nl.add_argument("input", nargs="?", help="a project or media file of the series")
+    nl.add_argument("--series")
+    ns = nsub.add_parser("set", parents=[common], help="set the English for a name (yours is never overwritten)")
+    ns.add_argument("source", help="Japanese as written, e.g. ガク")
+    ns.add_argument("english")
+    ns.add_argument("--kind", default="person", choices=["person", "place", "other"])
+    ns.add_argument("--input", help="a project or media file of the series")
+    ns.add_argument("--series")
+    for name, helptext in (("on", "use an entry"), ("off", "stop using an entry"), ("remove", "delete an entry")):
+        x = nsub.add_parser(name, parents=[common], help=helptext)
+        x.add_argument("source")
+        x.add_argument("--input", help="a project or media file of the series")
+        x.add_argument("--series")
+    nse = nsub.add_parser("series", parents=[common], help="show or set which series a project belongs to")
+    nse.add_argument("project")
+    nse.add_argument("name", nargs="?")
+    nm.set_defaults(func=cmd_names)
 
     from .japanese.romaji import LONG_STYLES, SYSTEMS
     rz = sub.add_parser("romanize", parents=[common], help="romaji or kana for a project, SRT, TXT, text or stdin")
@@ -765,6 +903,8 @@ def build_parser() -> argparse.ArgumentParser:
         a.add_argument("--overwrite", action="store_true", help="replace existing subtitle files")
         a.add_argument("--redo-recognition", action="store_true",
                        help="recognise again even if a project exists (edited lines are still kept)")
+        a.add_argument("--names", default="auto", choices=["auto", "use", "off"],
+                       help="series name glossary: auto = build from all episodes and use (default)")
 
     su = sub.add_parser("subtitle", parents=[common],
                         help="media → recognised, translated, verified subtitle files in one step")

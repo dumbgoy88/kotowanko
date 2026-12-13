@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased (milestone 2, part 1)
+- Series name glossary, built automatically from all episodes:
+  - Candidates come from dictionary tags, honorifics and repetition, with heuristic confidence.
+  - Spellings come from the translator's own usage or katakana romanisation.
+  - Your entries are never overwritten.
+  - Available through `kotowanko names …` and the editor's **Names…** dialog.
+  - Batches recognise every episode before translating.
+- PLaMo now gets its native PFML3 prompt, with a per-line glossary and an optional `--scene` context.
+  Control tokens in subtitle text are stripped. It falls back to the chat API when a server has no completions endpoint.
 - Idle shutdown: after 3 h unused (`idle_hours`, Settings → Resources), the translation model unloads and
   the GUI closes. Running jobs and playback count as use.
 - The translation model now stays loaded between GUI translations. Before this, it restarted for every

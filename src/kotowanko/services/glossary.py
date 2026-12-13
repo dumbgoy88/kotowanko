@@ -1,0 +1,303 @@
+"""Series name glossary: built automatically from every episode's Japanese, editable by the user.
+
+One JSON file per series in ``$XDG_DATA_HOME/kotowanko/glossaries/`` (never next to the media).
+Auto entries are recomputed on every build; entries the user set (``origin: "user"``) are never
+changed by a build. The translator receives only the enabled entries that occur in each line.
+
+English spellings, in order of preference:
+1. what the user typed;
+2. the spelling the translator already used for this name in context (majority over all
+   episodes, matched to the reading so an unrelated word is never picked);
+3. a subtitle-style romanisation of the reading, only when the reading is trustworthy
+   (katakana written name, or a dictionary person name).
+Otherwise the entry has no English yet and stays disabled until someone fills it in.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from collections import Counter
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from .. import paths
+from ..project.store import Project, now
+
+VERSION = 1
+
+_BRACKETS = re.compile(r"\[[^\]]*\]|\([^)]*\)|【[^】]*】|（[^）]*）")
+_EPISODE = re.compile(r"(?:\s+[-–—]\s*\d{1,4}(?:v\d)?\b.*$)|(?:\bS\d{1,2}\s*E\d{1,4}\b.*$)|(?:第\s*\d+\s*[話回].*$)"
+                      r"|(?:(?:^|\s+)(?:Ep?|Episode)\.?\s*\d{1,4}\b.*$)|(?:\s+#\d{1,4}\b.*$)", re.I)
+
+
+def series_from_filename(path: str | Path) -> str:
+    """``[Group] Trillion Game - 01 (1080p).mkv`` → ``Trillion Game``; falls back to the folder."""
+    p = Path(path)
+    stem = _BRACKETS.sub(" ", p.stem)
+    stem = re.sub(r"[._]+", " ", stem)
+    stem = _EPISODE.sub("", stem)
+    stem = re.sub(r"\s+\d{1,4}\s*$", "", stem)  # "Show 03"
+    stem = re.sub(r"\s+", " ", stem).strip(" -–—")
+    if stem and not re.fullmatch(r"(?:(?:ep?|episode|#)\s*)?\d+", stem, re.I):
+        return stem
+    folder = p.parent
+    if re.fullmatch(r"(?:season|series|s)\s*\d+|シーズン\s*\d+|第\s*\d+\s*期", folder.name.strip(), re.I):
+        folder = folder.parent
+    return re.sub(r"\s+", " ", _BRACKETS.sub(" ", folder.name)).strip() or "untitled"
+
+
+def series_of_project(project: Project) -> str | None:
+    s = project.get_meta("series")
+    if s:
+        return str(s)
+    sources = project.sources()
+    if sources:
+        return series_from_filename(sources[0]["path"])
+    return None
+
+
+def set_series(project: Project, series: str | None) -> None:
+    project.set_meta("series", series or "")
+
+
+def slug(series: str) -> str:
+    s = unicodedata.normalize("NFKC", series).strip().lower()
+    s = re.sub(r"[^\w]+", "-", s, flags=re.UNICODE).strip("-")
+    return s[:80] or "untitled"
+
+
+def glossary_dir() -> Path:
+    return paths.data_dir() / "glossaries"
+
+
+def glossary_path(series: str) -> Path:
+    return glossary_dir() / f"{slug(series)}.json"
+
+
+@dataclass
+class Entry:
+    source: str
+    target: str = ""
+    kind: str = "person"
+    reading: str = ""
+    confidence: str = "low"  # heuristic label: high / medium / low
+    reason: str = ""
+    enabled: bool = False
+    origin: str = "auto"  # auto | user
+    count: int = 0
+    episodes: int = 0
+    english: dict = field(default_factory=dict)  # spelling → times the translator used it
+    examples: list = field(default_factory=list)
+
+    @classmethod
+    def from_json(cls, d: dict) -> "Entry":
+        known = {k: d[k] for k in cls.__dataclass_fields__ if k in d}
+        return cls(**known)
+
+
+@dataclass
+class Glossary:
+    series: str
+    entries: list[Entry] = field(default_factory=list)
+    updated: str = ""
+    projects: list = field(default_factory=list)
+
+    def get(self, source: str) -> Entry | None:
+        return next((e for e in self.entries if e.source == source), None)
+
+    def enabled(self) -> list[Entry]:
+        return [e for e in self.entries if e.enabled and e.target]
+
+    def to_json(self) -> dict:
+        return {"version": VERSION, "series": self.series, "updated": self.updated, "projects": self.projects,
+                "entries": [asdict(e) for e in self.entries]}
+
+
+def load(series: str) -> Glossary:
+    p = glossary_path(series)
+    if not p.is_file():
+        return Glossary(series)
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return Glossary(series)
+    return Glossary(d.get("series", series), [Entry.from_json(e) for e in d.get("entries", [])],
+                    d.get("updated", ""), d.get("projects", []))
+
+
+def save(g: Glossary) -> Path:
+    p = glossary_path(g.series)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(g.to_json(), ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(p)
+    return p
+
+
+def series_projects(series: str, extra: list[Path] | None = None) -> list[Path]:
+    """Projects of this series in the projects folder, plus any given explicitly."""
+    found: dict[str, Path] = {}
+    for p in [*(extra or [])]:
+        found[str(Path(p).resolve())] = Path(p).resolve()
+    d = paths.projects_dir()
+    if d.is_dir():
+        for f in sorted(d.glob("*.koto")):
+            key = str(f.resolve())
+            if key in found:
+                continue
+            try:
+                with Project.open(f) as proj:
+                    if series_of_project(proj) == series:
+                        found[key] = f.resolve()
+            except Exception:  # unreadable or foreign file: skip
+                continue
+    return list(found.values())
+
+
+def _segment_english(seg, target: str) -> str:
+    tr = seg.translations.get(target) if isinstance(seg.translations, dict) else None
+    if not isinstance(tr, dict):
+        return ""
+    return tr.get("unit_text") or tr.get("text") or ""
+
+
+def build(series: str, projects: list[Path] | None = None, target: str = "en", save_result: bool = True) -> Glossary:
+    """Recompute the auto entries from all episodes of the series; user entries stay untouched."""
+    from ..japanese import names as N
+
+    projects = series_projects(series, projects)
+    per_episode: list[tuple[list[str], list[tuple[str, str]]]] = []
+    for path in projects:
+        with Project.open(path) as proj:
+            segs = proj.segments()
+            per_episode.append(([s.text_ja for s in segs], [(s.text_ja, _segment_english(s, target)) for s in segs]))
+    found: dict[str, N.Candidate] = {}
+    episodes: Counter = Counter()
+    for lines, _ in per_episode:
+        for s, c in N.extract(lines).items():
+            episodes[s] += 1
+            if s in found:
+                found[s].merge(c)
+            else:
+                found[s] = c
+    for c in found.values():
+        c.reading = c.readings.most_common(1)[0][0] if c.readings else c.reading
+
+    old = load(series)
+    user = {e.source: e for e in old.entries if e.origin == "user"}
+    entries: list[Entry] = list(user.values())
+    for s, c in found.items():
+        if s in user:
+            continue
+        conf, reason = N.classify(c, episodes[s])
+        if c.kind == "place" and not c.honorific and not c.unknown:
+            continue  # well-known places (日本, フランス): the translator already knows them
+        romaji = N.romanize_name(c.reading) if c.reading else ""
+        english: Counter = Counter()
+        if romaji or s.isascii():
+            for lines, pairs in per_episode:
+                for ja, en in pairs:
+                    if en and s in ja and N.count_at_boundaries(ja, s):
+                        if s.isascii():
+                            if re.search(rf"\b{re.escape(s)}\b", en, re.I):
+                                english[s] += 1
+                            continue
+                        m = N.best_mention(romaji, en)
+                        if m:
+                            english[m] += 1
+        target_text, why_target = "", ""
+        if english:
+            top, n = english.most_common(1)[0]
+            if n > sum(english.values()) / 2:  # strict majority; a tie falls back below
+                target_text, why_target = top, f"translator used it {n}×"
+        if not target_text and romaji and c.kind == "person" and N.is_kana_name(s):
+            # kanji readings are guesses (岳: Gaku or Takeshi), so only kana-written names are romanised
+            target_text, why_target = romaji, "romanised reading"
+        if not target_text and s.isascii():
+            target_text, why_target = s, "written in Latin letters"
+        if conf == "low" and not english:
+            continue  # one-off noise; keeps the list reviewable
+        enabled = bool(target_text) and conf in ("high", "medium")
+        entries.append(Entry(source=s, target=target_text, kind=c.kind, reading=c.reading, confidence=conf,
+                             reason=reason + (f"; English: {why_target}" if why_target else "; no English yet"),
+                             enabled=enabled, origin="auto", count=c.count, episodes=episodes[s],
+                             english=dict(english.most_common(5)), examples=c.examples[:2]))
+    # an auto entry the user switched off stays off across rebuilds
+    off = {e.source for e in old.entries if e.origin == "auto" and e.reason.startswith("[off]")}
+    for e in entries:
+        if e.source in off:
+            e.enabled = False
+            e.reason = "[off] " + e.reason
+    rank = {"high": 0, "medium": 1, "low": 2}
+    entries.sort(key=lambda e: (e.origin != "user", rank.get(e.confidence, 3), -e.count, e.source))
+    g = Glossary(series, entries, now(), [str(p) for p in projects])
+    if save_result:
+        save(g)
+    return g
+
+
+def set_entry(series: str, source: str, target: str, kind: str = "person") -> Entry:
+    g = load(series)
+    e = g.get(source)
+    if e is None:
+        e = Entry(source=source)
+        g.entries.insert(0, e)
+    e.target, e.kind, e.origin, e.enabled = target, kind, "user", True
+    e.confidence, e.reason = "user", "set by you"
+    g.updated = now()
+    save(g)
+    return e
+
+
+def set_enabled(series: str, source: str, enabled: bool) -> Entry:
+    g = load(series)
+    e = g.get(source)
+    if e is None:
+        raise KeyError(f"{source!r} is not in the {series} glossary")
+    e.enabled = enabled
+    if e.origin == "auto":
+        e.reason = ("" if enabled else "[off] ") + e.reason.removeprefix("[off] ")
+    g.updated = now()
+    save(g)
+    return e
+
+
+def remove_entry(series: str, source: str) -> bool:
+    g = load(series)
+    before = len(g.entries)
+    g.entries = [e for e in g.entries if e.source != source]
+    if len(g.entries) != before:
+        save(g)
+        return True
+    return False
+
+
+def terms_for_line(entries: list[Entry], line: str, tokens=None) -> list[tuple[str, str]]:
+    """Enabled entries that occur in ``line`` at token boundaries; longer names win over their parts."""
+    from ..japanese import names as N
+    from ..japanese import morph
+
+    hits = [e for e in entries if e.source and e.source in line]
+    if not hits:
+        return []
+    tokens = tokens if tokens is not None else morph.tokenize(line)
+    taken: list[tuple[int, int]] = []
+    out: list[tuple[str, str]] = []
+    starts = {t.offset for t in tokens if t.offset >= 0}
+    ends = {t.offset + len(t.surface) for t in tokens if t.offset >= 0}
+    for e in sorted(hits, key=lambda e: -len(e.source)):
+        spans = []
+        pos = line.find(e.source)
+        while pos >= 0:
+            if pos in starts and pos + len(e.source) in ends:  # 学 inside 大学 is not an occurrence
+                spans.append((pos, pos + len(e.source)))
+            pos = line.find(e.source, pos + 1)
+        if not spans:
+            continue
+        if all(any(a >= ta and b <= tb for ta, tb in taken) for a, b in spans):
+            continue  # every occurrence is inside a longer name already given
+        taken.extend(spans)
+        out.append((e.source, e.target))
+    return out

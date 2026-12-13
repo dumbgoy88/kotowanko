@@ -18,6 +18,7 @@ from ..media.extract import Cancelled
 from ..project.store import Project, Segment, now
 from ..translate.providers import Endpoint, Item, ProviderError
 from ..translate.units import split_translation
+from . import glossary as _glossary
 from ..translate.server import ManagedServer, TranslatorModel, endpoint_for, get_model, make_translator
 
 ProgressFn = Callable[[float, str], None]
@@ -36,6 +37,9 @@ class TranslateRequest:
     source_id: str | None = None
     context_lines: int = 20
     sentence_units: bool = True  # translate pieces of one recognised segment together
+    names: str = "auto"  # series name glossary: "auto" (refresh, then use) | "use" (as saved) | "off"
+    series: str | None = None  # override the series the project belongs to
+    scene: str | None = None  # optional PLaMo context note (who/where), e.g. "drama about two founders"
 
 
 @dataclass
@@ -278,12 +282,13 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
         if not todo:
             return TranslateResult(req.project, req.target, model.id, 0, skipped_p, skipped_c, [],
                                    session.backend, round(time.monotonic() - t0, 2))
+        name_entries, series = _name_glossary(proj, req)
         progress(0.0, "loading translation model")
         session.begin()
         busy = True
         ep = session.ensure()
         translator = make_translator(model, ep, req.target, req.style, req.glossary,
-                                     history_pairs=req.context_lines)
+                                     history_pairs=req.context_lines, context=req.scene)
         index = {s.id: i for i, s in enumerate(segs)}
         done = 0
         # group consecutive lines so each chunk carries neighbouring context
@@ -300,7 +305,11 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
             following = [s.text_ja for s in segs[last + 1:last + 4]]
             units = _units(chunk) if req.sentence_units else [[s] for s in chunk]
             by_unit = {u[0].id: u for u in units}
-            items = [Item(u[0].id, "".join(s.text_ja for s in u), u[0].speaker) for u in units]
+            items = []
+            for u in units:
+                text = "".join(s.text_ja for s in u)
+                items.append(Item(u[0].id, text, u[0].speaker,
+                                  _glossary.terms_for_line(name_entries, text) if name_entries else []))
             submitted = {s.id: s.text_ja for s in chunk}
             base = done
 
@@ -322,6 +331,22 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
             session.end()
         if own:
             session.close()
+
+
+def _name_glossary(proj: Project, req: TranslateRequest) -> tuple[list, str | None]:
+    """Enabled series-glossary entries for this translation (refreshed from all episodes in "auto")."""
+    if req.names == "off" or req.target != "en":
+        return [], None
+    series = req.series or _glossary.series_of_project(proj)
+    if not series:
+        return [], None
+    try:
+        g = _glossary.build(series, [Path(req.project)]) if req.names == "auto" else _glossary.load(series)
+    except Exception as exc:  # a broken dictionary must never block translation
+        import sys
+        print(f"kotowanko: name glossary skipped ({exc})", file=sys.stderr)
+        return [], series
+    return g.enabled(), series
 
 
 @dataclass
