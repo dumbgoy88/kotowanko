@@ -20,15 +20,33 @@ def options_from(project: Project | None = None, **overrides) -> Options:
     return Options(**data)
 
 
+def _lines_with_overrides(text: str, overrides: dict | None):
+    """Split into lines; translate segment-level "offset:surface" keys to line-relative ones."""
+    overrides = overrides or {}
+    pos = 0
+    for raw in text.split("\n"):
+        line = raw[:-1] if raw.endswith("\r") else raw
+        local = {}
+        for key, kana in overrides.items():
+            off, _, surf = key.partition(":")
+            try:
+                o = int(off)
+            except ValueError:
+                continue
+            if pos <= o and o + len(surf) <= pos + len(line):
+                local[f"{o - pos}:{surf}"] = kana
+        yield line, local
+        pos += len(raw) + 1
+
+
 def romanize_text(text: str, opt: Options | None = None, overrides: dict | None = None) -> str:
-    lines = text.replace("\r\n", "\n").split("\n")
-    return "\n".join(romanize_tokens(morph.tokenize(line, overrides), opt) if line.strip() else ""
-                     for line in lines)
+    return "\n".join(romanize_tokens(morph.tokenize(line, ov), opt) if line.strip() else ""
+                     for line, ov in _lines_with_overrides(text, overrides))
 
 
 def kana_text(text: str, script: str = "hiragana", overrides: dict | None = None) -> str:
-    lines = text.replace("\r\n", "\n").split("\n")
-    return "\n".join(kana_line(morph.tokenize(line, overrides), script) if line.strip() else "" for line in lines)
+    return "\n".join(kana_line(morph.tokenize(line, ov), script) if line.strip() else ""
+                     for line, ov in _lines_with_overrides(text, overrides))
 
 
 def furigana_text(text: str, overrides: dict | None = None) -> list[tuple[str, str | None]]:
@@ -74,6 +92,8 @@ def set_reading_override(proj: Project, seg_id: str, offset: int, surface: str, 
     """Override (or clear with None) the reading of one word; romaji becomes stale."""
     with proj.edit("Reading override") as g:
         seg = proj.get_segment(seg_id)
+        if offset < 0 or not surface:
+            raise ValueError("offset must be >= 0 and the word must not be empty")
         if seg.text_ja[offset:offset + len(surface)] != surface:
             raise ValueError("the word is not at that position in the line")
         before = seg.snapshot()

@@ -90,6 +90,7 @@ class Token:
     pos2: str = ""
     lemma: str = ""
     override: str | None = None  # user reading override (kana)
+    offset: int = -1  # character offset of the surface in its line
 
     @property
     def reading(self) -> str:
@@ -154,6 +155,9 @@ def _moras(kana: str, pron: str, system: str, particle: bool) -> list[_Mora]:
             continue
         if ch in base:
             roman = base[ch]
+            # こんにちは/こんばんは: written ハ, pronounced ワ (UniDic pron) — not in strict Nihon-shiki
+            if aligned and ch == "ハ" and pron[i] == "ワ" and system != "nihon":
+                roman = "wa"
             m = _Mora(roman, ch)
             if aligned and pron[i] == "ー" and out and out[-1].roman:
                 m.long_mark = "pron"
@@ -308,7 +312,7 @@ def romanize_tokens(tokens: list[Token], opt: Options | None = None) -> str:
             continue
         m = moras[pi]
         if m.kana == "ッ":
-            nx = next_piece(k)
+            nx = next_piece(k, same_word=True)  # あっ待って -> "A matte", not "Am matte"
             if nx and nx[0].isalpha() and nx[0].lower() not in _VOWELS + "n":
                 if nx.startswith("ch") and opt.system in ("hepburn", "traditional-hepburn"):
                     seq[ti][1][pi] = "t"

@@ -70,25 +70,43 @@ def tokenize(text: str, overrides: dict | None = None) -> list[Token]:
             offset = pos + len(surf)
         f = w.feature
         tok = Token(surface=surf, kana=_feat(f, "kana"), pron=_feat(f, "pron"), pos1=_feat(f, "pos1"),
-                    pos2=_feat(f, "pos2"), lemma=_feat(f, "lemma"))
-        key = f"{pos}:{surf}"
-        if key in overrides:
-            tok.override = overrides[key]
+                    pos2=_feat(f, "pos2"), lemma=_feat(f, "lemma"), offset=pos)
+        tok.override = overrides.get(f"{pos}:{surf}")
         out.append(tok)
-    return _fixups(out)
+    return _fixups(out, overrides)
 
 
-def _fixups(tokens: list[Token]) -> list[Token]:
-    """Known UniDic short-unit splits that lose a sound change (rendaku)."""
+_HIKI = set("24579二四五七九２４５７９")  # にひき, よんひき, ごひき, ななひき, きゅうひき
+
+
+def _fixups(tokens: list[Token], overrides: dict | None = None) -> list[Token]:
+    """Known UniDic short-unit readings that lose or gain a sound change."""
+    overrides = overrides or {}
     out: list[Token] = []
     for t in tokens:
         if out and t.surface == "日" and out[-1].surface.endswith("曜") and t.kana == "ヒ":
             p = out[-1]
-            out[-1] = Token(p.surface + "日", p.kana + "ビ", (p.pron or p.kana) + "ビ", p.pos1, p.pos2,
-                            p.lemma + "日", p.override)
+            merged = Token(p.surface + "日", p.kana + "ビ", (p.pron or p.kana) + "ビ", p.pos1, p.pos2,
+                           p.lemma + "日", None, p.offset)
+            whole = overrides.get(f"{p.offset}:{merged.surface}")
+            if whole:
+                merged.override = whole
+            elif p.override or t.override:  # keep explicit component readings
+                merged.override = (p.override or p.kana) + (t.override or "ビ")
+            out[-1] = merged
             continue
+        if out and t.surface == "匹" and t.kana in ("ピキ", "ビキ") and out[-1].surface[-1:] in _HIKI \
+                and not t.override:
+            t.kana = t.pron = "ヒキ"
         out.append(t)
     return out
+
+
+def dictionary_version() -> str:
+    try:
+        return (unidic_dir() / "version").read_text().strip()
+    except OSError:
+        return "unknown"
 
 
 UNIDIC_URL = "https://cotonoha-dic.s3-ap-northeast-1.amazonaws.com/unidic-3.1.0.zip"
@@ -136,13 +154,6 @@ def install_unidic(dest: Path | None = None, progress=None) -> Path:
     shutil.rmtree(tmp, ignore_errors=True)
     part.unlink()
     return dest
-
-
-def dictionary_version() -> str:
-    try:
-        return (unidic_dir() / "version").read_text().strip()
-    except OSError:
-        return "unknown"
 
 
 os.environ.setdefault("MECABRC", "/dev/null")  # never read a system mecabrc

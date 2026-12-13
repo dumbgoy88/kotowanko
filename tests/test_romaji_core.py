@@ -26,3 +26,31 @@ from .conftest import needs_unidic
 def test_romaji_regressions(ja, opt, want):
     from kotowanko.services.romanize import romanize_text
     assert romanize_text(ja, opt) == want
+
+
+@needs_unidic
+@pytest.mark.parametrize("ja,overrides,want", [
+    ("こんにちは。", None, "Konnichiwa."),
+    ("こんばんは。", None, "Konbanwa."),
+    ("あっ待って！", None, "A matte!"),
+    ("猫が2匹いる。", None, "Neko ga 2hiki iru."),
+    ("二匹", None, "Nihiki"),
+    ("三匹", None, "Sanpiki"),
+    ("金曜日", {"0:金曜日": "きんようにち"}, "Kin'younichi"),
+    ("日が沈む。\n日が沈む。", {"6:日": "にち"}, "Hi ga shizumu.\nNichi ga shizumu."),
+    ("行っちゃう", None, "Itchau"),
+])
+def test_codex_found_regressions(ja, overrides, want):
+    from kotowanko.services.romanize import romanize_text
+    assert romanize_text(ja, overrides=overrides) == want
+
+
+def test_negative_override_offset_rejected(tmp_path):
+    from kotowanko.project.store import Project
+    from kotowanko.services.romanize import set_reading_override
+
+    from .test_store import _seed
+    with Project.create(tmp_path / "p.koto") as p:
+        ids = _seed(p, 1)
+        with pytest.raises(ValueError):
+            set_reading_override(p, ids[0], -1, "0", "ぜろ")
