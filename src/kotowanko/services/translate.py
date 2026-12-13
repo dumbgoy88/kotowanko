@@ -33,7 +33,7 @@ class TranslateRequest:
     force: bool = False  # re-translate machine lines that are current (never approved/manual)
     glossary: dict = field(default_factory=dict)
     source_id: str | None = None
-    context_lines: int = 6
+    context_lines: int = 20
     sentence_units: bool = True  # translate pieces of one recognised segment together
 
 
@@ -71,12 +71,43 @@ def needs_translation(seg: Segment, target: str, force: bool) -> str | None:
     return None
 
 
+UNIT_MAX_GAP = 0.8  # seconds: a sentence continuing after a short pause
+UNIT_MAX_PIECES = 4
+
+
+def _continues(prev: Segment, nxt: Segment) -> bool:
+    """True if ``prev`` ends mid-sentence (particle/connective) and ``nxt`` follows closely."""
+    if not prev.run_id or prev.run_id != nxt.run_id:
+        return False
+    if float(nxt.start - prev.end) > UNIT_MAX_GAP:
+        return False
+    text = prev.text_ja.rstrip()
+    if not text or text[-1] in "。！？!?…":
+        return False
+    try:
+        from ..japanese.morph import tokenize
+        toks = [t for t in tokenize(text) if t.pos1 != "補助記号"]
+    except Exception:
+        return False
+    if not toks:
+        return False
+    last = toks[-1]
+    if last.pos1 == "助詞" and last.pos2 != "終助詞":
+        return True  # 僕らのゲームは | 始まった
+    if last.pos1 == "接頭辞" or last.cform.startswith(("連用形", "未然形", "連体形", "仮定形")):
+        return True  # inflection that cannot end a sentence
+    return False
+
+
 def _units(segs: list[Segment]) -> list[list[Segment]]:
-    """Consecutive pieces cut from the same recognised segment form one translation unit."""
+    """Translation units: pieces of one recognised segment, plus sentences that continue
+    across recognition segments after a short pause."""
     units: list[list[Segment]] = []
     for s in segs:
-        if (units and s.raw_segment_id and units[-1][-1].raw_segment_id == s.raw_segment_id
-                and "raw_span" in s.formatting and "raw_span" in units[-1][-1].formatting):
+        prev = units[-1][-1] if units else None
+        same_raw = (prev is not None and s.raw_segment_id and prev.raw_segment_id == s.raw_segment_id
+                    and "raw_span" in s.formatting and "raw_span" in prev.formatting)
+        if prev is not None and len(units[-1]) < UNIT_MAX_PIECES and (same_raw or _continues(prev, s)):
             units[-1].append(s)
         else:
             units.append([s])

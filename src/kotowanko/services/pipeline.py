@@ -34,7 +34,7 @@ class SubtitleJob:
     stream_index: int | None = None
     project: Path | None = None
     recognise: str = "if-needed"  # "if-needed" | "always"
-    context_lines: int = 6
+    context_lines: int = 20
 
 
 @dataclass

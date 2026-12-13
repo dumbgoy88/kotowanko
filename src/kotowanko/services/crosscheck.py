@@ -98,6 +98,32 @@ def _same_sound(a: str, b: str) -> bool:
     return _norm_reading(_reading(a)) == _norm_reading(_reading(b))
 
 
+def _has_kanji(s: str) -> bool:
+    return any("一" <= c <= "鿿" or c in "々〆" for c in s)
+
+
+def _spelling_variant(a: str, b: str) -> bool:
+    """Same pronunciation AND no competing word choice: kana vs kanji, long-vowel notation,
+    digits vs kanji numerals.  Two different kanji words that sound alike (兆/丁) are NOT
+    spelling variants — that dispute is about meaning and is settled by confidence."""
+    if not _same_sound(a, b):
+        return False
+    import unicodedata
+    na, nb = unicodedata.normalize("NFKC", a), unicodedata.normalize("NFKC", b)
+    if na == nb:
+        return True
+    if not (_has_kanji(a) and _has_kanji(b)):
+        return True
+    return _norm_digits(na) == _norm_digits(nb)
+
+
+_KANJI_DIGITS = str.maketrans("〇一二三四五六七八九", "0123456789")
+
+
+def _norm_digits(s: str) -> str:
+    return s.translate(_KANJI_DIGITS)
+
+
 def _edit_distance(a: str, b: str) -> int:
     prev = list(range(len(b) + 1))
     for i, ca in enumerate(a, 1):
@@ -113,7 +139,9 @@ def _is_kana(ch: str) -> bool:
 
 
 def fuse_text(primary: str, probs: list[float | None], candidate: str,
-              threshold: float = 0.5, disputes: list | None = None) -> tuple[str, list[dict]]:
+              threshold: float = 0.5, disputes: list | None = None,
+              candidate_probs: list[float | None] | None = None,
+              trust_candidate: float | None = None) -> tuple[str, list[dict]]:
     """Return (fused text, changes).  Pure function; used by the service and tests.
 
     Character-level alignment, widened to whole primary words; replaced only on
@@ -155,34 +183,45 @@ def fuse_text(primary: str, probs: list[float | None], candidate: str,
         edge = a == 0 or b >= len(primary)  # neighbouring lines can bleed in at the edges
         old = primary[a:b]
         new = candidate[ca:cb]
-        if _same_sound(new, old):
-            continue  # spelling variant (kanji vs kana, long-vowel notation), not an acoustic disagreement
+        if _spelling_variant(new, old):
+            continue  # kanji vs kana, long-vowel notation, numerals: not a disagreement
         if edge and (new in old or old in new):
             continue  # truncated/extended at the window edge, not a different word
         # stutter artefact: extra leading kana before a kanji word ("げ現金" for "元金")
         while len(new) > len(old) and new and _is_kana(new[0]) and old and not _is_kana(old[0]):
             new = new[1:]
         span_probs = [p for p in probs[a:b] if p is not None]
-        if not new or new == old or not span_probs:
+        cand_probs = [p for p in (candidate_probs or [])[ca:cb] if p is not None]
+        if not new or new == old:
+            continue
+        if trust_candidate is None and not span_probs:
             continue
         if len(new) > 3 * len(old) + 2:
             continue
         if all(t[3] in FILLER_POS for t in _tokens(new)):
             continue
-        if _same_sound(new, old):
+        if _spelling_variant(new, old):
             continue
         r_old, r_new = _norm_reading(_reading(old)), _norm_reading(_reading(new))
+        if edge and r_old != r_new and (r_old.startswith(r_new) or r_old.endswith(r_new)
+                                        or r_new.startswith(r_old) or r_new.endswith(r_old)):
+            continue  # truncated at the window edge (キリ→リ, サイゴ→イゴ)
         limit = 1 if edge else max(1, round(0.4 * len(r_old)))
         if _edit_distance(r_old, r_new) > limit:
             continue  # sounds too different: likely misalignment, not a mishearing
         if abs(len(new) - len(old)) > (1 if edge else 2):
             continue
-        if min(span_probs) >= threshold:
+        unsure_primary = bool(span_probs) and min(span_probs) < threshold
+        sure_candidate = (trust_candidate is not None and bool(cand_probs)
+                          and min(cand_probs) >= trust_candidate)
+        if not (unsure_primary or sure_candidate):
             if disputes is not None:
                 disputes.append({"primary": old, "candidate": new})
             continue
         edits.append((a, b, new))
-        changes.append({"from": old, "to": new, "primary_min_prob": round(min(span_probs), 3)})
+        changes.append({"from": old, "to": new,
+                        "primary_min_prob": round(min(span_probs), 3) if span_probs else None,
+                        "candidate_min_prob": round(min(cand_probs), 3) if cand_probs else None})
     if not edits:
         return primary, []
     out, cursor = [], 0
@@ -250,8 +289,9 @@ def fuse(project_path: Path, candidate_run_id: str, threshold: float = 0.5) -> F
                     seg.text_ja = fused
                     seg.flags = [f for f in seg.flags if f.get("code") != "fused"] + [{
                         "code": "fused", "heuristic": True,
-                        "detail": "second model used where the first was unsure: " + "; ".join(
-                            f"{c['from']}→{c['to']} (p={c['primary_min_prob']})" for c in changes)}]
+                        "detail": "second model used: " + "; ".join(
+                            f"{c['from']}→{c['to']} (first p={c['primary_min_prob']}, "
+                            f"second p={c['candidate_min_prob']})" for c in changes)}]
                     for tr in seg.translations.values():
                         if isinstance(tr, dict):
                             tr["stale"] = True

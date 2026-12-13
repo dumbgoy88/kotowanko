@@ -47,10 +47,11 @@ class DisplayTiming:
     min_duration: float = 1.0
     lead_out: float = 0.3
     gap: float = 0.04  # minimum gap kept before the next subtitle
+    lead_in: float = 0.0  # show slightly before speech starts (never overlapping the previous line)
 
     @classmethod
     def off(cls) -> "DisplayTiming":
-        return cls(0.0, 0.0, 0.0)
+        return cls(0.0, 0.0, 0.0, 0.0)
 
 
 def display_rows(segs: list[Segment], language: str, project: Project | None = None,
@@ -69,6 +70,11 @@ def display_rows(segs: list[Segment], language: str, project: Project | None = N
     lo, mind, gap = (Fraction(timing.lead_out).limit_denominator(1000),
                      Fraction(timing.min_duration).limit_denominator(1000),
                      Fraction(timing.gap).limit_denominator(1000))
+    li = Fraction(timing.lead_in).limit_denominator(1000)
+    if li:
+        for i, r in enumerate(rows):
+            floor = rows[i - 1][1] + gap if i > 0 else Fraction(0)
+            r[0] = max(min(r[0], max(floor, r[0] - li)), Fraction(0))
     for i, r in enumerate(rows):
         limit = rows[i + 1][0] - gap if i + 1 < len(rows) else None
         want = max(r[1] + lo, r[0] + mind)

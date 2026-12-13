@@ -707,7 +707,7 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--encoding", help="override detected text encoding (e.g. cp932, euc_jp)")
     tr.add_argument("--project", help="project file to create/use for SRT/TXT input")
     tr.add_argument("--force", action="store_true", help="re-translate current machine lines (never approved/manual)")
-    tr.add_argument("--context", type=int, default=6, help="previous lines given to the translator as context")
+    tr.add_argument("--context", type=int, default=20, help="previous lines given to the translator as context")
     tr.add_argument("--no-sentence-units", action="store_true",
                     help="translate each subtitle piece alone instead of whole recognised sentences")
     tr.add_argument("--export", action="append", choices=list(export_svc.FORMATS))
