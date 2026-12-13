@@ -14,6 +14,17 @@ and **unverified candidate** (not yet checked against the current upstream).
 | Silero VAD v6 (bundled in faster-whisper) | onnxruntime CPU | <3 MB | MIT | used for ReazonSpeech segmentation |
 | PLaMo-3 translate 8B Q4_K_M GGUF (`<models dir>/…`) | existing llama.cpp Vulkan build `<local llama.cpp build>/llama-server` | 4.92 GiB | PLaMo Community License (**check terms before defaulting**) | **default translator**. Runs through the Koharu llama.cpp fork (upstream build 10931 rejects the `plamo3` tokenizer); 24 anime lines in 4.2 s plus 2.6 s load on Vulkan0, +5.2 GiB VRAM |
 
+### Morphology for readings and romaji (chosen 2026-12-13)
+| Option | Size | License | Verdict |
+|---|---|---|---|
+| **fugashi 1.5.2 + UniDic 3.1.0** (chosen) | 502 MiB download / 775 MiB | MIT+BSD / UniDic BSD | `pron` marks real long vowels and spoken particles, so macrons are accurate (思う→omou, 学校→gakkō). Has a cp314 wheel. |
+| fugashi + unidic-lite 1.0.8 | 45 MiB | MIT | same API, older and smaller dictionary (UniDic 2.1.2) |
+| SudachiPy 0.7 + SudachiDict-core | 75 MiB | Apache-2.0 | no standard cp314 wheel (would be a Rust build); reading forms lack long-vowel marks |
+| pykakasi 2.3 | 2 MiB | **GPL-3.0** | rejected: license and lower accuracy |
+
+Known UniDic short-unit quirk: ～曜日 splits as 曜|日 (ヒ). A fix-up merges it into ～ようび.
+Anything else can be corrected with per-word reading overrides.
+
 ### GPU findings
 - CTranslate2 from PyPI has no ROCm/HIP backend, so on this AMD machine faster-whisper is **CPU only**.
   `doctor` reports this explicitly.

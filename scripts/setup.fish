@@ -11,6 +11,7 @@ end
 test -e /usr/lib/libmpv.so.2; or echo "warning: libmpv not found (pacman -S mpv); playback disabled"
 test -d .venv; or uv venv --python /usr/bin/python3 .venv
 uv pip install --python .venv/bin/python -e '.[dev]' numpy
+.venv/bin/kotowanko models get-unidic   # prints size/license; add --yes yourself to download
 # Optional: desktop launcher (only with --desktop)
 if contains -- --desktop $argv
     set -l apps $HOME/.local/share/applications

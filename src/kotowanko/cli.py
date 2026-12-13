@@ -424,6 +424,26 @@ def cmd_romanize(args) -> int:
     return EXIT_OK if res["verified"] else EXIT_VERIFY
 
 
+def cmd_get_unidic(args) -> int:
+    from .japanese import morph
+    ok, where = morph.available()
+    if ok:
+        _print(args, {"installed": where}, f"UniDic already installed at {where}")
+        return EXIT_OK
+    info = morph.UNIDIC_INFO
+    desc = (f"Source:  {info['source']}\nURL:     {info['url']}\nVersion: {info['version']}\n"
+            f"Size:    {info['download_bytes'] / 2**20:.0f} MiB download, ~{info['disk_mib']} MiB on disk\n"
+            f"License: {info['license']}\nDest:    {morph.unidic_dir()}")
+    if not args.yes:
+        _print(args, {"would_download": info, "dest": str(morph.unidic_dir())},
+               desc + "\n\nRe-run with --yes to download.")
+        return EXIT_USAGE
+    print(desc, file=sys.stderr)
+    dest = morph.install_unidic(morph.unidic_dir(), _progress_printer(args))
+    _print(args, {"installed": str(dest)}, f"installed UniDic to {dest}")
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kotowanko", description="ことわんこ！ Japanese transcription workstation")
     p.add_argument("--version", action="version", version=f"kotowanko {__version__}")
@@ -458,6 +478,10 @@ def build_parser() -> argparse.ArgumentParser:
     ma.add_argument("--label")
     ma.add_argument("--default", action="store_true")
     ma.set_defaults(func=cmd_add_translator)
+    mu = msub.add_parser("get-unidic", parents=[common],
+                         help="download UniDic 3.1 for readings/romaji (shows size and license first)")
+    mu.add_argument("--yes", action="store_true", help="confirm the download")
+    mu.set_defaults(func=cmd_get_unidic)
     mt = msub.add_parser("translators", parents=[common], help="list configured translation models")
     mt.set_defaults(func=cmd_translators)
 

@@ -3,7 +3,7 @@
 | # | Milestone | State |
 |---|---|---|
 | 1 | Discovery and the first working workflow (open, recognize, review, correct, save, reopen, export SRT/TXT) | **done** (see PROGRESS.md) |
-| 2 | Local translation (llama.cpp server / OpenAI-compatible), pasted text and legacy encodings, subtitle import, readings/romaji, glossary, translation memory | **in progress**: translation, encodings, SRT/TXT import done; romaji, glossary UI, translation memory, ASS import next |
+| 2 | Local translation (llama.cpp server / OpenAI-compatible), pasted text and legacy encodings, subtitle import, readings/romaji, glossary, translation memory | **mostly done**: translation, encodings, SRT/TXT import, readings and romaji done; glossary/translation memory and ASS import remain |
 | 3 | Waveform and timeline editing, drag timing, split/merge in the UI, keyboard review queue, protected fields | split/merge/locks exist in the store |
 | 4 | Offline JMdict/KANJIDIC2 dictionary, optional Jisho, furigana, Anki TSV | — |
 | 5 | Enhancement variants, alignment, multi-model candidates and reconciliation, diarization, uncertainty review, 5 s passage escalation | — |
@@ -17,7 +17,7 @@
 |---|---|
 | Japanese and English SRT plus bilingual ASS from one anime episode | Japanese and English SRT work; bilingual ASS pending (M6) |
 | Investigate an obscure song, leaving uncertain lyrics unresolved | pending (M7) |
-| Translate pasted Japanese and a CP932 TXT locally, with optional romaji | translation works (CLI and GUI); romaji pending |
+| Translate pasted Japanese and a CP932 TXT locally, with optional romaji | **works** (CLI and GUI): translation and optional romaji/kana export |
 | Translate styled ASS dialogue, preserving timing, tags and non-dialogue events | pending (M2, M6) |
 | Click a kanji, inspect readings offline, replay the line, optionally open Jisho | replay works; dictionary pending (M4) |
 | Compare a degraded TV capture with enhanced audio and approve corrections | approve works; enhancement pending (M5) |

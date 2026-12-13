@@ -5,9 +5,9 @@
 A Linux-only desktop workstation for Japanese transcription, review and subtitle
 export. Recognition runs locally, and nothing leaves the machine.
 
-**Status: milestone 1 of 8 (first working workflow).** See [PROGRESS.md](PROGRESS.md)
-and [ROADMAP.md](ROADMAP.md). Translation, readings, the dictionary, ASS output, muxing
-and burn-in are **not implemented yet** and are hidden in the UI.
+**Status: milestone 1 done; milestone 2 mostly done** (local translation, encodings, romaji/readings).
+See [PROGRESS.md](PROGRESS.md) and [ROADMAP.md](ROADMAP.md). The dictionary, ASS output, muxing and
+burn-in are **not implemented yet** and are hidden in the UI.
 
 ## What works today
 
@@ -23,8 +23,14 @@ and burn-in are **not implemented yet** and are hidden in the UI.
   survives restarts, and the immutable raw recognition is shown beside every edit.
 - Autosave: every edit is a SQLite transaction, so a crash loses at most the edit in flight.
 - Export UTF-8 SRT and TXT. Each export is read back and checked automatically.
-- The CLI uses the same services as the GUI: `doctor`, `models list`, `presets`,
-  `probe`, `transcribe`, `export`, `segments`, `edit`.
+- Local translation with PLaMo-3-translate on your GPU, or any local OpenAI-compatible server.
+  Approved and manual lines are never overwritten, and problems are flagged ⚑.
+- Romaji in modified or traditional Hepburn, Kunrei or Nihon-shiki, with macron, circumflex,
+  kana-faithful or ASCII long vowels. Also hiragana and katakana. Uses UniDic 3.1.
+- Pasted text and TXT/SRT in UTF-8, UTF-16, CP932/Shift-JIS, EUC-JP or ISO-2022-JP.
+- The CLI uses the same services as the GUI: `doctor`, `models list|translators|add-translator|
+  import-runtime|get-unidic`, `presets`, `probe`, `transcribe`, `translate`, `romanize`, `export`,
+  `segments`, `edit`.
 
 ## Quick start (fish)
 
@@ -36,6 +42,9 @@ cd ~/Projects/translationsuite
 ./scripts/kotowanko transcribe episode.mkv --language ja --preset accurate \
     --start 3:00 --end 5:00 --export srt --export txt --output-dir ~/subs
 ./scripts/kotowanko export ~/.local/share/kotowanko/projects/episode.koto --format srt
+./scripts/kotowanko translate episode.ja.srt --target en --provider local --export srt
+./scripts/kotowanko romanize episode.ja.srt --system hepburn          # → episode.romaji.srt
+./scripts/kotowanko romanize --text 昨日、学校に行かなかった。          # → Kinō, gakkō ni ikanakatta.
 ```
 
 Exit codes are 0 for ok, 1 for an error, 2 for usage, 3 for a missing resource,

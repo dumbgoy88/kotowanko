@@ -10,6 +10,10 @@
 - CLI: `translate`, `models import-runtime`, `models add-translator`, `models translators`.
 - GUI: English column and editor, translate/retranslate/approve/unload controls, T shortcut,
   export language choice, Translate Text page.
+- Readings and romaji from UniDic 3.1 (fugashi). Modified/traditional Hepburn, Kunrei, Nihon-shiki;
+  macron, circumflex, expanded or ASCII long vowels. Per-word reading overrides. Project romaji with
+  locks and stale tracking. Romaji/hiragana/katakana exports, `kotowanko romanize`,
+  `models get-unidic`, and a live romaji line in the editor.
 
 ## 0.1.0 — 2026-12-13 (milestone 1)
 - Exact integer timebase model; rounding only at export.

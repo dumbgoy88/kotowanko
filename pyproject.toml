@@ -10,7 +10,7 @@ dependencies = [
   "numpy>=2",
   "fugashi>=1.5",
 ]
-# UniDic 3.1 (775 MiB) is fetched once with `kotowanko models get-unidic` or `python -m unidic download`
+# UniDic 3.1 (502 MiB download, 775 MiB on disk) is fetched once with `kotowanko models get-unidic --yes`
 # and stored in ~/.local/share/kotowanko/dicts/unidic-3.1.0 (never inside the venv).
 
 [project.optional-dependencies]

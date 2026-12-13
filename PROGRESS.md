@@ -27,12 +27,17 @@ echo 昨日、学校に行かなかった。 | kotowanko translate - --export tx
   and validation flags this (⚑).
 - No glossary UI, translation memory, romaji or ASS import yet.
 
+### Readings and romaji (done)
+- The user chose fugashi with full UniDic 3.1 (502 MiB download), stored at `~/.local/share/kotowanko/dicts/unidic-3.1.0`.
+- The regression case passes: 昨日、学校に行かなかった。 → `Kinō, gakkō ni ikanakatta.` (`tests/test_romaji_core.py`).
+- The real project's 24 lines were romanized to SRT and verified. Hiragana TXT export also works.
+- Codex is sweeping edge cases: `tests/test_romaji_systems.py` and `scratch/romaji/suspect.md`.
+
 ### Exact next task
-1. Romaji and readings (`kotowanko romanize`): pick SudachiPy or fugashi+UniDic versus pykakasi. Ask before
-   installing the dictionaries. The regression target is 昨日、学校に行かなかった。 → `Kinō, gakkō ni ikanakatta.`
-2. A series glossary and translation memory in the project DB, fed into the JSON-batch prompts and used as
+1. A series glossary and translation memory in the project DB, fed into the JSON-batch prompts and used as
    PLaMo history examples.
-3. ASS import with dialogue/command separation (shared with milestone 6).
+2. ASS import with dialogue/command separation (shared with milestone 6).
+3. A reading-override UI: click a word in the editor, edit its kana (this becomes the dictionary panel in milestone 4).
 
 ---
 

@@ -91,6 +91,53 @@ def _fixups(tokens: list[Token]) -> list[Token]:
     return out
 
 
+UNIDIC_URL = "https://cotonoha-dic.s3-ap-northeast-1.amazonaws.com/unidic-3.1.0.zip"
+UNIDIC_INFO = {"url": UNIDIC_URL, "version": "3.1.0+2021-08-31", "download_bytes": 525943040,
+               "disk_mib": 775, "license": "BSD-3-Clause / LGPL-2.1 / GPL-2.0 (choose one; Kotowanko uses BSD)",
+               "source": "UniDic (NINJAL) via the unidic-py project's mirror"}
+
+
+def install_unidic(dest: Path | None = None, progress=None) -> Path:
+    """Download and unpack UniDic 3.1 into the XDG data dir (resumable via .part)."""
+    import shutil
+    import urllib.request
+    import zipfile
+    dest = dest or (paths.data_dir() / "dicts" / "unidic-3.1.0")
+    if (dest / "sys.dic").is_file():
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.parent / "unidic-3.1.0.zip.part"
+    have = part.stat().st_size if part.exists() else 0
+    req = urllib.request.Request(UNIDIC_URL, headers={"Range": f"bytes={have}-"} if have else {})
+    with urllib.request.urlopen(req, timeout=60) as r, open(part, "ab" if have else "wb") as f:
+        if have and r.status != 206:  # server ignored the range: restart
+            f.truncate(0)
+            have = 0
+        while chunk := r.read(1 << 20):
+            f.write(chunk)
+            have += len(chunk)
+            if progress:
+                progress(have / UNIDIC_INFO["download_bytes"], "downloading UniDic")
+    if part.stat().st_size != UNIDIC_INFO["download_bytes"]:
+        raise RuntimeError(f"download size {part.stat().st_size} != expected {UNIDIC_INFO['download_bytes']}")
+    tmp = dest.parent / "unidic-extract"
+    shutil.rmtree(tmp, ignore_errors=True)
+    with zipfile.ZipFile(part) as z:
+        for name in z.namelist():  # zip-slip guard
+            if name.startswith("/") or ".." in Path(name).parts:
+                raise RuntimeError(f"unsafe path in archive: {name}")
+        z.extractall(tmp)
+    inner = next(p for p in tmp.iterdir() if p.is_dir())
+    for big in ("matrix.def", "lex.csv"):
+        (inner / big).unlink(missing_ok=True)  # not used at runtime
+    (inner / "version").write_text("unidic-" + UNIDIC_INFO["version"])
+    (inner / "mecabrc").write_text("# dummy\n")
+    inner.rename(dest)
+    shutil.rmtree(tmp, ignore_errors=True)
+    part.unlink()
+    return dest
+
+
 def dictionary_version() -> str:
     try:
         return (unidic_dir() / "version").read_text().strip()
