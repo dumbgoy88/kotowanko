@@ -1,5 +1,36 @@
 # Progress
 
+## Session 1c — 2026-12-13: accuracy work and one-step subtitles
+
+**User goal:** a non-Japanese speaker enjoys Japanese media with good translations and minimal effort.
+
+### Measuring accuracy (new)
+`kotowanko evaluate P --reference MEDIA` scores a project's English against the media's embedded
+official English track. It uses chrF in 30 s windows, verified identical to sacrebleu, and sync
+metrics. Scores compare variants, and one reference is never "the" answer.
+
+Episode 1 (full, Whisper large-v3 then PLaMo), each variant built from one recognition run:
+
+| Variant | chrF | Start offset (median) | On-screen recall/precision |
+|---|---|---|---|
+| raw recogniser lines | 40.67 | −170 ms | 93% / 70% |
+| subtitle split + VAD | 40.61 | +80 ms | 90% / 74% |
+| split + VAD + sentence units (default) | 40.62 | −100 ms | 91% / 71% |
+
+Segmentation fixes readability and sync without changing the words. The remaining gap comes from
+recognition errors and translator context, which Codex is sweeping now (`scratch/eval2/RESULTS.md`).
+
+### One step
+- `kotowanko subtitle MEDIA…` and `kotowanko batch FOLDER --translate en` produce verified SRTs next to each video.
+- The Home page has a **Make subtitles** panel for multiple files, with Play and Open in editor.
+- Preflight checks fail fast when the dictionary, model or runtime is missing.
+
+### Robustness fixes found this session
+- An orphaned llama-server after the parent was killed: fixed with PR_SET_PDEATHSIG and verified with SIGKILL.
+- Avoid `pkill -f`/`pgrep -f` patterns in agent shells: they match the shell itself. Use PIDs or `pgrep -x`.
+
+---
+
 ## Session 1b — 2026-12-13: local translation (milestone 2, part 1)
 
 ### Done and verified on this machine

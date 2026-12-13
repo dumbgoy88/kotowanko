@@ -32,6 +32,21 @@ burn-in are **not implemented yet** and are hidden in the UI.
   import-runtime|get-unidic`, `presets`, `probe`, `transcribe`, `translate`, `romanize`, `export`,
   `segments`, `edit`.
 
+## The easy way
+
+In the GUI's Home page, click **🎬 Make subtitles…**, pick one or more episodes, and you get
+`Episode.en.srt` next to each video. mpv, VLC, Plex and Jellyfin load these automatically.
+On the command line:
+
+```fish
+./scripts/kotowanko subtitle "Episode 01.mkv"                    # → Episode 01.en.srt
+./scripts/kotowanko subtitle *.mkv --languages en,ja,romaji
+./scripts/kotowanko batch ~/Videos/Season01 --translate en
+```
+
+Running it again on the same episode reuses the project. Lines you corrected are kept, and only
+missing or stale translations are redone. Pass `--overwrite` to replace existing files.
+
 ## Quick start (fish)
 
 ```fish
