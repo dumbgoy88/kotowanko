@@ -8,7 +8,8 @@ from PySide6.QtGui import QColor
 from ..project.store import Segment
 from ..timebase import fmt_clock
 
-COLUMNS = ("#", "Start", "End", "Japanese", "Review")
+COLUMNS = ("#", "Start", "End", "Japanese", "English", "Review")
+TARGET = "en"
 
 STATE_MARK = {"new": "", "flagged": "⚑ check", "edited": "✎ edited", "approved": "✓ approved",
               "deferred": "… later"}
@@ -64,11 +65,27 @@ class SegmentsModel(QAbstractTableModel):
             if col == 3:
                 return s.text_ja.replace("\n", " ⏎ ")
             if col == 4:
+                tr = s.translations.get(TARGET)
+                if not isinstance(tr, dict) or not tr.get("text"):
+                    return ""
+                mark = ("⟳ " if tr.get("stale") else "") + ("⚑ " if tr.get("problems") else "")
+                mark += "✓ " if tr.get("state") == "approved" else ("✎ " if tr.get("state") == "manual" else "")
+                return mark + tr["text"].replace("\n", " ⏎ ")
+            if col == 5:
                 mark = STATE_MARK.get(s.review_state, s.review_state)
                 if s.flags and s.review_state not in ("flagged",):
                     mark = (mark + " ⚑").strip()
                 return mark
         if role == Qt.ToolTipRole:
+            if col == 4:
+                tr = s.translations.get(TARGET)
+                if isinstance(tr, dict) and tr.get("text"):
+                    bits = [f"{tr.get('state', '?')} · {tr.get('model', '')}"]
+                    if tr.get("stale"):
+                        bits.append("stale: the Japanese changed after this was translated")
+                    bits += tr.get("problems") or []
+                    return "\n".join(bits)
+                return None
             if s.flags:
                 return "\n".join(("(heuristic) " if f.get("heuristic") else "") + f.get("detail", f["code"])
                                  for f in s.flags)

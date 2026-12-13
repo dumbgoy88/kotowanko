@@ -1,0 +1,207 @@
+"""Translation service shared by the GUI and the CLI.
+
+Rules: never send timestamps; never overwrite approved/manual/locked
+translations; mark failures visibly; record model, style and source text so
+later Japanese edits can mark the translation stale.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from ..project.store import Project, Segment, now
+from ..translate.providers import Endpoint, Item, ProviderError
+from ..translate.server import ManagedServer, TranslatorModel, endpoint_for, get_model, make_translator
+
+ProgressFn = Callable[[float, str], None]
+PROTECTED_STATES = {"approved", "manual"}
+
+
+@dataclass
+class TranslateRequest:
+    project: Path
+    target: str = "en"
+    model: str | None = None
+    style: str = "natural"
+    segment_ids: list[str] | None = None
+    force: bool = False  # re-translate machine lines that are current (never approved/manual)
+    glossary: dict = field(default_factory=dict)
+    source_id: str | None = None
+    context_lines: int = 6
+
+
+@dataclass
+class TranslateResult:
+    project: Path
+    target: str
+    model: str
+    translated: int
+    skipped_protected: int
+    skipped_current: int
+    flagged: list[dict]
+    backend: dict
+    elapsed_s: float
+
+    def to_json(self) -> dict:
+        d = dict(self.__dict__)
+        d["project"] = str(self.project)
+        return d
+
+
+def needs_translation(seg: Segment, target: str, force: bool) -> str | None:
+    """Return a skip reason, or None if the segment should be translated."""
+    if not seg.text_ja.strip():
+        return "empty"
+    if f"translation:{target}" in seg.locks:
+        return "protected"
+    tr = seg.translations.get(target)
+    if isinstance(tr, dict) and tr.get("text"):
+        if tr.get("state") in PROTECTED_STATES:
+            return "protected"
+        if not tr.get("stale") and tr.get("state") == "machine" and not tr.get("problems") and not force:
+            return "current"
+    return None
+
+
+class TranslationSession:
+    """Owns a translator endpoint; reuse across calls (GUI) or use once (CLI)."""
+
+    def __init__(self, model: TranslatorModel, device: str | None = None):
+        self.model = model
+        self.server: ManagedServer | None = None
+        self.endpoint: Endpoint | None = None
+        self.backend: dict = {}
+        self.device = device
+
+    def ensure(self) -> Endpoint:
+        if self.endpoint and (self.server is None or self.server.alive()):
+            return self.endpoint
+        if self.model.kind == "gguf":
+            self.server = ManagedServer(self.model, self.device)
+            self.endpoint = self.server.start()
+            self.backend = {"kind": "managed llama-server", **self.server.info}
+        else:
+            self.endpoint = endpoint_for(self.model)
+            if not self.endpoint.models():
+                raise ProviderError(f"translation endpoint {self.model.url} is not reachable")
+            self.backend = {"kind": "external endpoint", "url": self.model.url}
+        return self.endpoint
+
+    def close(self) -> None:
+        if self.server:
+            self.server.stop()
+        self.server = None
+        self.endpoint = None
+
+
+def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
+                      cancel: threading.Event | None = None,
+                      session: TranslationSession | None = None) -> TranslateResult:
+    progress = progress or (lambda f, s: None)
+    t0 = time.monotonic()
+    model = session.model if session else get_model(req.model)
+    own = session is None
+    session = session or TranslationSession(model)
+    proj = Project.open(req.project)
+    try:
+        segs = proj.segments(req.source_id)
+        wanted = set(req.segment_ids) if req.segment_ids is not None else None
+        todo: list[Segment] = []
+        skipped_p = skipped_c = 0
+        for s in segs:
+            if wanted is not None and s.id not in wanted:
+                continue
+            why = needs_translation(s, req.target, req.force)
+            if why == "protected":
+                skipped_p += 1
+            elif why == "current":
+                skipped_c += 1
+            elif why is None:
+                todo.append(s)
+        flagged: list[dict] = []
+        if not todo:
+            return TranslateResult(req.project, req.target, model.id, 0, skipped_p, skipped_c, [],
+                                   session.backend, round(time.monotonic() - t0, 2))
+        progress(0.0, "loading translation model")
+        ep = session.ensure()
+        translator = make_translator(model, ep, req.target, req.style, req.glossary)
+        index = {s.id: i for i, s in enumerate(segs)}
+        done = 0
+        # group consecutive lines so each chunk carries neighbouring context
+        chunks: list[list[Segment]] = []
+        for s in todo:
+            if chunks and index[s.id] == index[chunks[-1][-1].id] + 1 and len(chunks[-1]) < 24:
+                chunks[-1].append(s)
+            else:
+                chunks.append([s])
+        for chunk in chunks:
+            first = index[chunk[0].id]
+            prev = segs[max(0, first - req.context_lines):first]
+            history = []
+            for p in prev:
+                tr = p.translations.get(req.target)
+                if isinstance(tr, dict) and tr.get("text") and not tr.get("problems"):
+                    history.append((p.text_ja, tr["text"]))
+            last = index[chunk[-1].id]
+            following = [s.text_ja for s in segs[last + 1:last + 4]]
+            items = [Item(s.id, s.text_ja, s.speaker) for s in chunk]
+            base = done
+
+            def sub(f, stage, base=base, n=len(chunk)):
+                progress((base + f * n) / len(todo), stage)
+
+            results = translator.translate(items, history, following, sub, cancel)
+            with proj.edit(f"Translate ({req.target})") as g:
+                for r in results:
+                    seg = proj.get_segment(r.id)
+                    if needs_translation(seg, req.target, True) == "protected":
+                        continue  # became protected while we were working
+                    before = seg.snapshot()
+                    seg.translations[req.target] = {
+                        "text": r.text, "state": "machine", "stale": False, "model": model.id,
+                        "style": req.style if model.format != "plamo" else "natural",
+                        "source_text": seg.text_ja, "problems": r.problems, "attempts": r.attempts,
+                        "at": now(),
+                    }
+                    g.update(seg, before)
+                    if r.problems:
+                        flagged.append({"id": r.id, "ja": seg.text_ja, "text": r.text, "problems": r.problems})
+            done += len(chunk)
+        progress(1.0, "done")
+        return TranslateResult(req.project, req.target, model.id, done, skipped_p, skipped_c, flagged,
+                               session.backend, round(time.monotonic() - t0, 2))
+    finally:
+        proj.close()
+        if own:
+            session.close()
+
+
+def set_manual_translation(project: Project, seg_id: str, target: str, text: str) -> Segment:
+    with project.edit(f"Edit translation ({target})") as g:
+        seg = project.get_segment(seg_id)
+        if f"translation:{target}" in seg.locks:
+            from ..project.store import ProjectError
+            raise ProjectError("this translation is locked")
+        before = seg.snapshot()
+        old = seg.translations.get(target) or {}
+        seg.translations[target] = {**old, "text": text, "state": "manual", "stale": False,
+                                    "source_text": seg.text_ja, "problems": [], "at": now()}
+        g.update(seg, before)
+        return seg
+
+
+def approve_translation(project: Project, seg_id: str, target: str) -> Segment:
+    with project.edit(f"Approve translation ({target})") as g:
+        seg = project.get_segment(seg_id)
+        tr = seg.translations.get(target)
+        if not tr or not tr.get("text"):
+            from ..project.store import ProjectError
+            raise ProjectError("nothing to approve")
+        before = seg.snapshot()
+        tr.update(state="approved", stale=False, source_text=seg.text_ja)
+        g.update(seg, before)
+        return seg

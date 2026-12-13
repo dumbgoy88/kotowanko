@@ -42,6 +42,8 @@ def default_name(project: Project, source_id: str | None, language: str, fmt: st
     stem = project.get_meta("title") or project.path.stem
     if source_id:
         stem = Path(project.source(source_id)["path"]).stem
+    for suffix in (".ja", ".jpn", ".jp"):  # Episode01.ja.srt -> Episode01.en.srt
+        stem = stem.removesuffix(suffix)
     return f"{stem}.{language}.{fmt}"
 
 
@@ -70,7 +72,17 @@ def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_
     if language != "ja" and not any(_text_for(s, language) for s in segs):
         raise ProjectError(f"no {language} text in this project yet")
     rows = [(s.start, s.end, _text_for(s, language)) for s in segs]
+    untimed = any(s.formatting.get("untimed") for s in segs)
     notes = []
+    if language != "ja":
+        stale = sum(1 for s in segs if (s.translations.get(language) or {}).get("stale"))
+        failed = sum(1 for s in segs if (s.translations.get(language) or {}).get("problems"))
+        missing = sum(1 for s in segs if s.text_ja.strip() and not _text_for(s, language).strip())
+        for n, what in ((stale, "stale"), (failed, "flagged"), (missing, "untranslated")):
+            if n:
+                notes.append(f"{n} {what} line(s)")
+    if fmt == "srt" and untimed:
+        raise ProjectError("this project has no timing (imported text); export TXT instead")
     if fmt == "srt":
         fixed = []
         for r in rows:
@@ -80,6 +92,15 @@ def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_
             fixed.append((r[0], r[1], t))
         rows = fixed
         text = write_srt(rows)
+    elif untimed:
+        out = []
+        for s, (_a, _b, t) in zip(segs, rows):
+            if not (t or "").strip():
+                continue
+            if s.formatting.get("para_break_before") and out:
+                out.append("")
+            out.append(t.strip())
+        text = "\n".join(out) + ("\n" if out else "")
     else:
         text = write_txt(rows, timestamps=timestamps)
     atomic_write(dest, text, overwrite)
@@ -108,7 +129,7 @@ def verify(path: Path, fmt: str, rows: list) -> tuple[bool, str]:
         if worst:
             return False, f"timestamps differ by up to {worst} ms"
         return True, f"{len(events)} events read back; times identical after ms rounding"
-    lines = [l for l in data.split("\n") if l]
+    lines = [l for l in data.split("\n") if l.strip()]
     if len(lines) != len(expected):
         return False, f"read back {len(lines)} lines, expected {len(expected)}"
     return True, f"{len(lines)} lines read back"

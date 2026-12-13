@@ -230,13 +230,18 @@ def cmd_segments(args) -> int:
         segs = proj.segments()
         rows = [{"id": s.id, "start": str(s.start), "end": str(s.end), "start_clock": fmt_clock(s.start),
                  "end_clock": fmt_clock(s.end), "text": s.text_ja, "review": s.review_state,
-                 "flags": s.flags} for s in segs]
+                 "flags": s.flags, "translations": s.translations} for s in segs]
     if args.json:
         _print(args, rows)
     else:
         for r in rows:
             mark = "⚑" if r["flags"] else " "
             print(f"{mark} {r['start_clock']} → {r['end_clock']}  {r['text']}")
+            for lang, tr in (r["translations"] or {}).items():
+                if isinstance(tr, dict) and tr.get("text"):
+                    state = tr.get("state", "") + (" stale" if tr.get("stale") else "") + \
+                        (" ⚑" if tr.get("problems") else "")
+                    print(f"      {lang}: {tr['text']}  ({state.strip()})")
     return EXIT_OK
 
 
@@ -252,6 +257,122 @@ def cmd_edit(args) -> int:
         seg = proj.set_text(args.segment, args.text)
         _print(args, {"id": seg.id, "text": seg.text_ja, "review": seg.review_state},
                f"{seg.id}: {seg.text_ja}")
+    return EXIT_OK
+
+
+def cmd_import_runtime(args) -> int:
+    from .translate.runtime import import_llama_build
+    dest = import_llama_build(Path(args.source), args.name)
+    _print(args, {"runtime": str(dest)}, f"imported llama.cpp runtime to {dest}")
+    return EXIT_OK
+
+
+def cmd_add_translator(args) -> int:
+    from .translate.server import TranslatorModel, add_model
+    if bool(args.gguf) == bool(args.url):
+        print("kotowanko: error: give exactly one of --gguf or --url", file=sys.stderr)
+        return EXIT_USAGE
+    m = TranslatorModel(id=args.id, kind="gguf" if args.gguf else "endpoint", format=args.format,
+                        gguf=str(Path(args.gguf).resolve()) if args.gguf else None, runtime=args.runtime,
+                        context=args.context, url=args.url, remote_model=args.remote_model,
+                        license=args.license or "check model card", label=args.label or args.id)
+    if m.gguf and not Path(m.gguf).is_file():
+        raise FileNotFoundError(m.gguf)
+    if m.url:
+        from .translate.server import endpoint_for
+        endpoint_for(m)  # validates loopback/trusted host
+    add_model(m, make_default=args.default)
+    _print(args, m.to_json(), f"added translation model {m.id}")
+    return EXIT_OK
+
+
+def cmd_translators(args) -> int:
+    from .translate.server import list_models
+    from . import paths as _paths
+    default = _paths.load_config().get("translation", {}).get("default")
+    models = [m.to_json() for m in list_models()]
+    if args.json:
+        _print(args, {"default": default, "models": models})
+        return EXIT_OK
+    for m in models:
+        star = "*" if m["id"] == default else " "
+        where = m.get("gguf") or m.get("url")
+        size = f"{m['size_bytes'] / 2**30:.2f} GiB" if m.get("size_bytes") else ""
+        print(f"{star} {m['id']:<22} {m['format']:<10} {size:>10}  {m['license']}\n    {where}")
+    if not models:
+        print("No translation models configured.")
+    return EXIT_OK
+
+
+def cmd_translate(args) -> int:
+    from .services import importer
+    from .services import translate as trsvc
+    if args.provider != "local":
+        print("kotowanko: error: only --provider local is supported; Kotowanko never sends text "
+              "to hosted services", file=sys.stderr)
+        return EXIT_USAGE
+    src = args.input
+    imported = None
+    if src == "-":
+        imported = importer.import_text(sys.stdin.read(), Path(args.project) if args.project else None)
+        project = imported.project
+    elif src.endswith(".koto"):
+        project = Path(src)
+        if not project.is_file():
+            raise FileNotFoundError(f"project not found: {project}")
+    else:
+        path = Path(src)
+        if not path.is_file():
+            raise FileNotFoundError(f"not found: {path}")
+        imported = importer.import_file(path, Path(args.project) if args.project else None, args.encoding)
+        project = imported.project
+    req = trsvc.TranslateRequest(project=project, target=args.target, model=args.model, style=args.style,
+                                 force=args.force)
+    cancel, previous = _cancel_on_sigint()
+    try:
+        res = trsvc.translate_project(req, _progress_printer(args), cancel)
+    except Cancelled:
+        _print(args, {"ok": False, "cancelled": True}, "cancelled (finished lines are saved)")
+        return EXIT_CANCEL
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    out = res.to_json()
+    if imported:
+        out["imported"] = imported.to_json()
+    exports = []
+    if args.export:
+        with Project.open(project) as proj:
+            sources = proj.sources()
+            sid = sources[0]["id"] if len(sources) == 1 else None
+            for fmt in args.export:
+                if args.output and len(args.export) == 1:
+                    dest = Path(args.output)
+                else:
+                    base = Path(args.output_dir) if args.output_dir else (
+                        Path(src).resolve().parent if src not in ("-",) and not src.endswith(".koto")
+                        else project.resolve().parent)
+                    dest = base / export_svc.default_name(proj, sid, args.target, fmt)
+                exports.append(export_svc.export(proj, fmt, dest, args.target, sid,
+                                                 overwrite=args.overwrite).to_json())
+    out["exports"] = exports
+    if args.json:
+        _print(args, out)
+    else:
+        if imported:
+            print(f"imported  {imported.segments} lines ({imported.encoding}, {imported.encoding_confidence})")
+        b = res.backend
+        print(f"project   {res.project}")
+        print(f"model     {res.model} · {b.get('kind', '')} device={b.get('device', '?')} "
+              f"{'(GPU)' if b.get('gpu') else ''} load {b.get('load_s', '-')} s, "
+              f"VRAM +{b.get('vram_delta_mib', '?')} MiB")
+        print(f"lines     {res.translated} translated, {res.skipped_protected} protected (approved/manual) kept, "
+              f"{res.skipped_current} already current · {res.elapsed_s} s")
+        for f in res.flagged:
+            print(f"  ⚑ {f['ja']} → {f['text'] or '∅'}  [{'; '.join(f['problems'])}]")
+        for e in exports:
+            print(f"exported  {e['path']}  {'verified' if e['verified'] else 'VERIFY FAILED'}: {e['detail']}")
+    if any(not e["verified"] for e in exports):
+        return EXIT_VERIFY
     return EXIT_OK
 
 
@@ -272,6 +393,25 @@ def build_parser() -> argparse.ArgumentParser:
     msub = m.add_subparsers(dest="mcmd", required=True)
     ml = msub.add_parser("list", parents=[common], help="list installed engines and weights")
     ml.set_defaults(func=cmd_models_list)
+    mr = msub.add_parser("import-runtime", parents=[common],
+                         help="copy an existing llama.cpp build into Kotowanko's runtime dir")
+    mr.add_argument("source", help="directory containing llama-server")
+    mr.add_argument("--name", default="llama.cpp-plamo")
+    mr.set_defaults(func=cmd_import_runtime)
+    ma = msub.add_parser("add-translator", parents=[common], help="register a local translation model")
+    ma.add_argument("id")
+    ma.add_argument("--gguf", help="GGUF weights (Kotowanko starts llama-server on loopback)")
+    ma.add_argument("--url", help="existing OpenAI-compatible server, e.g. http://127.0.0.1:11434")
+    ma.add_argument("--remote-model", help="model name on that server")
+    ma.add_argument("--format", choices=["plamo", "json-batch"], default="json-batch")
+    ma.add_argument("--runtime", default="llama.cpp-plamo")
+    ma.add_argument("--context", type=int, default=8192)
+    ma.add_argument("--license")
+    ma.add_argument("--label")
+    ma.add_argument("--default", action="store_true")
+    ma.set_defaults(func=cmd_add_translator)
+    mt = msub.add_parser("translators", parents=[common], help="list configured translation models")
+    mt.set_defaults(func=cmd_translators)
 
     pr = sub.add_parser("presets", parents=[common], help="list recognition presets")
     pr.set_defaults(func=cmd_presets)
@@ -308,6 +448,22 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--timestamps", action="store_true", help="TXT: prefix timestamps")
     e.add_argument("--overwrite", action="store_true")
     e.set_defaults(func=cmd_export)
+
+    tr = sub.add_parser("translate", parents=[common], help="translate a project, SRT, TXT or stdin (-) locally")
+    tr.add_argument("input", help="project.koto, subtitles.srt, text.txt or - for stdin")
+    tr.add_argument("--target", default="en")
+    tr.add_argument("--provider", default="local", help="only 'local' is supported")
+    tr.add_argument("--model", help="translation model id (see `models translators`)")
+    from .translate.providers import STYLES
+    tr.add_argument("--style", default="natural", choices=list(STYLES))
+    tr.add_argument("--encoding", help="override detected text encoding (e.g. cp932, euc_jp)")
+    tr.add_argument("--project", help="project file to create/use for SRT/TXT input")
+    tr.add_argument("--force", action="store_true", help="re-translate current machine lines (never approved/manual)")
+    tr.add_argument("--export", action="append", choices=list(export_svc.FORMATS))
+    tr.add_argument("--output", help="explicit output file (single export)")
+    tr.add_argument("--output-dir")
+    tr.add_argument("--overwrite", action="store_true")
+    tr.set_defaults(func=cmd_translate)
 
     s = sub.add_parser("segments", parents=[common], help="list a project's segments")
     s.add_argument("project")

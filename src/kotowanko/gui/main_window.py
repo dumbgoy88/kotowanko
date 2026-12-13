@@ -25,6 +25,9 @@ from ..media.probe import MediaError, MediaInfo, fingerprint, probe
 from ..project.store import Project, ProjectError, Segment
 from ..services import export as export_svc
 from ..services import transcribe as tsvc
+from ..services import translate as trsvc
+from ..translate.providers import ProviderError
+from ..translate.server import get_model
 from ..timebase import fmt_clock, parse_clock
 from . import theme
 from .player import Player
@@ -57,6 +60,29 @@ class TranscribeJob(QObject):
             self.finished.emit(res)
 
 
+class TranslateJob(QObject):
+    progress = Signal(float, str)
+    finished = Signal(object)
+    failed = Signal(str, bool)
+
+    def __init__(self, req: trsvc.TranslateRequest, session: trsvc.TranslationSession):
+        super().__init__()
+        self.req, self.session = req, session
+        self.cancel = threading.Event()
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            res = trsvc.translate_project(self.req, lambda f, s: self.progress.emit(f, s), self.cancel,
+                                          self.session)
+        except Cancelled:
+            self.failed.emit("cancelled", True)
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}", False)
+        else:
+            self.finished.emit(res)
+
+
 class SegmentTable(QTableView):
     """Table with single-key review shortcuts (inactive while typing/IME)."""
 
@@ -64,7 +90,7 @@ class SegmentTable(QTableView):
 
     KEYS = {Qt.Key_Space: "play", Qt.Key_J: "prev", Qt.Key_K: "next", Qt.Key_L: "loop",
             Qt.Key_A: "approve", Qt.Key_D: "defer", Qt.Key_Return: "edit", Qt.Key_Enter: "edit",
-            Qt.Key_Comma: "frame_back", Qt.Key_Period: "frame_fwd"}
+            Qt.Key_Comma: "frame_back", Qt.Key_Period: "frame_fwd", Qt.Key_T: "translate"}
 
     def keyPressEvent(self, ev) -> None:
         if ev.modifiers() in (Qt.NoModifier, Qt.KeypadModifier) and ev.key() in self.KEYS:
@@ -88,7 +114,9 @@ class TranscribePage(QWidget):
         self.source_id: str | None = None
         self.current: Segment | None = None
         self.thread: QThread | None = None
-        self.job: TranscribeJob | None = None
+        self.job: TranscribeJob | TranslateJob | None = None
+        self.tr_session: trsvc.TranslationSession | None = None
+        self.target = "en"
         self.setAcceptDrops(True)
 
         root = QVBoxLayout(self)
@@ -216,6 +244,7 @@ class TranscribePage(QWidget):
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(3, QHeaderView.Stretch)
+        hh.setSectionResizeMode(4, QHeaderView.Stretch)
         self.table.setWordWrap(False)
         self.table.clicked.connect(lambda idx: self.seek_to_row(idx.row()))
         self.table.doubleClicked.connect(lambda idx: self.play_row(idx.row()))
@@ -243,6 +272,36 @@ class TranscribePage(QWidget):
         self.flags_label = QLabel("")
         self.flags_label.setWordWrap(True)
         self.flags_label.setObjectName("muted")
+        self.en_label = QLabel("English")
+        self.en_label.setObjectName("muted")
+        self.en_label.setWordWrap(True)
+        self.en_editor = QPlainTextEdit()
+        self.en_editor.setPlaceholderText("English translation (optional). Typing here makes it a manual "
+                                          "translation that machine runs never overwrite. Ctrl+Enter saves.")
+        self.en_editor.setAccessibleName("English translation")
+        self.en_editor.setMaximumHeight(80)
+        self.en_editor.installEventFilter(self)
+        trow = QHBoxLayout()
+        self.tr_missing_btn = QPushButton("Translate missing")
+        self.tr_missing_btn.setToolTip("Translate lines without a current translation (local model; "
+                                       "approved and manual lines are never touched). T in the list: this line.")
+        self.tr_missing_btn.clicked.connect(lambda: self.start_translation(only_current=False))
+        self.tr_line_btn = QPushButton("Retranslate line")
+        self.tr_line_btn.clicked.connect(lambda: self.start_translation(only_current=True))
+        self.tr_approve_btn = QPushButton("Approve EN ✓")
+        self.tr_approve_btn.clicked.connect(self.approve_translation)
+        self.tr_unload_btn = QPushButton("Unload translator")
+        self.tr_unload_btn.setToolTip("Free the GPU memory used by the translation model")
+        self.tr_unload_btn.clicked.connect(self.unload_translator)
+        self.export_lang = QComboBox()
+        self.export_lang.addItem("Japanese", "ja")
+        self.export_lang.addItem("English", "en")
+        self.export_lang.setToolTip("Language to export")
+        for b in (self.tr_missing_btn, self.tr_line_btn, self.tr_approve_btn, self.tr_unload_btn):
+            trow.addWidget(b)
+        trow.addStretch(1)
+        trow.addWidget(QLabel("Export"))
+        trow.addWidget(self.export_lang)
         btns = QHBoxLayout()
         self.save_btn = QPushButton("Save line")
         self.save_btn.setToolTip("Ctrl+Enter")
@@ -272,6 +331,9 @@ class TranscribePage(QWidget):
         ev.addWidget(self.raw_label)
         ev.addWidget(self.flags_label)
         ev.addLayout(btns)
+        ev.addWidget(self.en_label)
+        ev.addWidget(self.en_editor)
+        ev.addLayout(trow)
         right.addWidget(editor)
         right.setStretchFactor(0, 3)
         right.setStretchFactor(1, 1)
@@ -293,6 +355,14 @@ class TranscribePage(QWidget):
             self.open_project(p) if p.suffix == ".koto" else self.open_media(p)
 
     def eventFilter(self, obj, ev) -> bool:
+        if obj is self.en_editor and ev.type() == ev.Type.KeyPress:
+            if ev.key() in (Qt.Key_Return, Qt.Key_Enter) and ev.modifiers() & Qt.ControlModifier:
+                self.commit_edit(advance=True)
+                return True
+            if ev.key() == Qt.Key_Escape:
+                self._load_editor(self.current)
+                self.table.setFocus()
+                return True
         if obj is self.editor and ev.type() == ev.Type.KeyPress:
             if ev.key() in (Qt.Key_Return, Qt.Key_Enter) and ev.modifiers() & Qt.ControlModifier:
                 self.commit_edit(advance=True)
@@ -357,12 +427,27 @@ class TranscribePage(QWidget):
             self._error("this project has no media yet")
             return
         src = srcs[0]
+        import json as _json
+        kind = (_json.loads(src["probe_json"] or "{}") or {}).get("kind")
+        if kind in ("srt", "text"):
+            self.open_text_project(path, Path(src["path"]).name)
+            return
         media = Path(src["path"])
         if not media.is_file():
             media = self._relink(path, src)
             if media is None:
                 return
         self.open_media(media, path)
+
+    def open_text_project(self, path: Path, name: str) -> None:
+        """A project imported from subtitles/text: no media, editing and translation only."""
+        self.info = None
+        self.stream_combo.clear()
+        self.media_label.setText(f"Text project · {name} (no media)")
+        self.media_label.setToolTip(str(path))
+        self._open_project_file(path, path)
+        self._update_enabled()
+        self.status.emit(f"Opened text project {path.name}")
 
     def _relink(self, project_path: Path, src) -> Path | None:
         QMessageBox.information(self, "Media moved",
@@ -420,26 +505,7 @@ class TranscribePage(QWidget):
             media=self.info.path, project=self.project_path, stream_index=self.stream_combo.currentData(),
             start=start, end=end, preset=self.preset_combo.currentData(),
             initial_prompt=self.prompt_edit.text().strip() or None)
-        if self.project:  # the worker opens its own connection
-            self.project.close()
-            self.project = None
-        self.job = TranscribeJob(req)
-        self.thread = QThread(self)
-        self.job.moveToThread(self.thread)
-        self.thread.started.connect(self.job.run)
-        self.job.progress.connect(self._on_progress)
-        self.job.finished.connect(self._on_done)
-        self.job.failed.connect(self._on_failed)
-        for sig in (self.job.finished, self.job.failed):
-            sig.connect(self.thread.quit)
-        self.thread.finished.connect(self._thread_cleanup)
-        self.progress.setValue(0)
-        self.progress.show()
-        self.run_btn.hide()
-        self.cancel_btn.show()
-        self.puppy_state.emit("listen")
-        self._update_enabled(running=True)
-        self.thread.start()
+        self._run_job(TranscribeJob(req), "listen")
 
     def cancel_transcription(self) -> None:
         if self.job:
@@ -467,7 +533,7 @@ class TranscribePage(QWidget):
             self.project = Project.open(self.project_path)
         self.reload_segments()
         if cancelled:
-            self.status.emit("Recognition cancelled; existing lines kept.")
+            self.status.emit("Cancelled; finished lines are kept.")
             self.puppy_state.emit("nap")
         else:
             self.puppy_state.emit("warn")
@@ -508,6 +574,7 @@ class TranscribePage(QWidget):
 
     def _load_editor(self, seg: Segment | None) -> None:
         self.editor.blockSignals(True)
+        self.en_editor.blockSignals(True)
         if seg is None:
             self.editor.setPlainText("")
             self.seg_label.setText("No segment selected")
@@ -527,7 +594,21 @@ class TranscribePage(QWidget):
                 self.raw_label.setText("")
             self.flags_label.setText("\n".join(("heuristic · " if f.get("heuristic") else "") +
                                                f.get("detail", f["code"]) for f in seg.flags))
+        tr = (seg.translations.get(self.target) if seg else None) or {}
+        self.en_editor.setPlainText(tr.get("text", "") if isinstance(tr, dict) else "")
+        if seg is None or not tr:
+            self.en_label.setText("English — not translated yet")
+        else:
+            bits = [f"English — {tr.get('state', '?')}"]
+            if tr.get("model") and tr.get("state") != "manual":
+                bits.append(tr["model"])
+            if tr.get("stale"):
+                bits.append("⟳ stale: Japanese changed since")
+            for pr in tr.get("problems") or []:
+                bits.append("⚑ " + pr)
+            self.en_label.setText(" · ".join(bits))
         self.editor.blockSignals(False)
+        self.en_editor.blockSignals(False)
         self._update_enabled()
 
     def commit_edit(self, advance: bool) -> None:
@@ -544,6 +625,18 @@ class TranscribePage(QWidget):
             self.current = seg
             self.model.replace(seg)
             self.status.emit("Saved.")
+        tr = seg.translations.get(self.target) or {}
+        en = self.en_editor.toPlainText().strip()
+        if en and en != (tr.get("text") or "").strip():
+            try:
+                seg = trsvc.set_manual_translation(self.project, seg.id, self.target, en)
+            except ProjectError as exc:
+                self._error(str(exc))
+                return
+            self.current = seg
+            self.model.replace(seg)
+            self._load_editor(seg)
+            self.status.emit("Saved manual English translation.")
         if advance:
             self.move(1)
 
@@ -611,6 +704,8 @@ class TranscribePage(QWidget):
         elif action == "edit":
             self.editor.setFocus()
             self.editor.moveCursor(self.editor.textCursor().MoveOperation.End)
+        elif action == "translate":
+            self.start_translation(only_current=True)
         elif action == "frame_back":
             self.player.frame_step(back=True)
         elif action == "frame_fwd":
@@ -641,12 +736,89 @@ class TranscribePage(QWidget):
             s = self.info.stream(self.stream_combo.currentData())
             self.player.set_audio_track(s.type_index)
 
+    # -- translation ---------------------------------------------------------------
+    def start_translation(self, only_current: bool) -> None:
+        if not self.project_path or not self.model.segs or self.running:
+            return
+        self.commit_edit(advance=False)
+        try:
+            model = get_model(None)
+        except KeyError as exc:
+            self._error(f"{exc}\n\nRegister one with `kotowanko models add-translator`.")
+            return
+        if self.tr_session is None or self.tr_session.model.id != model.id:
+            if self.tr_session:
+                self.tr_session.close()
+            self.tr_session = trsvc.TranslationSession(model)
+        ids = [self.current.id] if (only_current and self.current) else None
+        req = trsvc.TranslateRequest(project=self.project_path, target=self.target, model=model.id,
+                                     segment_ids=ids, force=only_current, source_id=self.source_id)
+        self._run_job(TranslateJob(req, self.tr_session), "study")
+
+    def _run_job(self, job, puppy: str) -> None:
+        if self.project:
+            self.project.close()
+            self.project = None
+        self.job = job
+        self.thread = QThread(self)
+        self.job.moveToThread(self.thread)
+        self.thread.started.connect(self.job.run)
+        self.job.progress.connect(self._on_progress)
+        if isinstance(job, TranslateJob):
+            self.job.finished.connect(self._on_translated)
+        else:
+            self.job.finished.connect(self._on_done)
+        self.job.failed.connect(self._on_failed)
+        for sig in (self.job.finished, self.job.failed):
+            sig.connect(self.thread.quit)
+        self.thread.finished.connect(self._thread_cleanup)
+        self.progress.setValue(0)
+        self.progress.show()
+        self.run_btn.hide()
+        self.cancel_btn.show()
+        self.puppy_state.emit(puppy)
+        self._update_enabled(running=True)
+        self.thread.start()
+
+    def _on_translated(self, res) -> None:
+        keep = self.current.id if self.current else None
+        self.project = Project.open(res.project)
+        self.current = None
+        self.reload_segments(keep)
+        b = res.backend
+        msg = (f"Translated {res.translated} line(s) with {res.model}"
+               f"{' on ' + str(b.get('device')) if b.get('device') else ''}; "
+               f"kept {res.skipped_protected} approved/manual; {len(res.flagged)} flagged · {res.elapsed_s} s")
+        self.status.emit(msg)
+        self.puppy_state.emit("warn" if res.flagged else "wag")
+        QTimer.singleShot(4000, lambda: self.puppy_state.emit("nap"))
+
+    def approve_translation(self) -> None:
+        self.commit_edit(advance=False)
+        if not self.current or not self.project:
+            return
+        try:
+            seg = trsvc.approve_translation(self.project, self.current.id, self.target)
+        except ProjectError as exc:
+            self._error(str(exc))
+            return
+        self.current = seg
+        self.model.replace(seg)
+        self._load_editor(seg)
+
+    def unload_translator(self) -> None:
+        if self.tr_session:
+            self.tr_session.close()
+            self.status.emit("Translation model unloaded; GPU memory freed.")
+        self._update_enabled()
+
     # -- export --------------------------------------------------------------------
     def export(self, fmt: str) -> None:
         self.commit_edit(advance=False)
         if not self.project or not self.model.segs:
             return
-        name = export_svc.default_name(self.project, self.source_id, "ja", fmt)
+        lang = self.export_lang.currentData()
+        name = export_svc.default_name(self.project, self.source_id, lang, fmt)
         start_dir = Path(self.settings.value("export_dir", str(self.info.path.parent if self.info else Path.home())))
         path, _ = QFileDialog.getSaveFileName(self, f"Export {fmt.upper()}", str(start_dir / name),
                                               f"{fmt.upper()} (*.{fmt})")
@@ -658,7 +830,7 @@ class TranscribePage(QWidget):
             return
         try:
             # the native dialog already confirmed overwriting
-            res = export_svc.export(self.project, fmt, dest, "ja", self.source_id, overwrite=True)
+            res = export_svc.export(self.project, fmt, dest, lang, self.source_id, overwrite=True)
         except (OSError, ProjectError) as exc:
             self._error(str(exc))
             return
@@ -682,8 +854,14 @@ class TranscribePage(QWidget):
             w.setEnabled(has_seg and not running)
         for w in (self.replay_btn, self.loop_btn):
             w.setEnabled(has_seg and self.player.ok)
-        for w in (self.export_srt, self.export_txt):
+        for w in (self.export_srt, self.export_txt, self.tr_missing_btn):
             w.setEnabled(has_segs and not running)
+        self.en_editor.setEnabled(has_seg and not running)
+        self.tr_line_btn.setEnabled(has_seg and not running)
+        cur_tr = (self.current.translations.get(self.target) or {}) if self.current else {}
+        self.tr_approve_btn.setEnabled(has_seg and not running and bool(cur_tr.get("text")))
+        self.tr_unload_btn.setEnabled(self.tr_session is not None and self.tr_session.endpoint is not None
+                                      and not running)
 
     def _error(self, msg: str) -> None:
         self.status.emit("Error: " + msg.splitlines()[0][:200])
@@ -699,6 +877,8 @@ class TranscribePage(QWidget):
         if self.project:
             self.project.close()
             self.project = None
+        if self.tr_session:
+            self.tr_session.close()
         self.player.shutdown()
 
 
@@ -743,6 +923,102 @@ class HomePage(QWidget):
             it = QListWidgetItem("No projects yet — open a Japanese video or audio file to start.")
             it.setFlags(Qt.NoItemFlags)
             self.recent.addItem(it)
+
+
+class TranslateTextPage(QWidget):
+    """Paste Japanese or open a TXT/SRT (any Japanese encoding), then translate it in the workspace."""
+
+    open_project = Signal(object, bool)  # path, translate now
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        from ..text.encoding import LABELS
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 16, 16, 16)
+        t = QLabel("Translate Text")
+        t.setObjectName("title")
+        lay.addWidget(t)
+        note = QLabel("Paste Japanese text or open a TXT/SRT file. It becomes a project that you can review "
+                      "line by line, with Japanese and English side by side. Translation runs on your local model only.")
+        note.setWordWrap(True)
+        note.setObjectName("muted")
+        lay.addWidget(note)
+        row = QHBoxLayout()
+        self.open_btn = QPushButton("Open TXT / SRT…")
+        self.open_btn.clicked.connect(self.choose_file)
+        self.enc = QComboBox()
+        self.enc.addItem("Auto-detect encoding", None)
+        for k in ("utf-8", "utf-8-sig", "utf-16", "cp932", "shift_jis", "euc_jp", "iso2022_jp"):
+            self.enc.addItem(LABELS.get(k, k), k)
+        self.enc.currentIndexChanged.connect(self._reload_preview)
+        self.file_label = QLabel("")
+        self.file_label.setObjectName("muted")
+        row.addWidget(self.open_btn)
+        row.addWidget(self.enc)
+        row.addWidget(self.file_label, 1)
+        lay.addLayout(row)
+        self.text = QPlainTextEdit()
+        self.text.setPlaceholderText("ここに日本語を貼り付けてください… (paste Japanese here)")
+        f = self.text.font()
+        f.setPointSizeF(f.pointSizeF() * 1.3)
+        self.text.setFont(f)
+        lay.addWidget(self.text, 1)
+        brow = QHBoxLayout()
+        self.go = QPushButton("Import && translate")
+        self.go.setObjectName("primary")
+        self.go.clicked.connect(lambda: self.submit(True))
+        self.only = QPushButton("Import only")
+        self.only.clicked.connect(lambda: self.submit(False))
+        brow.addStretch(1)
+        brow.addWidget(self.only)
+        brow.addWidget(self.go)
+        lay.addLayout(brow)
+        self.path: Path | None = None
+
+    def choose_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Open Japanese text or subtitles", str(Path.home()),
+                                              "Text and subtitles (*.txt *.srt);;All files (*)")
+        if path:
+            self.load_file(Path(path))
+
+    def load_file(self, path: Path) -> None:
+        self.path = path
+        self._reload_preview()
+
+    def _reload_preview(self) -> None:
+        if not self.path:
+            return
+        from ..text.encoding import decode_bytes
+        try:
+            dec = decode_bytes(self.path.read_bytes(), self.enc.currentData())
+        except (OSError, LookupError) as exc:
+            QMessageBox.warning(self, "Kotowanko", str(exc))
+            return
+        self.text.setPlainText(dec.text)
+        self.text.setReadOnly(True)
+        alt = f" (also possible: {', '.join(dec.alternatives)})" if dec.alternatives else ""
+        self.file_label.setText(f"{self.path.name} · {dec.label} [{dec.confidence}]{alt}")
+
+    def submit(self, translate: bool) -> None:
+        from ..services import importer
+        try:
+            if self.path:
+                res = importer.import_file(self.path, None, self.enc.currentData())
+            else:
+                txt = self.text.toPlainText()
+                if not txt.strip():
+                    return
+                first = txt.strip().splitlines()[0][:20].strip() or "pasted"
+                safe = "".join(c for c in first if c not in '/\\:*?"<>|')
+                res = importer.import_text(txt, None, title=safe or "pasted")
+        except (OSError, ValueError, ProjectError) as exc:
+            QMessageBox.warning(self, "Kotowanko", str(exc))
+            return
+        self.path = None
+        self.text.setReadOnly(False)
+        self.text.clear()
+        self.file_label.setText("")
+        self.open_project.emit(res.project, translate)
 
 
 class ModelsPage(QWidget):
@@ -796,6 +1072,17 @@ class ModelsPage(QWidget):
         for e in engines.engines():
             lines.append(f"{'✓' if e.available else '✗'} {e.label} — {e.python}"
                          f"{'' if e.available else ' (' + e.reason + ')'}")
+        try:
+            from ..translate.server import list_models
+            from .. import paths as _p
+            default = _p.load_config().get("translation", {}).get("default")
+            for m in list_models():
+                d = m.to_json()
+                size = f"{d['size_bytes'] / 2**30:.2f} GiB" if d.get("size_bytes") else ""
+                lines.append(f"{'★' if m.id == default else '·'} Translator {m.label or m.id} — {m.format}, {size} "
+                             f"{m.gguf or m.url} ({m.license})")
+        except Exception as exc:  # config problems are shown, not fatal
+            lines.append(f"Translators: {exc}")
         self.eng_label.setText("\n".join(lines))
 
     def run_doctor(self) -> None:
@@ -916,9 +1203,12 @@ class MainWindow(QMainWindow):
         self.transcribe = TranscribePage(self.colors, self.settings)
         self.home = HomePage(self._open_media, self._open_project)
         self.models = ModelsPage()
+        self.translate_text = TranslateTextPage()
+        self.translate_text.open_project.connect(self._open_text_project)
         self.settings_page = SettingsPage(self.settings)
         self.settings_page.changed.connect(self._settings_changed)
         for label, page in (("🏠  Home", self.home), ("🎧  Transcribe", self.transcribe),
+                            ("🌸  Translate Text", self.translate_text),
                             ("🧩  Models", self.models), ("⚙  Settings", self.settings_page)):
             self.nav.addItem(label)
             self.stack.addWidget(page)
@@ -962,6 +1252,12 @@ class MainWindow(QMainWindow):
             self.transcribe.open_project(path)
         else:
             self.transcribe.open_media(path)
+
+    def _open_text_project(self, path, translate: bool) -> None:
+        self.nav.setCurrentRow(1)
+        self.transcribe.open_project(Path(path))
+        if translate:
+            self.transcribe.start_translation(only_current=False)
 
     def _settings_changed(self) -> None:
         self.colors.update(theme.apply_theme(QApplication.instance(), self.settings.value("theme", "light"),

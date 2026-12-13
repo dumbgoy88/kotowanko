@@ -1,0 +1,294 @@
+"""Local translation providers.
+
+* ``Endpoint``: an OpenAI-compatible HTTP server (llama.cpp server, Ollama,
+  LM Studio, vLLM…).  Loopback only unless the host is explicitly trusted.
+* ``PlamoTranslator``: PLaMo translate models (one segment per request, earlier
+  lines as conversation history; style instructions are not supported).
+* ``JsonBatchTranslator``: general instruction models; ID-keyed JSON batches,
+  context-only lines kept separate from requested IDs, validated and retried
+  in smaller batches.
+Timestamps never reach the model.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import re
+import socket
+import threading
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from typing import Callable
+from urllib.parse import urlparse
+
+from ..media.extract import Cancelled
+from .protect import protect, restore
+from .validate import check_batch, check_line
+
+STYLES = {
+    "natural": "Natural, idiomatic English that a native speaker would say.",
+    "literal": "Close, literal English that mirrors the Japanese structure; keep meaning exact even if stiff.",
+    "fansub": "Fansub style: lively, keeps honorifics (-san, -kun, -chan, senpai) and Japanese terms of address.",
+    "subtitle": "Concise professional subtitles: short, readable at speed, no padding.",
+    "study": "Study notes: faithful English, then a very short note in parentheses for idioms or grammar if useful.",
+    "uncensored": "Faithful and uncensored: keep profanity, insults, sexual or violent language at the original intensity.",
+}
+
+ProgressFn = Callable[[float, str], None]
+
+
+class ProviderError(RuntimeError):
+    pass
+
+
+def _is_loopback(host: str) -> bool:
+    if host in ("localhost", "localhost.localdomain"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        try:
+            return all(ipaddress.ip_address(a[4][0]).is_loopback for a in socket.getaddrinfo(host, None))
+        except OSError:
+            return False
+
+
+@dataclass
+class Endpoint:
+    url: str  # base, e.g. http://127.0.0.1:8080
+    model: str
+    api_key: str | None = None
+    timeout: float = 180
+    trusted_hosts: list[str] = field(default_factory=list)
+
+    def __post_init__(self):
+        u = urlparse(self.url)
+        if u.scheme not in ("http", "https") or not u.hostname:
+            raise ProviderError(f"invalid endpoint URL {self.url}")
+        if not _is_loopback(u.hostname) and u.hostname not in self.trusted_hosts:
+            raise ProviderError(
+                f"{u.hostname} is not loopback. Kotowanko only sends text to other machines that you "
+                "list explicitly under translation.trusted_hosts in the config.")
+        self.url = self.url.rstrip("/")
+
+    def _post(self, path: str, body: dict) -> dict:
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        req = urllib.request.Request(self.url + path, json.dumps(body, ensure_ascii=False).encode(), headers)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as exc:
+            raise ProviderError(f"server returned HTTP {exc.code}: {exc.read()[:300]!r}") from exc
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            raise ProviderError(f"cannot reach {self.url}: {exc}") from exc
+
+    def chat(self, messages: list[dict], **params) -> str:
+        body = {"model": self.model, "messages": messages, "stream": False, **params}
+        data = self._post("/v1/chat/completions", body)
+        try:
+            return data["choices"][0]["message"]["content"] or ""
+        except (KeyError, IndexError, TypeError) as exc:
+            raise ProviderError(f"unexpected response shape: {str(data)[:300]}") from exc
+
+    def models(self) -> list[str]:
+        req = urllib.request.Request(self.url + "/v1/models")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                data = json.load(r)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError):
+            return []
+        return [m.get("id", "") for m in data.get("data", [])]
+
+
+@dataclass
+class Item:
+    id: str
+    text: str
+    speaker: str | None = None
+
+
+@dataclass
+class Result:
+    id: str
+    text: str
+    problems: list[str]
+    attempts: int
+
+
+class Translator:
+    capabilities: dict = {}
+
+    def translate(self, items: list[Item], history: list[tuple[str, str]], following: list[str],
+                  progress: ProgressFn | None = None, cancel: threading.Event | None = None) -> list[Result]:
+        raise NotImplementedError
+
+
+class PlamoTranslator(Translator):
+    capabilities = {"styles": ["natural"], "glossary": False, "batch": False,
+                    "note": "PLaMo translate takes no style instructions; history lines give context."}
+    STOP = ["<|plamo:tag|>", "<|plamo:bos|>", "<|plamo:op|>"]
+
+    def __init__(self, endpoint: Endpoint, source: str = "ja", target: str = "en", history_pairs: int = 6):
+        self.ep, self.source, self.target, self.n_hist = endpoint, source, target, history_pairs
+
+    def _system(self) -> str:
+        return f"[plamo-translate]\ntarget_lang={self.target}\nsource_lang={self.source}"
+
+    def _one(self, body: str, history: list[tuple[str, str]]) -> str:
+        msgs = [{"role": "system", "content": self._system()}]
+        for s, t in history[-self.n_hist:]:
+            msgs += [{"role": "user", "content": s}, {"role": "assistant", "content": t}]
+        msgs.append({"role": "user", "content": body})
+        return self.ep.chat(msgs, temperature=0, max_tokens=min(1024, 8 * len(body) + 96), stop=self.STOP).strip()
+
+    def translate(self, items, history, following, progress=None, cancel=None):
+        hist = [(protect(s).body, protect(t).body) for s, t in history if s and t]
+        out: list[Result] = []
+        for i, it in enumerate(items):
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+            p = protect(it.text)
+            if not p.body.strip():
+                out.append(Result(it.id, it.text, [], 0))
+                continue
+            attempts, problems, text = 0, [], ""
+            for use_hist in (True, False):  # retry once without context if validation fails
+                attempts += 1
+                raw = self._one(p.body, hist if use_hist else [])
+                text, tok_problems = restore(p, raw)
+                problems = check_line(it.text, text, self.target) + tok_problems
+                if not problems:
+                    break
+            out.append(Result(it.id, text, problems, attempts))
+            if not problems:
+                hist.append((p.body, protect(text).body))
+            if progress:
+                progress((i + 1) / len(items), "translating")
+        return out
+
+
+_JSON_BLOCK = re.compile(r"\{.*\}", re.S)
+
+DEFAULT_SYSTEM_PROMPT = """You translate Japanese dialogue into {target_name}.
+Style: {style}
+Rules:
+- Translate ONLY the lines listed under "translate". Lines under "context_before"/"context_after" are context; never output them.
+- Return JSON only: {{"translations": [{{"id": "<id>", "text": "<translation>"}}, ...]}} with exactly one entry per requested id, in the same order.
+- Keep every placeholder like ⟦0⟧ exactly once, in a natural position.
+- Preserve the original intensity, register, profanity and ambiguity. Do not soften, censor, explain or add notes unless the style asks for notes.
+- {honorifics}
+- {names}
+{glossary}"""
+
+
+class JsonBatchTranslator(Translator):
+    capabilities = {"styles": list(STYLES), "glossary": True, "batch": True}
+
+    def __init__(self, endpoint: Endpoint, target: str = "en", style: str = "natural", batch_size: int = 12,
+                 glossary: dict[str, str] | None = None, keep_honorifics: bool = True,
+                 western_name_order: bool = False, system_prompt: str | None = None, temperature: float = 0.2):
+        self.ep, self.target, self.style = endpoint, target, style
+        self.batch_size = batch_size
+        self.glossary = glossary or {}
+        self.keep_honorifics, self.western = keep_honorifics, western_name_order
+        self.template = system_prompt or DEFAULT_SYSTEM_PROMPT
+        self.temperature = temperature
+
+    def system_prompt(self) -> str:
+        gl = ""
+        if self.glossary:
+            gl = "- Glossary (use these renderings):\n" + "\n".join(f"  {k} → {v}" for k, v in self.glossary.items())
+        return self.template.format(
+            target_name={"en": "English"}.get(self.target, self.target),
+            style=STYLES.get(self.style, self.style),
+            honorifics="Keep Japanese honorifics (-san, -kun, -chan, -sama, senpai)." if self.keep_honorifics
+            else "Render honorifics naturally in English instead of keeping them.",
+            names="Use Western name order (given name first)." if self.western
+            else "Keep Japanese name order (family name first).",
+            glossary=gl).strip()
+
+    def _call(self, batch: list[tuple[Item, object]], before: list[str], after: list[str]) -> list[tuple[str, str]]:
+        payload = {
+            "context_before": before[-6:],
+            "translate": [{"id": it.id, "speaker": it.speaker, "ja": p.body} for it, p in batch],
+            "context_after": after[:3],
+        }
+        raw = self.ep.chat([{"role": "system", "content": self.system_prompt()},
+                            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+                           temperature=self.temperature, max_tokens=256 + 96 * len(batch))
+        return parse_batch_response(raw)
+
+    def translate(self, items, history, following, progress=None, cancel=None):
+        prepared = [(it, protect(it.text)) for it in items]
+        results: dict[str, Result] = {}
+        before = [s for s, _ in history]
+        queue = [prepared[i:i + self.batch_size] for i in range(0, len(prepared), self.batch_size)]
+        done = 0
+        while queue:
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+            batch = queue.pop(0)
+            ids = [it.id for it, _ in batch]
+            try:
+                returned = self._call(batch, before, following)
+                problems_batch = None
+            except (ProviderError, ValueError) as exc:
+                returned, problems_batch = [], str(exc)
+            chk = check_batch(ids, returned)
+            got = {rid: txt for rid, txt in returned}
+            failed = []
+            for it, p in batch:
+                if it.id not in chk["ok"]:
+                    failed.append((it, p))
+                    continue
+                text, tok = restore(p, got[it.id])
+                probs = check_line(it.text, text, self.target) + tok
+                results[it.id] = Result(it.id, text, probs, results.get(it.id, Result("", "", [], 0)).attempts + 1)
+            if failed:
+                if len(batch) > 1:  # retry failed ids in smaller batches
+                    half = max(1, len(failed) // 2)
+                    queue[:0] = [failed[:half], failed[half:]] if len(failed) > 1 else [failed]
+                    continue
+                it, _p = failed[0]
+                why = problems_batch or ", ".join(k for k in ("missing", "duplicate", "blank") if it.id in chk[k])
+                results[it.id] = Result(it.id, "", [f"no valid translation returned ({why or 'invalid'})"], 1)
+            done += len(batch) - len(failed)
+            before += [it.text for it, _ in batch]
+            if progress:
+                progress(min(1.0, len(results) / max(1, len(items))), "translating")
+        return [results[it.id] for it in items]
+
+
+def parse_batch_response(raw: str) -> list[tuple[str, str]]:
+    text = raw.strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        text = text[text.find("{"):] if "{" in text else text
+    m = _JSON_BLOCK.search(text)
+    if not m:
+        raise ValueError("model did not return JSON")
+    data = json.loads(m.group(0))
+    rows = data.get("translations") if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        raise ValueError("JSON has no translations list")
+    out = []
+    for r in rows:
+        if isinstance(r, dict) and "id" in r:
+            out.append((str(r["id"]), str(r.get("text", ""))))
+    return out
+
+
+def wait_ready(ep: Endpoint, timeout: float = 180, alive: Callable[[], bool] | None = None) -> None:
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < timeout:
+        if alive is not None and not alive():
+            raise ProviderError("translation server exited during startup; see its log")
+        if ep.models():
+            return
+        time.sleep(0.5)
+    raise ProviderError("translation server did not become ready in time")
