@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased (milestone 2, part 1)
+- Idle shutdown: after 3 h unused (`idle_hours`, Settings → Resources), the translation model unloads and
+  the GUI closes. Running jobs and playback count as use.
+- The translation model now stays loaded between GUI translations. Before this, it restarted for every
+  job (~3 s), because the parent-death signal fired when the job thread ended. It is still killed if Kotowanko dies.
+- One-step subtitles (`subtitle`, `batch`, Home page) now default to ReazonSpeech, which measured better
+  text and timing and runs 6× faster. The editor's default stays Accurate (Whisper) for its confidence flags.
+- Exported machine-timed subtitles appear 0.2 s before speech, never overlapping the previous line.
+- Translation context is now 20 lines. Unfinished sentences continue across recognition segments.
 - Local translation through a managed loopback llama-server (PLaMo-3-translate default) or any local
   OpenAI-compatible endpoint. ID-keyed JSON batches with validation and smaller-batch retries for instruct
   models. Formatting-tag protection. Approved, manual and locked translations are never overwritten,

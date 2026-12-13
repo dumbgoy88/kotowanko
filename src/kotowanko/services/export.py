@@ -47,7 +47,9 @@ class DisplayTiming:
     min_duration: float = 1.0
     lead_out: float = 0.3
     gap: float = 0.04  # minimum gap kept before the next subtitle
-    lead_in: float = 0.0  # show slightly before speech starts (never overlapping the previous line)
+    # show slightly before speech starts, never overlapping the previous line
+    # (measured on ReazonSpeech output: starts within 0.5 s 72% -> 80% on ep01, 77% -> 78% on ep02)
+    lead_in: float = 0.2
 
     @classmethod
     def off(cls) -> "DisplayTiming":

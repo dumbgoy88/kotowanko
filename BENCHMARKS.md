@@ -53,6 +53,40 @@ Each segment start is compared with the nearest English fansub cue start in the 
 
 *Short inputs are dominated by fixed overhead, so this RTF is not representative.
 
+## Recognition engine × translation context, Trillion Game ep01–02, 2026-12-13
+
+These were full episodes: recognition, then subtitle split with VAD clip, sentence units and PLaMo. Scores come from
+`kotowanko evaluate` against the embedded English track (one human translation, not ground truth). Raw
+data: `scratch/eval2/RESULTS.md` (not in Git).
+
+| Config | Mean chrF | Starts ≤0.5 s | On-screen precision | Recognition wall time |
+|---|---:|---:|---:|---:|
+| ReazonSpeech, context 20 | **41.54** | **74.7%** | **88.7%** | **55 s** |
+| ReazonSpeech, context 6 | 41.49 | 74.9% | 88.7% | 55 s |
+| Whisper large-v3, context 20 | 41.23 | 47.8% | 75.2% | 325 s |
+| Whisper large-v3, context 6 | 41.06 | 47.7% | 75.2% | 325 s |
+
+ReazonSpeech won ep01 by about 2 chrF, and Whisper won ep02 by about 1.3, so the text difference is small. Timing and speed
+are not close. Of 10 chosen disagreements, 7 favoured ReazonSpeech (お年玉, 死角, 計算高い…) and 3 favoured
+Whisper (待って, ありがとう, 100兆).
+
+### Follow-ups on the ReazonSpeech projects
+
+| Change | ep01 | ep02 |
+|---|---|---|
+| Cross-segment sentence units (chrF) | 42.73 → 42.77 | 40.35 → 40.00 |
+| Display lead-in 0.2 s (starts ≤0.5 s) | 72.4% → 80.1% (median +34 ms) | 77.0% → 77.8% (median −8 ms) |
+
+| Lead-in | 0 | 0.1 s | 0.2 s | 0.3 s |
+|---|---:|---:|---:|---:|
+| ep01 starts ≤0.5 s | 72.4% | 76.1% | 80.1% | 81.6% |
+| ep02 starts ≤0.5 s | 77.0% | 77.1% | 77.8% | 78.7% |
+
+0.2 s was chosen over 0.3 s because of diminishing returns and earlier-than-speech cues. The 0.2 s lead-in kept
+on-screen recall at 92.3% and precision at 87.2% on ep01.
+An offline fusion of the two recognisers (`scratch/eval/fusion_exp.py`) changed only 5–8 words per episode,
+mostly noise, so crosscheck stays opt-in.
+
 ## Translation, 2026-12-13
 
 PLaMo-3-translate-8B Q4_K_M runs on llama.cpp (Koharu fork build `8c2c4c3`, Vulkan, RX 9070 XT, all layers offloaded).

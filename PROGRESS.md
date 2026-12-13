@@ -1,5 +1,38 @@
 # Progress
 
+## Session 1d — 2026-12-13: measured defaults and idle shutdown
+
+### Decisions from measurements (details in BENCHMARKS.md)
+- **One-step subtitles use ReazonSpeech** (`presets.SUBTITLE_PRESET`). Over episodes 01–02 it had a slightly higher chrF
+  (41.54 vs 41.23), far more starts within 0.5 s (75% vs 48%), better on-screen precision (89% vs 75%) and
+  6× faster recognition. Of 10 reviewed disagreements, 7 favoured ReazonSpeech. The editor keeps Whisper "accurate"
+  because its per-word confidence drives the review flags.
+- **0.2 s display lead-in** at export: ReazonSpeech starts are typically late, and the lead-in raised starts
+  within 0.5 s from 72% to 80% on ep01 and from 77% to 78% on ep02. Whisper is unaffected.
+- **Cross-segment sentence units:** kept but neutral (chrF 42.77 vs 42.73 on ep01, 40.00 vs 40.35 on ep02).
+  They fix the split "Our game is / It's started." case.
+- **Crosscheck fusion stays experimental:** an offline R+W/W+R fusion made few, mostly noisy replacements,
+  and Whisper is confidently wrong exactly where ReazonSpeech wins.
+- Context of 6 vs 20 lines differs by ~0.1 chrF. 20 is the default.
+
+### Idle shutdown (user request)
+- `TranslationSession` unloads a managed model after `idle_hours` (default 3) without a translation, using a watchdog
+  thread that never unloads mid-job and reloads on the next request.
+- GUI `IdleWatcher` (`gui/idle.py`) closes the app after the same time with no input, job or playback.
+  It dismisses a forgotten dialog first and leaves a note for the next start.
+- Fix: llama-server is now spawned from one long-lived thread (`server._spawn`), so PR_SET_PDEATHSIG no
+  longer kills it when a GUI job thread ends. Verified on hardware: the server outlives the job thread, unloads
+  after the idle limit (VRAM back by ~5 GiB) and still dies on SIGKILL of the parent.
+
+### Exact next task
+1. Series glossary and translation memory (names first; the ASS Name field gives speaker names), used as
+   PLaMo history examples.
+2. ASS import with dialogue/sign separation.
+3. Stronger translation via a second local instruct model, but only after the user confirms the download
+   (source, license, size, memory).
+
+---
+
 ## Session 1c — 2026-12-13: accuracy work and one-step subtitles
 
 **User goal:** a non-Japanese speaker enjoys Japanese media with good translations and minimal effort.

@@ -28,7 +28,7 @@ class SubtitleJob:
     media: Path
     target: str = "en"
     languages: tuple[str, ...] = ("en",)  # what to export; any of en, ja, romaji, hiragana
-    preset: str = presets.DEFAULT_PRESET
+    preset: str = presets.SUBTITLE_PRESET
     output_dir: Path | None = None
     overwrite: bool = False
     stream_index: int | None = None

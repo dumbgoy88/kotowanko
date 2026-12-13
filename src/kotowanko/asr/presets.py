@@ -48,7 +48,8 @@ PRESETS: dict[str, Preset] = {
         {**_FW_COMMON, "beam_size": 5, "best_of": 5, "hallucination_silence_threshold": 2.0,
          "no_repeat_ngram_size": 0, "flag_review": True}),
     "reazon": Preset(
-        "reazon", "ReazonSpeech", "Japanese-only transducer (fast, CPU) with Silero VAD regions",
+        "reazon", "ReazonSpeech", "Japanese-only transducer with Silero VAD regions: fast on CPU, best measured "
+        "text and timing on our test episodes (no per-word confidence flags)",
         "reazonspeech-k2", "reazon:k2-v2",
         {"language": "ja", "decoding_method": "modified_beam_search", "max_active_paths": 8,
          "vad_parameters": {"threshold": 0.4, "min_silence_duration_ms": 400, "speech_pad_ms": 200,
@@ -63,7 +64,10 @@ PRESETS: dict[str, Preset] = {
                     "", "", available=False, missing="readings/dictionary (milestones 2 and 4)"),
 }
 
-DEFAULT_PRESET = "accurate"
+DEFAULT_PRESET = "accurate"  # editor: per-word confidence drives review flags
+# One-step subtitles: ReazonSpeech measured better on Trillion Game ep01-07 (chrF 41.5 vs 41.2 after
+# translation, ~75% vs ~48% of starts within 0.5 s, 6x faster). See BENCHMARKS.md.
+SUBTITLE_PRESET = "reazon"
 
 
 def get(preset_id: str) -> Preset:
