@@ -528,6 +528,79 @@ def cmd_resegment(args) -> int:
     return EXIT_OK
 
 
+MEDIA_EXT = {".mkv", ".mp4", ".avi", ".mov", ".webm", ".mpg", ".mpeg", ".ts", ".m2ts", ".vob", ".wmv", ".flv",
+             ".ogm", ".wav", ".flac", ".mp3", ".aac", ".m4a", ".ogg", ".opus", ".wma", ".ape"}
+
+
+def _run_subtitle_jobs(args, files: list[Path], languages: list[str]) -> int:
+    from .services import pipeline
+    from .services import translate as trsvc
+    from .translate.server import get_model
+    session = None
+    if any(l not in ("ja", "romaji", "hiragana", "katakana") for l in languages):
+        session = trsvc.TranslationSession(get_model(args.model))
+    cancel, previous = _cancel_on_sigint()
+    results, failures = [], []
+    try:
+        for i, f in enumerate(files, 1):
+            if not args.json:
+                print(f"[{i}/{len(files)}] {f.name}", file=sys.stderr)
+            job = pipeline.SubtitleJob(media=f, target=args.target, languages=tuple(languages), preset=args.preset,
+                                       output_dir=Path(args.output_dir) if args.output_dir else None,
+                                       overwrite=args.overwrite, stream_index=args.stream,
+                                       recognise="always" if args.redo_recognition else "if-needed")
+            try:
+                r = pipeline.make_subtitles(job, _progress_printer(args), cancel, session)
+            except Cancelled:
+                _print(args, {"ok": False, "cancelled": True, "done": [x.to_json() for x in results]},
+                       "cancelled (finished work is saved in the projects)")
+                return EXIT_CANCEL
+            except (FileExistsError, MediaError, RuntimeError, ProjectError) as exc:
+                failures.append({"media": str(f), "error": str(exc)})
+                if not args.json:
+                    print(f"  ✗ {exc}", file=sys.stderr)
+                continue
+            results.append(r)
+            if not args.json:
+                for out in r.files:
+                    ok = "✓" if out["verified"] else "✗ VERIFY FAILED"
+                    print(f"  {ok} {out['path']}  ({out['events']} lines{'; ' + out['detail'].split('; ', 1)[1] if '; ' in out['detail'] else ''})")
+                print(f"  {r.timings}", file=sys.stderr)
+    finally:
+        signal.signal(signal.SIGINT, previous)
+        if session:
+            session.close()
+    if args.json:
+        _print(args, {"done": [r.to_json() for r in results], "failed": failures})
+    if failures:
+        return EXIT_ERR
+    if any(not o["verified"] for r in results for o in r.files):
+        return EXIT_VERIFY
+    return EXIT_OK
+
+
+def cmd_subtitle(args) -> int:
+    files = [Path(f) for f in args.media]
+    missing = [str(f) for f in files if not f.is_file()]
+    if missing:
+        raise FileNotFoundError(", ".join(missing))
+    return _run_subtitle_jobs(args, files, [l.strip() for l in args.languages.split(",") if l.strip()])
+
+
+def cmd_batch(args) -> int:
+    root = Path(args.folder)
+    if not root.is_dir():
+        raise FileNotFoundError(f"not a folder: {root}")
+    files = sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in MEDIA_EXT)
+    if not files:
+        raise FileNotFoundError(f"no media files under {root}")
+    langs = [l.strip() for l in (args.languages or (args.translate or "ja")).split(",") if l.strip()]
+    if args.translate and args.translate not in langs:
+        langs.append(args.translate)
+    args.target = args.translate or "en"
+    return _run_subtitle_jobs(args, files, langs)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kotowanko", description="ことわんこ！ Japanese transcription workstation")
     p.add_argument("--version", action="version", version=f"kotowanko {__version__}")
@@ -668,6 +741,30 @@ def build_parser() -> argparse.ArgumentParser:
     rs.add_argument("--max-dur", type=float)
     rs.add_argument("--max-chars", type=int)
     rs.set_defaults(func=cmd_resegment)
+
+    def _job_args(a):
+        a.add_argument("--preset", default=presets.DEFAULT_PRESET)
+        a.add_argument("--model", help="translation model id")
+        a.add_argument("--stream", type=int, help="audio stream index (default: Japanese/default track)")
+        a.add_argument("--output-dir", help="where to write subtitles (default: next to each media file)")
+        a.add_argument("--overwrite", action="store_true", help="replace existing subtitle files")
+        a.add_argument("--redo-recognition", action="store_true",
+                       help="recognise again even if a project exists (edited lines are still kept)")
+
+    su = sub.add_parser("subtitle", parents=[common],
+                        help="media → recognised, translated, verified subtitle files in one step")
+    su.add_argument("media", nargs="+")
+    su.add_argument("--target", default="en")
+    su.add_argument("--languages", default="en", help="comma list to export: en, ja, romaji, hiragana")
+    _job_args(su)
+    su.set_defaults(func=cmd_subtitle)
+
+    ba = sub.add_parser("batch", parents=[common], help="subtitle every media file under a folder (recursive)")
+    ba.add_argument("folder")
+    ba.add_argument("--translate", help="target language, e.g. en")
+    ba.add_argument("--languages", help="comma list to export (default: the target, or ja)")
+    _job_args(ba)
+    ba.set_defaults(func=cmd_batch)
 
     s = sub.add_parser("segments", parents=[common], help="list a project's segments")
     s.add_argument("project")

@@ -83,6 +83,50 @@ class TranslateJob(QObject):
             self.finished.emit(res)
 
 
+class SubtitleBatchJob(QObject):
+    """Runs the one-step pipeline over several files, sequentially, sharing one translator."""
+    progress = Signal(int, float, str)
+    file_done = Signal(object)
+    file_failed = Signal(str, str)
+    finished = Signal(bool)  # cancelled?
+
+    def __init__(self, files: list[Path], languages: tuple[str, ...], overwrite: bool):
+        super().__init__()
+        self.files, self.languages, self.overwrite = files, languages, overwrite
+        self.cancel = threading.Event()
+
+    @Slot()
+    def run(self) -> None:
+        from ..services import pipeline
+        session = None
+        try:
+            if any(l not in ("ja", "romaji", "hiragana", "katakana") for l in self.languages):
+                try:
+                    session = trsvc.TranslationSession(get_model(None))
+                except KeyError as exc:
+                    for f in self.files:
+                        self.file_failed.emit(str(f), str(exc))
+                    self.finished.emit(False)
+                    return
+            for i, f in enumerate(self.files):
+                if self.cancel.is_set():
+                    break
+                job = pipeline.SubtitleJob(media=f, languages=self.languages, overwrite=self.overwrite)
+                try:
+                    res = pipeline.make_subtitles(job, lambda fr, st, i=i: self.progress.emit(i, fr, st),
+                                                  self.cancel, session)
+                except Cancelled:
+                    break
+                except Exception as exc:  # reported per file; the batch continues
+                    self.file_failed.emit(str(f), f"{type(exc).__name__}: {exc}")
+                    continue
+                self.file_done.emit(res)
+        finally:
+            if session:
+                session.close()
+        self.finished.emit(self.cancel.is_set())
+
+
 class SegmentTable(QTableView):
     """Table with single-key review shortcuts (inactive while typing/IME)."""
 
@@ -904,8 +948,15 @@ class TranscribePage(QWidget):
 
 
 class HomePage(QWidget):
-    def __init__(self, open_media, open_project, parent=None):
+    puppy_state = Signal(str)
+
+    def __init__(self, open_media, open_project, parent=None, settings: QSettings | None = None):
         super().__init__(parent)
+        self.settings = settings or QSettings("kotowanko", "kotowanko")
+        self.open_project_cb = open_project
+        self.thread: QThread | None = None
+        self.job: SubtitleBatchJob | None = None
+        self.results: list = []
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 24, 24, 24)
         title = QLabel("ことわんこ！ Kotowanko")
@@ -924,12 +975,172 @@ class HomePage(QWidget):
         row.addWidget(b2)
         row.addStretch(1)
         lay.addLayout(row)
-        lay.addSpacing(12)
+        lay.addSpacing(10)
+        box = QGroupBox("Make subtitles in one step")
+        bl = QVBoxLayout(box)
+        hint = QLabel("Pick one or more episodes. Kotowanko recognises the Japanese, translates it on your "
+                      "computer and saves subtitle files next to each video (players load them automatically).")
+        hint.setWordWrap(True)
+        hint.setObjectName("muted")
+        bl.addWidget(hint)
+        langs = QHBoxLayout()
+        self.lang_boxes = {}
+        for code, label in (("en", "English"), ("ja", "Japanese"), ("romaji", "Romaji")):
+            cb = QCheckBox(label)
+            cb.setChecked(self.settings.value(f"oneclick_{code}", code == "en", type=bool))
+            cb.toggled.connect(lambda on, c=code: self.settings.setValue(f"oneclick_{c}", on))
+            self.lang_boxes[code] = cb
+            langs.addWidget(cb)
+        self.overwrite_cb = QCheckBox("Replace existing subtitle files")
+        langs.addWidget(self.overwrite_cb)
+        langs.addStretch(1)
+        bl.addLayout(langs)
+        brow = QHBoxLayout()
+        self.go_btn = QPushButton("🎬  Make subtitles…")
+        self.go_btn.setObjectName("primary")
+        self.go_btn.clicked.connect(self.choose_and_run)
+        self.stop_btn = QPushButton("Stop")
+        self.stop_btn.clicked.connect(self.stop)
+        self.stop_btn.hide()
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+        self.bar.hide()
+        self.stage = QLabel("")
+        self.stage.setObjectName("muted")
+        brow.addWidget(self.go_btn)
+        brow.addWidget(self.stop_btn)
+        brow.addWidget(self.bar, 1)
+        bl.addLayout(brow)
+        bl.addWidget(self.stage)
+        self.done_list = QListWidget()
+        self.done_list.setMaximumHeight(140)
+        self.done_list.itemActivated.connect(self._activate_result)
+        self.done_list.hide()
+        bl.addWidget(self.done_list)
+        rrow = QHBoxLayout()
+        self.play_btn = QPushButton("▶ Play with subtitles")
+        self.play_btn.clicked.connect(self.play_selected)
+        self.edit_btn = QPushButton("Open in editor")
+        self.edit_btn.clicked.connect(self.edit_selected)
+        for b in (self.play_btn, self.edit_btn):
+            b.hide()
+            rrow.addWidget(b)
+        rrow.addStretch(1)
+        bl.addLayout(rrow)
+        lay.addWidget(box)
+        lay.addSpacing(8)
         lay.addWidget(QLabel("Recent projects"))
         self.recent = QListWidget()
         self.recent.itemActivated.connect(lambda it: open_project(Path(it.data(Qt.UserRole))))
         lay.addWidget(self.recent, 1)
         self.refresh()
+
+    # -- one-step subtitles -------------------------------------------------------------
+    def choose_and_run(self) -> None:
+        langs = tuple(c for c, cb in self.lang_boxes.items() if cb.isChecked())
+        if not langs:
+            QMessageBox.information(self, "Kotowanko", "Tick at least one subtitle language.")
+            return
+        start = self.settings.value("last_dir", str(Path.home()))
+        files, _ = QFileDialog.getOpenFileNames(self, "Choose episodes", start, MEDIA_FILTER)
+        if files:
+            self.settings.setValue("last_dir", str(Path(files[0]).parent))
+            self.run([Path(f) for f in files], langs)
+
+    def run(self, files: list[Path], langs: tuple[str, ...]) -> None:
+        self.files = files
+        self.job = SubtitleBatchJob(files, langs, self.overwrite_cb.isChecked())
+        self.thread = QThread(self)
+        self.job.moveToThread(self.thread)
+        self.thread.started.connect(self.job.run)
+        self.job.progress.connect(self._progress)
+        self.job.file_done.connect(self._file_done)
+        self.job.file_failed.connect(self._file_failed)
+        self.job.finished.connect(self._finished)
+        self.job.finished.connect(self.thread.quit)
+        self.thread.finished.connect(self.thread.deleteLater)
+        self.go_btn.setEnabled(False)
+        self.stop_btn.show()
+        self.bar.show()
+        self.bar.setValue(0)
+        self.done_list.clear()
+        self.done_list.show()
+        self.results = []
+        self.puppy_state.emit("listen")
+        self.thread.start()
+
+    def stop(self) -> None:
+        if self.job:
+            self.job.cancel.set()
+            self.stage.setText("stopping… (finished work is kept)")
+
+    def _progress(self, i: int, f: float, stage: str) -> None:
+        n = len(self.files)
+        self.bar.setValue(int(1000 * (i + f) / n))
+        self.stage.setText(f"[{i + 1}/{n}] {self.files[i].name} — {stage} {f * 100:.0f}%")
+        self.puppy_state.emit("study" if "translat" in stage else "listen")
+
+    def _file_done(self, res) -> None:
+        self.results.append(res)
+        ok = all(f["verified"] for f in res.files)
+        names = ", ".join(Path(f["path"]).name.rsplit(".", 2)[-2] for f in res.files)
+        it = QListWidgetItem(f"{'✓' if ok else '⚑'} {res.media.name}  →  {names}"
+                             f"{f'  ({res.flagged_translation} lines to check)' if res.flagged_translation else ''}")
+        it.setData(Qt.UserRole, len(self.results) - 1)
+        it.setToolTip("\n".join(f["path"] for f in res.files))
+        self.done_list.addItem(it)
+        self.done_list.setCurrentItem(it)
+        self.play_btn.show()
+        self.edit_btn.show()
+
+    def _file_failed(self, path: str, msg: str) -> None:
+        it = QListWidgetItem(f"✗ {Path(path).name}: {msg}")
+        it.setToolTip(msg)
+        self.done_list.addItem(it)
+
+    def _finished(self, cancelled: bool) -> None:
+        self.go_btn.setEnabled(True)
+        self.stop_btn.hide()
+        self.bar.hide()
+        self.stage.setText("Stopped." if cancelled else f"Done: {len(self.results)} of {len(self.files)} file(s).")
+        self.puppy_state.emit("wag" if self.results and not cancelled else "nap")
+        QTimer.singleShot(4000, lambda: self.puppy_state.emit("nap"))
+        self.job = None
+        self.refresh()
+
+    def _selected(self):
+        it = self.done_list.currentItem()
+        idx = it.data(Qt.UserRole) if it else None
+        return self.results[idx] if idx is not None and idx < len(self.results) else None
+
+    def _activate_result(self, _it) -> None:
+        self.play_selected()
+
+    def play_selected(self) -> None:
+        import shutil
+        from PySide6.QtCore import QProcess
+        res = self._selected()
+        if not res:
+            return
+        mpv_bin = shutil.which("mpv")
+        if not mpv_bin:
+            QMessageBox.information(self, "Kotowanko", "mpv is not installed; open the video in your player — "
+                                    "the subtitle files sit next to it.")
+            return
+        subs = [f["path"] for f in res.files if f["path"].endswith(".srt")]
+        args = [str(res.media)] + [f"--sub-file={s}" for s in subs]
+        if subs:
+            args.append("--sid=1")
+        QProcess.startDetached(mpv_bin, args)
+
+    def edit_selected(self) -> None:
+        res = self._selected()
+        if res:
+            self.open_project_cb(res.project)
+
+    def busy(self) -> bool:
+        return self.job is not None
 
     def refresh(self) -> None:
         self.recent.clear()
@@ -1222,7 +1433,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
 
         self.transcribe = TranscribePage(self.colors, self.settings)
-        self.home = HomePage(self._open_media, self._open_project)
+        self.home = HomePage(self._open_media, self._open_project, settings=self.settings)
         self.models = ModelsPage()
         self.translate_text = TranslateTextPage()
         self.translate_text.open_project.connect(self._open_text_project)
@@ -1237,6 +1448,7 @@ class MainWindow(QMainWindow):
         self.nav.setCurrentRow(0)
         self.transcribe.status.connect(lambda m: self.statusBar().showMessage(m, 15000))
         self.transcribe.puppy_state.connect(self.puppy.set_state)
+        self.home.puppy_state.connect(self.puppy.set_state)
 
         self._actions()
         self.statusBar().showMessage("Ready. わんこ is napping.")
@@ -1288,11 +1500,13 @@ class MainWindow(QMainWindow):
         self.transcribe.table.viewport().update()
 
     def closeEvent(self, ev) -> None:
-        if self.transcribe.running:
-            r = QMessageBox.question(self, "Kotowanko", "Recognition is running. Cancel it and quit?")
+        if self.transcribe.running or self.home.busy():
+            r = QMessageBox.question(self, "Kotowanko", "Work is running. Stop it and quit? Finished files are kept.")
             if r != QMessageBox.Yes:
                 ev.ignore()
                 return
         self.settings.setValue("geometry", self.saveGeometry())
+        if self.home.job:
+            self.home.job.cancel.set()
         self.transcribe.shutdown()
         super().closeEvent(ev)
