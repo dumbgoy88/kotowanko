@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>io.github.dumbgoy88.Kotowanko</id>
-  <!-- Supply approved metadata and project licenses before publication. -->
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
   <name>Kotowanko</name>
+  <developer id="io.github.dumbgoy88">
+    <name>dumbgoy88</name>
+  </developer>
   <summary>Create and review Japanese and English subtitles locally</summary>
   <description>
     <p>Transcribe Japanese audio, translate dialogue into English and export

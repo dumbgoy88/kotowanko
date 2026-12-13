@@ -95,6 +95,12 @@ Early but usable. Recognition, local translation, the editor, romaji/kana, SRT/T
 subtitles and batches, and the series name glossary work. Not built yet, so hidden in the app: the offline
 dictionary (JMdict), ASS/VTT output, muxing and burn-in, and ASS import. See the [roadmap](ROADMAP.md).
 
+## License
+
+Kotowanko is [MIT-licensed](LICENSE). The models and the dictionary have their own licenses (see the
+table above). PLaMo-3-translate uses the PLaMo Community License. Non-commercial use is free. Commercial use
+requires registering with PFN, and a separate agreement above ¥1 billion annual revenue. Read its terms first.
+
 ## Project
 
 [Troubleshooting](TROUBLESHOOTING.md) · [Architecture](ARCHITECTURE.md) ·

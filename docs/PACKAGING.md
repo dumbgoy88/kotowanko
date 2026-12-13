@@ -2,9 +2,9 @@
 
 Build from the repository root. Both recipes target x86-64. Neither includes
 worker environments, weights, UniDic or llama.cpp. Follow the
-[installation guide](INSTALL.md) for those. There is no repository LICENSE
-file. Resolve project and metadata licensing and review bundled dependencies
-before redistribution.
+[installation guide](INSTALL.md) for those. Kotowanko is MIT-licensed
+([LICENSE](../LICENSE)). Before you redistribute a package, review the licenses of the
+bundled dependencies (PySide6/Qt is LGPL) and of any model you add.
 
 ## AppImage
 
@@ -75,8 +75,8 @@ flatpak run --command=kotowanko io.github.dumbgoy88.Kotowanko doctor --no-infere
 ```
 
 The desktop ID matches the exported launcher. Native installations keep
-`kotowanko.desktop`. AppStream metadata needs an approved metadata license
-before it can pass `appstreamcli validate --no-net`.
+`kotowanko.desktop`. The AppStream metadata declares MIT for both the project and
+the metadata license.
 
 - **Files** — The sandbox has read-only access to Videos, both default worker
   directories, uv-managed Python installations and the Hugging Face hub cache.
