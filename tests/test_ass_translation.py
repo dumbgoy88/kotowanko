@@ -72,3 +72,24 @@ def test_invented_controls_not_exported(fake_llm, tmp_path):
         out = export(p, "ass", tmp_path / "out.ass", "en")
         assert out.verified and "formatting mismatch" in out.detail
         assert out.path.read_text() == SOURCE
+
+
+def test_ass_memory_keeps_destination_style(fake_llm, tmp_path):
+    from kotowanko.services.translate import approve_translation
+
+    fake_llm.respond = reply
+    path = tmp_path / "Show - 01.ass"
+    path.write_text(SOURCE)
+    first = import_file(path).project
+    translate_project(TranslateRequest(first))
+    with Project.open(first) as p:
+        approve_translation(p, p.segments()[0].id, "en")
+    path = tmp_path / "Show - 02.ass"
+    path.write_text(SOURCE.replace(r"\an8", r"\an2"))
+    second = import_file(path).project
+    assert translate_project(TranslateRequest(second)).reused == 1
+    assert len(fake_llm.requests) == 1
+    with Project.open(second) as p:
+        out = export(p, "ass", tmp_path / "second.ass", "en")
+        assert out.verified
+        assert out.path.read_text() == SOURCE.replace(JA, EN).replace(r"\an8", r"\an2")

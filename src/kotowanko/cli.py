@@ -470,7 +470,7 @@ def cmd_translate(args) -> int:
         print(f"model     {res.model} · {b.get('kind', '')} device={b.get('device', '?')} "
               f"{'(GPU)' if b.get('gpu') else ''} load {b.get('load_s', '-')} s, "
               f"VRAM +{b.get('vram_delta_mib', '?')} MiB")
-        print(f"lines     {res.translated} translated, {res.skipped_protected} protected (approved/manual) kept, "
+        print(f"lines     {res.translated} translated ({res.reused} from memory), {res.skipped_protected} protected (approved/manual) kept, "
               f"{res.skipped_current} already current · {res.elapsed_s} s")
         if res.changed_during:
             print(f"discarded {res.changed_during} result(s): the Japanese changed while translating; run again")
@@ -1065,10 +1065,10 @@ def build_parser() -> argparse.ArgumentParser:
     nl = nsub.add_parser("list", parents=[common], help="show a series glossary")
     nl.add_argument("input", nargs="?", help="a project or media file of the series")
     nl.add_argument("--series")
-    ns = nsub.add_parser("set", parents=[common], help="set the English for a name (yours is never overwritten)")
+    ns = nsub.add_parser("set", parents=[common], help="set the English for a name or term (yours is never overwritten)")
     ns.add_argument("source", help="Japanese as written, e.g. ガク")
     ns.add_argument("english")
-    ns.add_argument("--kind", default="person", choices=["person", "place", "other"])
+    ns.add_argument("--kind", default="person", choices=["person", "place", "other", "term"])
     ns.add_argument("--input", help="a project or media file of the series")
     ns.add_argument("--series")
     for name, helptext in (("on", "use an entry"), ("off", "stop using an entry"), ("remove", "delete an entry")):
