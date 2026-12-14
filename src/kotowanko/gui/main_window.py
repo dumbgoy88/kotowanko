@@ -176,7 +176,8 @@ class SegmentTable(QTableView):
     KEYS = {Qt.Key_Space: "play", Qt.Key_J: "prev", Qt.Key_K: "next", Qt.Key_L: "loop",
             Qt.Key_A: "approve", Qt.Key_D: "defer", Qt.Key_Return: "edit", Qt.Key_Enter: "edit",
             Qt.Key_Comma: "frame_back", Qt.Key_Period: "frame_fwd", Qt.Key_T: "translate",
-            Qt.Key_N: "next_review", Qt.Key_P: "prev_review", Qt.Key_H: "try_harder"}
+            Qt.Key_N: "next_review", Qt.Key_P: "prev_review", Qt.Key_H: "try_harder",
+            Qt.Key_S: "split", Qt.Key_M: "merge"}
 
     def keyPressEvent(self, ev) -> None:
         if ev.modifiers() in (Qt.NoModifier, Qt.KeypadModifier) and Qt.Key_1 <= ev.key() <= Qt.Key_9:
@@ -323,6 +324,16 @@ class TranscribePage(QWidget):
         transport.addWidget(self.preroll)
         transport.addWidget(self.speed)
         lv.addLayout(transport)
+        from .timeline import Timeline
+        self.timeline = Timeline(colors)
+        self.timeline.seek.connect(lambda t: self.player.seek(t))
+        self.timeline.select.connect(self._timeline_select)
+        self.timeline.retime.connect(self._timeline_retime)
+        self.timeline.lock.connect(self._timeline_lock)
+        self.timeline.split.connect(self.split_current)
+        self.timeline.merge.connect(self.merge_current)
+        self.player.position_changed.connect(self.timeline.set_playhead)
+        lv.addWidget(self.timeline)
         split.addWidget(left)
 
         right = QSplitter(Qt.Vertical)
@@ -606,6 +617,12 @@ class TranscribePage(QWidget):
             self.project = None
         self.project_path = target
         self.source_id = None
+        if self.info is not None:
+            def wav(path=target):
+                from ..services.diarize import source_audio
+                with Project.open(path) as p:
+                    return source_audio(p)[1].path
+            self.timeline.load_waveform(wav)
         if existing:
             self.project = Project.open(existing)
             for s in self.project.sources():
@@ -618,6 +635,9 @@ class TranscribePage(QWidget):
     def reload_segments(self, keep_id: str | None = None) -> None:
         segs = self.project.segments(self.source_id) if self.project else []
         self.model.set_segments(segs)
+        from .timeline import Block
+        self.timeline.set_blocks([Block(s.id, float(s.start), float(s.end), s.text_ja, tuple(s.locks),
+                                        s.review_state) for s in segs if not s.formatting.get("untimed")])
         self.current = None
         row = self.model.row_of(keep_id) if keep_id else (0 if segs else -1)
         if row >= 0:
@@ -714,6 +734,8 @@ class TranscribePage(QWidget):
     def _load_editor(self, seg: Segment | None) -> None:
         if hasattr(self, "words"):
             self.words.set_line(seg.text_ja if seg else "")
+        if hasattr(self, "timeline"):
+            self.timeline.set_current(seg.id if seg else None)
         self.editor.blockSignals(True)
         self.en_editor.blockSignals(True)
         if seg is None:
@@ -881,11 +903,87 @@ class TranscribePage(QWidget):
             self.jump_review(1 if action == "next_review" else -1)
         elif action == "try_harder":
             self.try_harder()
+        elif action == "split":
+            self.split_current()
+        elif action == "merge":
+            self.merge_current()
         elif action == "frame_back":
             self.player.frame_step(back=True)
         elif action == "frame_fwd":
             self.player.frame_step()
         _ = row
+
+    # -- timeline editing (all through the store: undoable) -------------------------------------------
+    def _timeline_select(self, seg_id: str) -> None:
+        row = self.model.row_of(seg_id)
+        if row >= 0 and row != self.table.currentIndex().row():
+            self.table.selectRow(row)
+
+    def _timeline_retime(self, seg_id: str, start: float, end: float) -> None:
+        if not self.project or self.running:
+            self.reload_segments(seg_id)
+            return
+        seg = self.project.get_segment(seg_id)
+        tb = seg.tb
+        try:
+            self.project.set_times(seg_id, tb.from_seconds_round(Fraction(start).limit_denominator(100000)),
+                                   tb.from_seconds_round(Fraction(end).limit_denominator(100000)))
+        except ProjectError as exc:
+            self._error(str(exc))
+        self.reload_segments(seg_id)
+        self.status.emit(f"Retimed to {start:.2f}–{end:.2f} s (Ctrl+Z undoes).")
+
+    def _timeline_lock(self, seg_id: str, field: str, on: bool) -> None:
+        if not self.project:
+            return
+        seg = self.project.get_segment(seg_id)
+        locks = set(seg.locks) | {field} if on else set(seg.locks) - {field}
+        self.project.set_locks(seg_id, sorted(locks))
+        self.reload_segments(seg_id)
+
+    def split_current(self) -> None:
+        if not self.current or not self.project or self.running:
+            return
+        self.commit_edit(advance=False)
+        seg = self.project.get_segment(self.current.id)
+        t = self.player.position() if self.player.ok else float(seg.start + seg.end) / 2
+        if not float(seg.start) < t < float(seg.end):
+            self.status.emit("Put the playhead inside the line to split it (click the timeline).")
+            return
+        frac = (t - float(seg.start)) / float(seg.duration)
+        cut = round(len(seg.text_ja) * frac)
+        try:  # cut at the nearest word boundary
+            from ..japanese import morph
+            bounds = [tok.offset for tok in morph.tokenize(seg.text_ja) if tok.offset > 0]
+            if bounds:
+                cut = min(bounds, key=lambda b: abs(b - cut))
+        except Exception:
+            pass
+        cut = min(max(1, cut), max(1, len(seg.text_ja) - 1))
+        try:
+            first, _second = self.project.split(seg.id, seg.tb.from_seconds_round(Fraction(t).limit_denominator(100000)),
+                                                cut)
+        except ProjectError as exc:
+            self._error(str(exc))
+            return
+        self.reload_segments(first.id)
+        self.status.emit("Split the line (Ctrl+Z undoes).")
+
+    def merge_current(self) -> None:
+        if not self.current or not self.project or self.running:
+            return
+        self.commit_edit(advance=False)
+        segs = self.model.segs
+        i = next((k for k, s in enumerate(segs) if s.id == self.current.id), -1)
+        if i < 0 or i + 1 >= len(segs):
+            return
+        try:
+            merged = self.project.merge([segs[i].id, segs[i + 1].id])
+        except ProjectError as exc:
+            self._error(str(exc))
+            return
+        self.reload_segments(merged.id)
+        self.status.emit("Merged with the next line (Ctrl+Z undoes).")
 
     def _needs_review(self, seg) -> bool:
         """Flagged by a heuristic, or alternatives were heard that differ from the line."""
