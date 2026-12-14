@@ -56,8 +56,14 @@ PRESETS: dict[str, Preset] = {
                             "max_speech_duration_s": 20}}),
     "forensic": Preset("forensic", "Forensic", "Independent models, variants and evidence comparison",
                        "", "", available=False, missing="candidate reconciliation (milestone 5)"),
-    "lyrics": Preset("lyrics", "Lyrics", "Singing, vocal separation and phonetic guesses",
-                     "", "", available=False, missing="vocal separation and lyrics mode (milestone 7)"),
+    "lyrics": Preset(
+        "lyrics", "Lyrics", "Songs: vocals separated first (Spleeter), singing-tuned voice detection; then "
+        "`kotowanko lyrics` marks uncertain lines, repeats and phonetic guesses",
+        "reazonspeech-k2", "reazon:k2-v2",
+        {"language": "ja", "decoding_method": "modified_beam_search", "max_active_paths": 8,
+         "audio_variant": "vocals", "lyrics": True,
+         "vad_parameters": {"threshold": 0.3, "min_silence_duration_ms": 300, "speech_pad_ms": 250,
+                            "max_speech_duration_s": 15}}),
     "archival": Preset("archival", "Archival", "Maximum analysis retaining all evidence",
                        "", "", available=False, missing="multi-pass evidence store (milestone 5)"),
     "study": Preset("study", "Study", "Readings, vocabulary, grammar and optional translation",

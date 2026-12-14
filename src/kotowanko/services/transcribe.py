@@ -118,9 +118,10 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
     end = stb.to_seconds(end_ticks) if end_ticks is not None else None
 
     progress(0.0, "extracting audio")
-    if req.audio_variant:
+    variant = req.audio_variant or preset.settings.get("audio_variant")
+    if variant:
         from .variants import extract_variant
-        audio = extract_variant(info, stream, start, end, req.audio_variant, channel_mode=req.channel_mode,
+        audio = extract_variant(info, stream, start, end, variant, channel_mode=req.channel_mode,
                                 progress=lambda f, s: progress(0.05 * f, s), cancel=cancel)
     else:
         audio = extract_audio(info, stream, start, end, channel_mode=req.channel_mode,
@@ -139,7 +140,7 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
         if req.hotwords:
             settings["hotwords"] = req.hotwords
         if req.audio_variant:
-            settings["audio_variant"] = req.audio_variant
+            settings["audio_variant"] = req.audio_variant  # the preset's own variant is already in settings
         settings["subtitle_split"] = req.subtitle_split
         settings["vad_clip"] = req.vad_clip
         run_id = proj.start_run(

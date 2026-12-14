@@ -122,6 +122,14 @@ def _ass_text(project: Project, segs: list[Segment], languages: list[str], timin
     roles = [styles["main"], styles["upper"], styles["small"]]
     events, expected = [], []
     for lang, style in zip(languages, roles):
+        if lang == "karaoke":  # Japanese with per-character \k timing from the recogniser
+            from .lyrics import karaoke_text
+            for s in segs:
+                text = karaoke_text(project, s)
+                if text:
+                    events.append((s.start, s.end, text, style.name))
+                    expected.append((s.start, s.end, text, style.name))
+            continue
         for r in display_rows(segs, lang, project, timing):
             if (r[2] or "").strip():
                 events.append((r[0], r[1], r[2], style.name))
@@ -206,14 +214,18 @@ def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_
     if segment_ids is not None:
         wanted = set(segment_ids)
         segs = [s for s in segs if s.id in wanted]
+    if "karaoke" in languages and fmt != "ass":
+        raise ProjectError("karaoke timing needs the ASS format")
     for lang in languages:
+        if lang == "karaoke":
+            continue
         if not snapshot and lang not in ("ja", "romaji", "hiragana", "katakana") and not any(_text_for(s, lang) for s in segs):
             raise ProjectError(f"no {lang} text in this project yet")
     language = languages[0]
     rows = [(s.start, s.end, _text_for(s, language, project)) for s in segs]
     untimed = any(s.formatting.get("untimed") for s in segs)
     notes = []
-    if language not in ("ja", "romaji", "hiragana", "katakana"):
+    if language not in ("ja", "romaji", "hiragana", "katakana", "karaoke"):
         stale = sum(1 for s in segs if (s.translations.get(language) or {}).get("stale"))
         failed = sum(1 for s in segs if (s.translations.get(language) or {}).get("problems"))
         missing = sum(1 for s in segs if s.formatting.get("ass_kind") != "karaoke"
@@ -292,7 +304,8 @@ def verify(path: Path, fmt: str, rows: list) -> tuple[bool, str]:
             want_s, want_e = to_centiseconds(s), max(to_centiseconds(e), to_centiseconds(s) + 1)
             if (ev.start_cs, ev.end_cs, ev.style) != (want_s, want_e, style):
                 return False, f"event at {ev.start_cs / 100:.2f}s differs in time or style"
-            if ev.text != escape_text(text):
+            from ..formats.ass import AssRaw
+            if ev.text != (str(text) if isinstance(text, AssRaw) else escape_text(text)):
                 return False, f"text mismatch at {ev.start_cs / 100:.2f}s"
         styles = sorted({r[3] for r in expected})
         return True, f"{len(evs)} events read back ({', '.join(styles)}); times identical after cs rounding"

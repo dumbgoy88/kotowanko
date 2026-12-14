@@ -401,6 +401,8 @@ class TranscribePage(QWidget):
         self.export_lang.addItem("Katakana", "katakana")
         self.export_lang.addItem("English + Japanese (ASS)", "en+ja")
         self.export_lang.addItem("English + Japanese + romaji (ASS)", "en+ja+romaji")
+        self.export_lang.addItem("Karaoke (Japanese, ASS)", "karaoke")
+        self.export_lang.addItem("Karaoke + romaji (ASS)", "karaoke+romaji")
         self.export_lang.setToolTip("Language to export")
         for b in (self.tr_missing_btn, self.tr_line_btn, self.tr_approve_btn, self.names_btn, self.tr_unload_btn):
             trow.addWidget(b)
@@ -654,6 +656,9 @@ class TranscribePage(QWidget):
         self.project = Project.open(res.project)
         self.source_id = res.source_id
         self.reload_segments()
+        if self.preset_combo.currentData() == "lyrics":
+            # second hearing, uncertain lines, repeats — queued right after the thread winds down
+            QTimer.singleShot(300, self.analyze_lyrics)
         b = res.backend
         dev = b.get("device", "?")
         note = "" if b.get("gpu") else " (CPU)"
@@ -915,6 +920,16 @@ class TranscribePage(QWidget):
                                   lambda r: (f"Tried {len(r.attempts)} ways: {r.candidates} distinct hearing(s) "
                                              "added as alternatives (keys 1–9). Nothing was replaced.")), "listen")
 
+    def analyze_lyrics(self) -> None:
+        if not self.project_path or self.running:
+            return
+        from ..services.lyrics import analyze
+        path = self.project_path
+        self._run_job(FunctionJob(lambda progress, cancel: analyze(path, progress=progress, cancel=cancel),
+                                  lambda r: (f"Lyrics: {r.uncertain} of {r.lines} line(s) uncertain (flagged, left "
+                                             f"as heard; alternatives on keys 1–9), {r.repeats} repeated passage(s). "
+                                             "Export → Karaoke for timed lyrics.")), "listen")
+
     def label_speakers(self) -> None:
         if not self.project_path or self.running:
             return
@@ -1070,7 +1085,7 @@ class TranscribePage(QWidget):
         if not self.project or not self.model.segs:
             return
         lang = self.export_lang.currentData()
-        if "+" in lang and fmt != "ass":
+        if ("+" in lang or lang == "karaoke") and fmt != "ass":
             fmt = "ass"  # bilingual tracks only exist in ASS
             self.export_fmt.setCurrentIndex(self.export_fmt.findData("ass"))
         name = export_svc.default_name(self.project, self.source_id, lang, fmt)

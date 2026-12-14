@@ -350,6 +350,36 @@ def cmd_escalate(args) -> int:
     return EXIT_OK
 
 
+def cmd_lyrics(args) -> int:
+    from .services import transcribe as tsvc
+    from .services.lyrics import analyze
+    target = Path(args.target)
+    cancel, previous = _cancel_on_sigint()
+    try:
+        if target.suffix != ".koto":
+            media = target.resolve()
+            project = Path(args.project) if args.project else tsvc.default_project_path(media)
+            tsvc.transcribe(tsvc.TranscribeRequest(
+                media=media, project=project, preset="lyrics",
+                start=parse_clock(args.start) if args.start else Fraction(0),
+                end=parse_clock(args.end) if args.end else None, stream_index=args.stream),
+                _progress_printer(args), cancel)
+        else:
+            project = target
+        res = analyze(project, None if args.no_second else "accurate", _progress_printer(args), cancel)
+    except Cancelled:
+        return EXIT_CANCEL
+    except FileNotFoundError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_MISSING
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    _print(args, res.to_json(), f"{res.lines} lyric line(s): {res.uncertain} uncertain (left unresolved, with "
+                                f"alternatives), {res.repeats} repeated passage(s) · {res.elapsed_s} s\n"
+                                f"Karaoke: kotowanko export {project} --format ass --languages karaoke")
+    return EXIT_OK
+
+
 def cmd_segments(args) -> int:
     with Project.open(args.project) as proj:
         segs = proj.segments()
@@ -1107,6 +1137,16 @@ def build_parser() -> argparse.ArgumentParser:
                    help="ASS with two languages (en+ja): second language at the top, or stacked above")
     e.add_argument("--overwrite", action="store_true")
     e.set_defaults(func=cmd_export)
+
+    ly = sub.add_parser("lyrics", parents=[common],
+                        help="songs: separate vocals, recognise, mark uncertain lines/repeats (no guessing)")
+    ly.add_argument("target", help="media file (recognises in lyrics mode first) or a project")
+    ly.add_argument("--project")
+    ly.add_argument("--start")
+    ly.add_argument("--end")
+    ly.add_argument("--stream", type=int)
+    ly.add_argument("--no-second", action="store_true", help="skip the second recogniser (faster, fewer checks)")
+    ly.set_defaults(func=cmd_lyrics)
 
     dz = sub.add_parser("diarize", parents=[common], help="label lines by speaker (who speaks when; heuristic)")
     dz.add_argument("project")
