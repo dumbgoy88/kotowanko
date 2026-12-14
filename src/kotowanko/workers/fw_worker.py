@@ -49,7 +49,7 @@ def main(req):
     emit("info", backend=_backend(model), load_s=round(load_s, 2), audio_s=round(total, 3))
 
     kw = dict(
-        language=req.get("language", "ja"), task="transcribe",
+        language=req.get("language", "ja") or None, task="transcribe",
         beam_size=int(req.get("beam_size", 5)), best_of=int(req.get("best_of", 5)),
         patience=float(req.get("patience", 1.0)),
         temperature=req.get("temperature", [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]),
@@ -70,6 +70,8 @@ def main(req):
     )
     if req.get("clip_timestamps"):
         kw["clip_timestamps"] = req["clip_timestamps"]
+    if req.get("multilingual"):
+        kw["multilingual"] = True  # detect the language per segment: English stays English
     t0 = time.monotonic()
     segments, info = model.transcribe(audio, **kw)
     emit("info", language=info.language, language_probability=round(info.language_probability, 4),

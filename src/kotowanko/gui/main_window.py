@@ -470,6 +470,9 @@ class TranscribePage(QWidget):
         self.anki_btn.clicked.connect(self.export_anki)
         # kept for compatibility with older code paths and tests
         self.export_srt, self.export_txt = self.export_btn, self.export_fmt
+        self.saveproj_btn = QPushButton("💾 Save project")
+        self.saveproj_btn.setToolTip("Ctrl+S: save every change to disk now (edits are also saved as you go)")
+        self.saveproj_btn.clicked.connect(self.save_project)
         self.harder_btn = QPushButton("Try harder")
         self.harder_btn.setToolTip("H: recognise this line again from cleaned-up audio with each recogniser; "
                                    "the different hearings become alternatives (1–9). Nothing is replaced.")
@@ -477,8 +480,8 @@ class TranscribePage(QWidget):
         self.speakers_btn = QPushButton("Speakers")
         self.speakers_btn.setToolTip("Label every line by speaker (who speaks when). Heuristic; Ctrl+Z undoes.")
         self.speakers_btn.clicked.connect(self.label_speakers)
-        for b in (self.save_btn, self.replay_btn, self.loop_btn, self.approve_btn, self.revert_btn, self.harder_btn,
-                  self.speakers_btn):
+        for b in (self.saveproj_btn, self.save_btn, self.replay_btn, self.loop_btn, self.approve_btn, self.revert_btn,
+                  self.harder_btn, self.speakers_btn):
             btns.addWidget(b)
         btns.addStretch(1)
         btns.addWidget(self.export_fmt)
@@ -1246,6 +1249,20 @@ class TranscribePage(QWidget):
         self.player.preview_subtitles(str(dest))
         self.status.emit("Previewing styled subtitles in the player (toggle Preview to hide).")
 
+    def save_project(self) -> None:
+        """Commit the line being edited (Japanese and English) and write everything durably to disk."""
+        if not self.project:
+            return
+        self.commit_edit(advance=False)
+        try:
+            self.project.checkpoint()  # fold the write-ahead log into the project file
+        except Exception as exc:  # noqa: BLE001 - shown, never swallowed
+            self._error(f"Could not save: {exc}")
+            return
+        self.status.emit(f"Saved {self.project_path.name} — all changes are on disk.")
+        self.puppy_state.emit("wag")
+        QTimer.singleShot(2500, lambda: self.puppy_state.emit("nap"))
+
     def make_video(self) -> None:
         self.commit_edit(advance=False)
         if not self.project_path or not self.info or self.running:
@@ -1313,6 +1330,7 @@ class TranscribePage(QWidget):
         self.video_btn.setEnabled(has_segs and not running and self.info is not None)
         self.harder_btn.setEnabled(has_seg and not running and self.info is not None)
         self.speakers_btn.setEnabled(has_segs and not running and self.info is not None)
+        self.saveproj_btn.setEnabled(self.project is not None)
         cur_tr = (self.current.translations.get(self.target) or {}) if self.current else {}
         self.tr_approve_btn.setEnabled(has_seg and not running and bool(cur_tr.get("text")))
         self.tr_unload_btn.setEnabled(self.tr_session is not None and self.tr_session.endpoint is not None
@@ -1934,7 +1952,7 @@ class MainWindow(QMainWindow):
             self.addAction(a)
             return a
         act("Open media", QKeySequence.Open, self._open_media)
-        act("Save", QKeySequence.Save, lambda: self.transcribe.commit_edit(advance=False))
+        act("Save project", QKeySequence.Save, self.transcribe.save_project)
         act("Undo", QKeySequence.Undo, self.transcribe.undo)
         act("Redo", QKeySequence.Redo, self.transcribe.redo)
 
