@@ -15,7 +15,6 @@ Verification
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import tempfile
@@ -24,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from ..media.extract import Cancelled, run_ffmpeg
+from ..media.extract import run_ffmpeg
 from ..media.probe import MediaError, probe, require_tool
 
 ProgressFn = Callable[[float, str], None]
