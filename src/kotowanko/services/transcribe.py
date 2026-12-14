@@ -42,6 +42,7 @@ class TranscribeRequest:
     subtitle_split: bool = True
     vad_clip: bool = True
     candidate_only: bool = False  # store raw evidence only; never create or replace lines
+    audio_variant: str | None = None  # services/variants.py: voice-band, denoise-gtcrn, denoise-dpdfnet, vocals
 
 
 @dataclass
@@ -117,8 +118,13 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
     end = stb.to_seconds(end_ticks) if end_ticks is not None else None
 
     progress(0.0, "extracting audio")
-    audio = extract_audio(info, stream, start, end, channel_mode=req.channel_mode,
-                          progress=lambda f, s: progress(0.05 * f, s), cancel=cancel)
+    if req.audio_variant:
+        from .variants import extract_variant
+        audio = extract_variant(info, stream, start, end, req.audio_variant, channel_mode=req.channel_mode,
+                                progress=lambda f, s: progress(0.05 * f, s), cancel=cancel)
+    else:
+        audio = extract_audio(info, stream, start, end, channel_mode=req.channel_mode,
+                              progress=lambda f, s: progress(0.05 * f, s), cancel=cancel)
     timings = {"extract_s": round(time.monotonic() - t_start, 2)}
 
     project_path = Path(req.project) if req.project else default_project_path(media)
@@ -132,6 +138,8 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
             settings["initial_prompt"] = req.initial_prompt
         if req.hotwords:
             settings["hotwords"] = req.hotwords
+        if req.audio_variant:
+            settings["audio_variant"] = req.audio_variant
         settings["subtitle_split"] = req.subtitle_split
         settings["vad_clip"] = req.vad_clip
         run_id = proj.start_run(

@@ -145,6 +145,29 @@ class SubtitleBatchJob(QObject):
         self.finished.emit(self.cancel.is_set())
 
 
+class FunctionJob(QObject):
+    """Run ``fn(progress, cancel)`` in a worker thread; ``describe(result)`` makes the status line."""
+    progress = Signal(float, str)
+    finished = Signal(object)
+    failed = Signal(str, bool)
+
+    def __init__(self, fn, describe):
+        super().__init__()
+        self.fn, self.describe = fn, describe
+        self.cancel = threading.Event()
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            res = self.fn(lambda f, s: self.progress.emit(f, s), self.cancel)
+        except Cancelled:
+            self.failed.emit("cancelled", True)
+        except Exception as exc:
+            self.failed.emit(f"{type(exc).__name__}: {exc}", False)
+        else:
+            self.finished.emit(res)
+
+
 class SegmentTable(QTableView):
     """Table with single-key review shortcuts (inactive while typing/IME)."""
 
@@ -152,7 +175,8 @@ class SegmentTable(QTableView):
 
     KEYS = {Qt.Key_Space: "play", Qt.Key_J: "prev", Qt.Key_K: "next", Qt.Key_L: "loop",
             Qt.Key_A: "approve", Qt.Key_D: "defer", Qt.Key_Return: "edit", Qt.Key_Enter: "edit",
-            Qt.Key_Comma: "frame_back", Qt.Key_Period: "frame_fwd", Qt.Key_T: "translate"}
+            Qt.Key_Comma: "frame_back", Qt.Key_Period: "frame_fwd", Qt.Key_T: "translate",
+            Qt.Key_N: "next_review", Qt.Key_P: "prev_review", Qt.Key_H: "try_harder"}
 
     def keyPressEvent(self, ev) -> None:
         if ev.modifiers() in (Qt.NoModifier, Qt.KeypadModifier) and Qt.Key_1 <= ev.key() <= Qt.Key_9:
@@ -414,7 +438,15 @@ class TranscribePage(QWidget):
         self.anki_btn.clicked.connect(self.export_anki)
         # kept for compatibility with older code paths and tests
         self.export_srt, self.export_txt = self.export_btn, self.export_fmt
-        for b in (self.save_btn, self.replay_btn, self.loop_btn, self.approve_btn, self.revert_btn):
+        self.harder_btn = QPushButton("Try harder")
+        self.harder_btn.setToolTip("H: recognise this line again from cleaned-up audio with each recogniser; "
+                                   "the different hearings become alternatives (1–9). Nothing is replaced.")
+        self.harder_btn.clicked.connect(self.try_harder)
+        self.speakers_btn = QPushButton("Speakers")
+        self.speakers_btn.setToolTip("Label every line by speaker (who speaks when). Heuristic; Ctrl+Z undoes.")
+        self.speakers_btn.clicked.connect(self.label_speakers)
+        for b in (self.save_btn, self.replay_btn, self.loop_btn, self.approve_btn, self.revert_btn, self.harder_btn,
+                  self.speakers_btn):
             btns.addWidget(b)
         btns.addStretch(1)
         btns.addWidget(self.export_fmt)
@@ -686,8 +718,9 @@ class TranscribePage(QWidget):
             self.flags_label.setText("")
         else:
             self.editor.setPlainText(seg.text_ja)
+            who = f" · {seg.speaker}" if seg.speaker else ""
             self.seg_label.setText(f"{fmt_clock(seg.start)} → {fmt_clock(seg.end)}  "
-                                   f"({float(seg.duration):.2f} s) · {seg.review_state}")
+                                   f"({float(seg.duration):.2f} s) · {seg.review_state}{who}")
             raw = self.project.raw_segment(seg.raw_segment_id) if (self.project and seg.raw_segment_id) else None
             if raw is not None:
                 run = self.project.db.execute("SELECT model, engine FROM runs WHERE id=?",
@@ -839,11 +872,69 @@ class TranscribePage(QWidget):
             self.start_translation(only_current=True)
         elif action.startswith("candidate:"):
             self.use_candidate(int(action.split(":")[1]))
+        elif action in ("next_review", "prev_review"):
+            self.jump_review(1 if action == "next_review" else -1)
+        elif action == "try_harder":
+            self.try_harder()
         elif action == "frame_back":
             self.player.frame_step(back=True)
         elif action == "frame_fwd":
             self.player.frame_step()
         _ = row
+
+    def _needs_review(self, seg) -> bool:
+        """Flagged by a heuristic, or alternatives were heard that differ from the line."""
+        if seg.review_state in ("approved", "edited"):
+            return False
+        return seg.review_state in ("flagged", "deferred") or bool(seg.flags) or bool(self._candidates(seg))
+
+    def jump_review(self, step: int) -> None:
+        """Uncertainty review queue: next/previous line that still needs a look (N / P)."""
+        segs = self.model.segs
+        if not segs:
+            return
+        row = self.table.currentIndex().row()
+        for k in range(1, len(segs) + 1):
+            r = (row + step * k) % len(segs)
+            if self._needs_review(segs[r]):
+                self.table.selectRow(r)
+                self.play_row(r)
+                left = sum(1 for s in segs if self._needs_review(s))
+                self.status.emit(f"{left} line(s) still need a look (N next, P previous, A approve, 1–9 use an "
+                                 "alternative, H try harder).")
+                return
+        self.status.emit("Nothing left to review.")
+
+    def try_harder(self) -> None:
+        if not self.current or not self.project_path or self.running:
+            return
+        self.commit_edit(advance=False)
+        from ..services.escalate import escalate
+        sid, path = self.current.id, self.project_path
+        self._run_job(FunctionJob(lambda progress, cancel: escalate(path, sid, progress=progress, cancel=cancel),
+                                  lambda r: (f"Tried {len(r.attempts)} ways: {r.candidates} distinct hearing(s) "
+                                             "added as alternatives (keys 1–9). Nothing was replaced.")), "listen")
+
+    def label_speakers(self) -> None:
+        if not self.project_path or self.running:
+            return
+        self.commit_edit(advance=False)
+        from ..services.diarize import diarize_project
+        path = self.project_path
+        self._run_job(FunctionJob(lambda progress, cancel: diarize_project(path, progress=progress, cancel=cancel),
+                                  lambda r: (f"{r.speakers} speaker(s) found; {r.labelled} line(s) labelled "
+                                             f"(heuristic, about 4 in 5 right on our test episode; Ctrl+Z undoes).")),
+                      "listen")
+
+    def _on_function_done(self, res) -> None:
+        keep = self.current.id if self.current else None
+        if self.project_path and self.project_path.exists():
+            self.project = Project.open(self.project_path)
+        self.current = None
+        self.reload_segments(keep)
+        self.status.emit(self._fn_describe(res) if getattr(self, "_fn_describe", None) else "Done.")
+        self.puppy_state.emit("wag")
+        QTimer.singleShot(4000, lambda: self.puppy_state.emit("nap"))
 
     def undo(self) -> None:
         if self.project:
@@ -911,6 +1002,9 @@ class TranscribePage(QWidget):
         self.job.progress.connect(self._on_progress)
         if isinstance(job, VideoJob):
             self.job.finished.connect(self._on_video_done)
+        elif isinstance(job, FunctionJob):
+            self._fn_describe = job.describe  # kept: thread cleanup may clear self.job first
+            self.job.finished.connect(self._on_function_done)
         elif isinstance(job, TranslateJob):
             self.job.finished.connect(self._on_translated)
         else:
@@ -1066,6 +1160,8 @@ class TranscribePage(QWidget):
         self.tr_line_btn.setEnabled(has_seg and not running)
         self.names_btn.setEnabled(has_segs and not running)
         self.video_btn.setEnabled(has_segs and not running and self.info is not None)
+        self.harder_btn.setEnabled(has_seg and not running and self.info is not None)
+        self.speakers_btn.setEnabled(has_segs and not running and self.info is not None)
         cur_tr = (self.current.translations.get(self.target) or {}) if self.current else {}
         self.tr_approve_btn.setEnabled(has_seg and not running and bool(cur_tr.get("text")))
         self.tr_unload_btn.setEnabled(self.tr_session is not None and self.tr_session.endpoint is not None

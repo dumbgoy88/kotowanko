@@ -315,6 +315,41 @@ def cmd_burn(args) -> int:
     return EXIT_OK if res.verified else EXIT_VERIFY
 
 
+def cmd_diarize(args) -> int:
+    from .services.diarize import diarize_project
+    cancel, previous = _cancel_on_sigint()
+    try:
+        res = diarize_project(Path(args.project), args.threshold, args.speakers, progress=_progress_printer(args),
+                              cancel=cancel)
+    except Cancelled:
+        return EXIT_CANCEL
+    except FileNotFoundError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_MISSING
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    _print(args, res.to_json(), f"{res.speakers} speaker(s); labelled {res.labelled} line(s), kept {res.kept_manual} "
+                                f"you set · {res.elapsed_s} s (heuristic labels; Ctrl+Z in the editor undoes)")
+    return EXIT_OK
+
+
+def cmd_escalate(args) -> int:
+    from .services.escalate import escalate
+    cancel, previous = _cancel_on_sigint()
+    try:
+        res = escalate(Path(args.project), args.segment, tuple(args.variants.split(",")) if args.variants else None,
+                       tuple(args.presets.split(",")), args.window, progress=_progress_printer(args), cancel=cancel)
+    except Cancelled:
+        return EXIT_CANCEL
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    lines = [f"window {res.window[0]:.2f}–{res.window[1]:.2f} s · {res.candidates} distinct hearing(s) · {res.elapsed_s} s"]
+    lines += [f"  {a['engine']:<36} {a.get('text', '✗ ' + a.get('error', ''))}" for a in res.attempts]
+    lines.append("Alternatives are on the line now (editor: keys 1–9). Nothing was replaced.")
+    _print(args, res.to_json(), "\n".join(lines))
+    return EXIT_OK
+
+
 def cmd_segments(args) -> int:
     with Project.open(args.project) as proj:
         segs = proj.segments()
@@ -1072,6 +1107,21 @@ def build_parser() -> argparse.ArgumentParser:
                    help="ASS with two languages (en+ja): second language at the top, or stacked above")
     e.add_argument("--overwrite", action="store_true")
     e.set_defaults(func=cmd_export)
+
+    dz = sub.add_parser("diarize", parents=[common], help="label lines by speaker (who speaks when; heuristic)")
+    dz.add_argument("project")
+    dz.add_argument("--speakers", type=int, help="number of speakers if you know it")
+    dz.add_argument("--threshold", type=float, default=0.9, help="clustering threshold (higher = fewer speakers)")
+    dz.set_defaults(func=cmd_diarize)
+
+    es = sub.add_parser("escalate", parents=[common],
+                        help="try harder on one line: re-recognise it from cleaned-up audio with each recogniser")
+    es.add_argument("project")
+    es.add_argument("segment", help="segment id (see `kotowanko segments P --json`)")
+    es.add_argument("--variants", help="comma list: voice-band,denoise-gtcrn,denoise-dpdfnet,vocals (default: all installed)")
+    es.add_argument("--presets", default="reazon,accurate")
+    es.add_argument("--window", type=float, default=5.0, help="minimum passage length in seconds")
+    es.set_defaults(func=cmd_escalate)
 
     mx = sub.add_parser("mux", parents=[common],
                         help="new MKV with subtitle tracks added (video/audio copied unchanged, verified)")
