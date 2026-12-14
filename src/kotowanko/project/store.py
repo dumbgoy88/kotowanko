@@ -491,6 +491,17 @@ class Project:
             g.update(seg, before)
             return seg
 
+    def set_locks(self, seg_id: str, locks: list[str]) -> Segment:
+        """Protect fields (e.g. "timing", "text_ja", "romaji") from automation; undoable."""
+        with self.edit("Change locks") as g:
+            seg = self.get_segment(seg_id)
+            if sorted(seg.locks) == sorted(set(locks)):
+                return seg
+            before = seg.snapshot()
+            seg.locks = sorted(set(locks))
+            g.update(seg, before)
+            return seg
+
     def split(self, seg_id: str, at_ticks: int, text_cut: int) -> tuple[Segment, Segment]:
         """Split at a time (ticks in the segment's base) and a text index."""
         with self.edit("Split segment") as g:

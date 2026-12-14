@@ -64,7 +64,9 @@ def _map_span(original: str, a: int, b: int, hearing: str) -> str:
                 pos[k] = j1
         if op == "insert" and i1 == i2:
             pos[i1] = j1 if i1 < a else j2  # text heard only in the hearing goes to the line it borders
-    return hearing[pos[a]:pos[b]].strip()
+    start = 0 if a == 0 else pos[a]  # heard before the first line of the passage: belongs to it
+    end = len(hearing) if b == len(original) else pos[b]  # likewise after the last
+    return hearing[start:end].strip()
 
 
 def escalate(project: Path, segment_id: str, variants: tuple[str, ...] | None = None,

@@ -323,11 +323,15 @@ def verify(path: Path, fmt: str, rows: list) -> tuple[bool, str]:
     if fmt == "lrc":
         from ..formats.lrc import parse_lrc
         from ..timebase import to_centiseconds
-        starts = [cs for cs, t in parse_lrc(data) if t.strip()]
-        want = [to_centiseconds(s) for s, _e, _t in expected]
-        if starts != want:
-            return False, f"read back {len(starts)} timed lines, expected {len(want)}"
-        return True, f"{len(starts)} lyric lines read back"
+        got = [(cs, t) for cs, t in parse_lrc(data) if t.strip()]
+        want = [(to_centiseconds(s), " ".join(l.strip() for l in (t or "").splitlines() if l.strip()))
+                for s, _e, t in expected]
+        if [g[0] for g in got] != [w[0] for w in want]:
+            return False, f"read back {len(got)} timed lines, expected {len(want)}"
+        for (cs, text), (_w, wtext) in zip(got, want):
+            if text != wtext:
+                return False, f"lyric text differs at {cs / 100:.2f}s"
+        return True, f"{len(got)} lyric lines read back"
     lines = [l for l in data.split("\n") if l.strip()]
     if len(lines) != len(expected):
         return False, f"read back {len(lines)} lines, expected {len(expected)}"

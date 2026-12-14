@@ -23,7 +23,9 @@ def write_lrc(events, title: str | None = None) -> str:
     out.append("[re:Kotowanko]")
     prev_end = None
     for start, end, text in events:
-        text = " ".join(l.strip() for l in (text or "").split("\n") if l.strip())
+        text = " ".join(l.strip() for l in (text or "").splitlines() if l.strip())  # \r too: no injected lines
+        if text.startswith("["):
+            text = "\u200b" + text  # a lyric must never read back as a time tag
         if not text:
             continue
         if prev_end is not None and to_centiseconds(start) - to_centiseconds(prev_end) > 150:
@@ -41,5 +43,5 @@ def parse_lrc(data: str) -> list[tuple[int, str]]:
         m = _TAG.match(line.strip())
         if m:
             mi, s, c, text = m.groups()
-            rows.append(((int(mi) * 60 + int(s)) * 100 + int(c), text))
+            rows.append(((int(mi) * 60 + int(s)) * 100 + int(c), text.removeprefix("\u200b")))
     return rows
