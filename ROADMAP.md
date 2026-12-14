@@ -9,7 +9,7 @@
 | 5 | Enhancement variants, alignment, multi-model candidates and reconciliation, diarization, uncertainty review, 5 s passage escalation | started: a second recogniser's alternative hearings appear in the editor; cross-check fusion is experimental and opt-in |
 | 6 | ASS/SSA/VTT/LRC, styles and libass preview, muxing, burn-in, FFprobe verification | — |
 | 7 | Lyrics mode, phonetic guesses, repeated passages, karaoke | — |
-| 8 | Persistent batch queue, benchmarks, packaging, visual polish | started: one-step `subtitle`/`batch` and the Home panel, benchmarks (BENCHMARKS.md), idle shutdown; AppImage/Flatpak packaging in progress. No persistent/resumable queue yet |
+| 8 | Persistent batch queue, benchmarks, packaging, visual polish | persistent CLI queue and resumable `batch` implemented, benchmarks (BENCHMARKS.md) and idle shutdown available. GUI queue integration and packaging remain |
 
 ## Acceptance cases (tracked individually)
 
@@ -21,7 +21,7 @@
 | Translate styled ASS dialogue, preserving timing, tags and non-dialogue events | pending (M2, M6) |
 | Click a kanji, inspect readings offline, replay the line, optionally open Jisho | replay works; dictionary pending (M4) |
 | Compare a degraded TV capture with enhanced audio and approve corrections | approve works; enhancement pending (M5) |
-| Resume an interrupted season queue with shared terms and no duplicate output | partly: re-running a batch reuses finished projects and the series name glossary is shared; no persistent queue yet (M8) |
+| Resume an interrupted season queue with shared terms and no duplicate output | CLI implemented (M8). Fixture tests cover two-phase ordering, interruption and partial publication. Real-season acceptance pending |
 | Mux three selectable language tracks and verify copied video and audio | pending (M6) |
 | Investigate a five-second phonetic guess, preserving the rest of the project | range runs preserve edited lines; guesses pending (M5, M7) |
 | Offline: transcribe, edit, dictionary, local translation, export | transcription, editing, local translation and export run offline; the dictionary is pending (M4) |
