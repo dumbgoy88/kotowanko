@@ -313,6 +313,12 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
         flagged: list[dict] = []
         changed: list[str] = []
         reused = 0
+        # lines already in the target language (English heard in the audio) pass through unchanged
+        spoken = [s for s in todo if s.formatting.get("lang") == req.target]
+        if spoken:
+            todo = [s for s in todo if s.formatting.get("lang") != req.target]
+            reused += _save(proj, req, None, [_PieceResult(s.id, s.text_ja, [], 0, kept=True) for s in spoken],
+                            {s.id: s.text_ja for s in spoken}, flagged, changed)
         if matches:
             if cancel and cancel.is_set():
                 raise Cancelled()
@@ -407,6 +413,7 @@ class _PieceResult:
     unit: list | None = None
     unit_text: str | None = None
     memory: _glossary.MemoryEntry | None = None
+    kept: bool = False  # the line already is in the target language (English heard in the audio)
 
 
 def _spread(results, by_unit: dict[str, list[Segment]]) -> list[_PieceResult]:
@@ -444,7 +451,9 @@ def _save(proj: Project, req: TranslateRequest, model: TranslatorModel | None, r
                 "source_text": seg.text_ja, "problems": r.problems, "attempts": r.attempts,
                 "at": now(),
             }
-            if r.memory:
+            if r.kept:
+                seg.translations[req.target].update(state="kept", model="as spoken (already English)")
+            elif r.memory:
                 seg.translations[req.target].update(state="memory", source_project=str(r.memory.project),
                                                     source_segment=r.memory.segment)
             else:

@@ -38,6 +38,7 @@ class SubtitleJob:
     recognise: str = "if-needed"  # "if-needed" | "always"
     context_lines: int = 20
     names: str = "auto"  # series name glossary: auto | use | off
+    second_listen: bool = True  # catch missed speech and English after recognition
 
 
 @dataclass
@@ -207,6 +208,15 @@ def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
         res.timings["names_rerecognised"] = True
     if res.recognised:
         res.timings["recognise_s"] = round(time.monotonic() - t0, 1)
+    if job.second_listen:
+        from . import second_listen
+        project = _project_path(job)
+        if project.exists() and second_listen.pending(project):
+            t2 = time.monotonic()
+            sl = second_listen.run(project, progress=lambda f, s: progress(0.66 + 0.04 * f,
+                                                                          f"second listen: {s}"), cancel=cancel)
+            res.timings["second_listen_s"] = round(time.monotonic() - t2, 1)
+            res.backend["second_listen"] = {k: getattr(sl, k) for k in ("added", "replaced", "english", "skipped_noise")}
     if needs_translation:
         t1 = time.monotonic()
         tr = trsvc.translate_project(trsvc.TranslateRequest(project=project, target=job.target,

@@ -37,6 +37,27 @@ The waveform under the video shows the audio with each line as a block. Drag a b
 Click to seek, use the wheel to zoom, and Shift+wheel to scroll. Right-click a block to lock its timing or text
 against automation, or to split or merge it. Every change is a normal edit, so Ctrl+Z undoes it.
 
+### Second listen (automatic)
+
+After recognition, Kotowanko listens again to two kinds of place, using the audio only:
+
+- **Missed stretches.** A more sensitive voice detector finds speech that has no line, such as short shouts
+  over engine noise.
+- **Thin lines.** Lines with far too little text for their length, or written mostly in katakana. The
+  Japanese recogniser writes English this way: a 5.6 s English sentence came out as 「ワン」.
+
+Whisper (with per-segment language detection) and ReazonSpeech hear these again, under these rules:
+
+- Whisper's stock hallucinations ("Thanks for watching", 「ご視聴ありがとうございました」), other languages and
+  unsure output are ignored.
+- A missed stretch becomes a line when the recognisers agree, or when ReazonSpeech heard a real word.
+- English is accepted only as a confident sentence of common English words.
+- Recovered lines are flagged for review (press **N**). The original text stays available as alternative 1.
+- Lines you edited are never touched, and English lines pass through translation unchanged.
+
+On a one-hour 1988 OVA it added 18 missed lines, restored 12 English lines and ignored 13 noise stretches, in
+about 6 minutes on the CPU. Run it on an older project with `kotowanko second-listen Show.koto`.
+
 ### Try harder, speakers
 
 **Try harder** (H) re-recognises a hard line from cleaned-up audio, using each recogniser on each version:

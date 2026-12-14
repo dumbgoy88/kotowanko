@@ -16,6 +16,12 @@
   JMnedict reading hints for the series glossary, and Anki TSV export.
 
 ## Unreleased (milestones 2–8)
+- Second listen (automatic after recognition, audio only):
+  - It recovers speech the voice detector missed, and English the Japanese recogniser wrote as 「ワン」/「はい」.
+  - Whisper's hallucinations are filtered out, and English must be a confident sentence of common English words.
+  - Recovered lines are flagged, and English passes through translation unchanged.
+  - Measured on a one-hour OVA: 18 lines added, 12 English lines restored, 13 noise stretches ignored.
+- **Save project** button and Ctrl+S: saves the current line and writes everything to disk.
 - Milestone 3: a waveform timeline (drag to retime, zoom, seek), S split / M merge, N/P review queue, locks.
 - Milestone 5:
   - Speaker diarization (sherpa-onnx pyannote + CAM++; threshold measured against official speaker names).

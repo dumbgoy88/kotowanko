@@ -702,6 +702,8 @@ class TranscribePage(QWidget):
         if self.preset_combo.currentData() == "lyrics":
             # second hearing, uncertain lines, repeats — queued right after the thread winds down
             QTimer.singleShot(300, self.analyze_lyrics)
+        else:
+            QTimer.singleShot(300, self.second_listen)
         b = res.backend
         dev = b.get("device", "?")
         note = "" if b.get("gpu") else " (CPU)"
@@ -1040,6 +1042,18 @@ class TranscribePage(QWidget):
         self._run_job(FunctionJob(lambda progress, cancel: escalate(path, sid, progress=progress, cancel=cancel),
                                   lambda r: (f"Tried {len(r.attempts)} ways: {r.candidates} distinct hearing(s) "
                                              "added as alternatives (keys 1–9). Nothing was replaced.")), "listen")
+
+    def second_listen(self) -> None:
+        if not self.project_path or self.running or not self.info:
+            return
+        from ..services import second_listen as SL
+        if not SL.pending(self.project_path):
+            return
+        path = self.project_path
+        self._run_job(FunctionJob(lambda progress, cancel: SL.run(path, progress=progress, cancel=cancel),
+                                  lambda r: (f"Second listen: added {r.added} missed line(s), fixed {r.replaced} thin "
+                                             f"line(s) ({r.english} English), ignored {r.skipped_noise} noise. "
+                                             "They are flagged: press N to review.")), "listen")
 
     def analyze_lyrics(self) -> None:
         if not self.project_path or self.running:

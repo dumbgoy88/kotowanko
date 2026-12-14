@@ -380,6 +380,23 @@ def cmd_lyrics(args) -> int:
     return EXIT_OK
 
 
+def cmd_second_listen(args) -> int:
+    from .services import second_listen
+    cancel, previous = _cancel_on_sigint()
+    try:
+        res = second_listen.run(Path(args.project), progress=_progress_printer(args), cancel=cancel)
+    except Cancelled:
+        return EXIT_CANCEL
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    lines = [f"{res.gaps} missed stretch(es), {res.thin_lines} thin line(s) listened to again · {res.elapsed_s} s",
+             f"added {res.added} line(s), replaced {res.replaced}, English {res.english}, ignored {res.skipped_noise} "
+             "as noise (all flagged for review: N in the editor)"]
+    lines += [f"  {d['at']:8.2f}  {d['text']}" + (f"   (was {d['was']!r})" if d.get("was") else "") for d in res.details]
+    _print(args, res.to_json(), "\n".join(lines))
+    return EXIT_OK
+
+
 def cmd_segments(args) -> int:
     with Project.open(args.project) as proj:
         segs = proj.segments()
@@ -1147,6 +1164,11 @@ def build_parser() -> argparse.ArgumentParser:
     ly.add_argument("--stream", type=int)
     ly.add_argument("--no-second", action="store_true", help="skip the second recogniser (faster, fewer checks)")
     ly.set_defaults(func=cmd_lyrics)
+
+    sl = sub.add_parser("second-listen", parents=[common],
+                        help="catch missed speech and English the first recognition dropped (audio only)")
+    sl.add_argument("project")
+    sl.set_defaults(func=cmd_second_listen)
 
     dz = sub.add_parser("diarize", parents=[common], help="label lines by speaker (who speaks when; heuristic)")
     dz.add_argument("project")
