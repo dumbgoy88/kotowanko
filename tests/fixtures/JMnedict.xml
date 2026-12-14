@@ -1,0 +1,9 @@
+<!DOCTYPE JMnedict [<!ENTITY given "given name">]>
+<JMnedict>
+<entry><ent_seq>1</ent_seq><k_ele><keb>一輝</keb></k_ele><r_ele><reb>かずき</reb></r_ele>
+<trans><name_type>&given;</name_type><trans_det>Kazuki</trans_det></trans></entry>
+<entry><ent_seq>2</ent_seq><k_ele><keb>岳</keb></k_ele><r_ele><reb>がく</reb></r_ele>
+<trans><name_type>&given;</name_type><trans_det>Gaku</trans_det></trans></entry>
+<entry><ent_seq>3</ent_seq><k_ele><keb>岳</keb></k_ele><r_ele><reb>たけし</reb></r_ele>
+<trans><name_type>&given;</name_type><trans_det>Takeshi</trans_det></trans></entry>
+</JMnedict>

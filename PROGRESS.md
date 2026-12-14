@@ -1,5 +1,20 @@
 # Progress
 
+## 2026-12-13 — milestone 4 offline dictionary backend
+
+- Installed the three approved EDRDG files with `kotowanko dict install`.
+  SQLite quick_check passed on the 243,818,496-byte XDG index in
+  `kotowanko/dicts/jmdict/`. Checked 会っ → 会う, 食べた → 食べる, 高かった → 高い,
+  計算高い, 死角, お年玉, 学 and both 祁答院 readings.
+- The first Anki test exposed a kana lemma replacing a written proper name.
+  Export now keeps the written name. Fixture resume, rollback, glossary
+  disagreement, CLI and study tests passed. No outstanding test failures.
+- Last suite command `PYTHONPATH=src .venv/bin/python -m pytest -o addopts="" -q -rs`
+  using the parent checkout's venv passed 412 tests. The opt-in real model test was skipped.
+- Next task is the GUI dictionary panel using `src/kotowanko/japanese/dictionary.py`
+  and `src/kotowanko/services/study.py`. Update the network descriptions in
+  ARCHITECTURE.md and AGENTS.md for explicit dictionary installation.
+
 ## 2026-12-13 — newcomer documentation and Linux packaging
 
 - Reworked README.md and added docs/INSTALL.md, docs/USAGE.md and docs/PACKAGING.md.
