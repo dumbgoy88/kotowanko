@@ -21,7 +21,7 @@
 | Translate styled ASS dialogue, preserving timing, tags and non-dialogue events | **works** (CLI, verified with synthetic ASS and SSA fixtures) |
 | Click a kanji, inspect readings offline, replay the line, optionally open Jisho | **works** (Words panel; Jisho only on click) |
 | Compare a degraded TV capture with enhanced audio and approve corrections | **works** (Try harder: hearings from enhanced variants as alternatives, keys 1–9, approve with A); not yet tried on a real degraded TV capture |
-| Resume an interrupted season queue with shared terms and no duplicate output | **works** (CLI and GUI; real re-run skips finished episodes). A full real-season interruption test is still to do |
+| Resume an interrupted season queue with shared terms and no duplicate output | **works**. Real test on ep05–07: Ctrl+C after two recognitions, then resume. Only ep07 was recognised, three verified SRTs were written, one recognition run per episode, and a re-run did nothing |
 | Mux three selectable language tracks and verify copied video and audio | **works** (`kotowanko mux --languages en+ja,en,ja`; packet counts verified) |
 | Investigate a five-second phonetic guess, preserving the rest of the project | **works** (escalation runs are candidate-only; kana guesses in lyrics mode) |
 | Offline: transcribe, edit, dictionary, local translation, export | **works** fully offline once installed (cast lookup and Jisho are optional, user-started) |

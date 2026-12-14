@@ -1,5 +1,27 @@
 # Progress
 
+## Session 2 — 2026-12-14: milestones 2–8 finished (user: "finish milestones")
+- Claude did milestones 3, 5, 6 and 7, plus the GUI for 4 and 8. Codex did 4 (dictionary backend), 2 (ASS
+  translation, memory, terms) and 8 (queue) in separate checkouts, and wrote the tests. Claude reviewed and fixed
+  their findings: LRC injection, ASS tag fail-closed, no-hardlink publishing, part-of-speech lookup.
+- Approved downloads:
+  - EDRDG dictionaries (25 MB, CC BY-SA 4.0);
+  - sherpa-onnx packs: diarization (35 MB, MIT/Apache-2.0), enhancement (10.8 MB, MIT/Apache-2.0), Spleeter (35 MB, MIT).
+- Measured:
+  - diarization threshold 0.9 against the official speaker names on ep01 (purity 0.79, consistency 0.74);
+  - burn-in with VAAPI HEVC about 4× faster than x264;
+  - mux packet counts identical;
+  - the season queue interruption test passed on ep05–07.
+- Remaining:
+  - a built Flatpak (SDK not installed);
+  - "try harder" on a real degraded TV capture;
+  - a forced aligner if the recogniser token times prove too coarse;
+  - GUI polish.
+
+### Exact next task
+1. Rebuild the AppImage (`./packaging/appimage/build.sh`) so the demo build has the new features.
+2. Try "Try harder" and lyrics mode on more material, and tune the variant set by what actually wins.
+
 ## 2026-12-13 — milestone 2 styled subtitles and series memory
 
 - Added ASS/SSA import and preserving export in `services/importer.py` and

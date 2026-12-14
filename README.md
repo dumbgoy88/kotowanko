@@ -99,7 +99,7 @@ Milestones 1–8 of the roadmap are implemented:
 - diarization, "try harder" escalation and lyrics mode;
 - a resumable queue and an AppImage build.
 
-Open items are a built Flatpak, a full real-season interruption test, and polish. See the
+Open items are a built Flatpak, a real degraded-TV test of "try harder", and polish. See the
 [roadmap](ROADMAP.md) for each acceptance case.
 
 ## License
