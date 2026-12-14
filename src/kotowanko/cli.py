@@ -875,7 +875,7 @@ def cmd_dict(args) -> int:
             data = dict(notes=count, path=args.output)
             human = f"{count} notes written to {args.output}"
         else:
-            entries = d.names(args.text) if op == "names" else d.lookup(args.text)
+            entries = d.names(args.text) if op == "names" else d.lookup_text(args.text)
             data = [asdict(e) for e in entries]
             lines = []
             for e in entries:

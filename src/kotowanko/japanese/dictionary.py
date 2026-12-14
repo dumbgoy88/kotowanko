@@ -335,15 +335,50 @@ def dictionary_form(token: Token) -> str:
     return token.lemma.partition("-")[0] or token.surface
 
 
+# UniDic part of speech → words that appear in the matching JMdict part-of-speech descriptions
+_POS_KEYS = {"動詞": ("verb",), "形容詞": ("adjective (keiyoushi)",), "形状詞": ("adjectival noun",),
+             "名詞": ("noun",), "代名詞": ("pronoun",), "副詞": ("adverb",), "助詞": ("particle",),
+             "助動詞": ("auxiliary",), "連体詞": ("pre-noun",), "感動詞": ("interjection",),
+             "接尾辞": ("suffix", "counter"), "接頭辞": ("prefix",), "接続詞": ("conjunction",)}
+_FUNCTION_WORDS = ("助詞", "助動詞")
+
+
+def _pos_matches(entry: Entry, keys: tuple[str, ...]) -> bool:
+    return any(k in p.lower() for s in entry.senses for p in s.pos for k in keys)
+
+
 def lookup_token(token: Token) -> list[Entry]:
+    """Entries for a word as it appears in a line: dictionary form first, then the part of speech
+    UniDic assigned decides between homographs (the auxiliary た is not 多 "multi-")."""
     lemma = dictionary_form(token)
     # Inflected readings (アッ for 会っ) can match unrelated interjections.
     if lemma == token.surface:
-        return lookup(lemma, token.reading)
-    hits = lookup(lemma)
-    if hits and token.reading:
-        hits.sort(key=lambda entry: token.reading not in map(to_katakana, entry.readings))
-    return hits or lookup(token.surface, token.reading)
+        hits = lookup(lemma, token.reading)
+    else:
+        hits = lookup(lemma)
+        if hits and token.reading:
+            hits.sort(key=lambda entry: token.reading not in map(to_katakana, entry.readings))
+        hits = hits or lookup(token.surface, token.reading)
+    keys = _POS_KEYS.get(token.pos1)
+    if keys and hits:
+        same = [e for e in hits if _pos_matches(e, keys)]
+        if same:
+            return same
+        if token.pos1 in _FUNCTION_WORDS:
+            return []  # better nothing than an unrelated content word for a particle or auxiliary
+    return hits
+
+
+def lookup_text(text: str, limit: int = 20) -> list[Entry]:
+    """Exact lookup, else the dictionary form of the first content word (食べた → 食べる)."""
+    hits = lookup(text, limit=limit)
+    if hits:
+        return hits
+    from . import morph
+    for t in morph.tokenize(text):
+        if t.pos1 not in ("助詞", "助動詞", "補助記号", "記号", "空白"):
+            return lookup_token(t)[:limit]
+    return []
 
 
 def kanji(char: str) -> KanjiInfo | None:

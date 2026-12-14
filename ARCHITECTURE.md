@@ -59,7 +59,10 @@ to the reading, or from romanising a kana-written name. Translation passes only 
 PLaMo gets them through its PFML3 `glossary` element, and json-batch models through the system prompt.
 
 ### Network surface
-`services/cast_lookup.py` is the only code that contacts the internet. It talks to `graphql.anilist.co` and runs
+Installers download their data only when the user runs them, and print the sources, sizes and licenses
+first. These are `kotowanko models get-unidic`, `kotowanko dict install` (EDRDG JMdict/KANJIDIC2/JMnedict)
+and the model installers. Apart from them, `services/cast_lookup.py` is the only code that contacts
+the internet. It talks to `graphql.anilist.co` and runs
 only from **Names… → Look up cast online** or `kotowanko names lookup`. The request contains only the
 show title the user confirmed, or the AniList id they picked. Responses are untrusted: names are cleaned
 and length-limited, and are only ever stored as glossary entries with `origin: "online"`. The user can

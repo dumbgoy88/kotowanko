@@ -16,8 +16,10 @@ points here, so keep the two consistent.
 - **Never write next to or over source media.** Test media is read-only.
 - Keep models, media, `*.koto` projects and generated output out of Git (see `.gitignore`).
   Scratch work goes in `scratch/`, which is ignored.
-- No network calls from the app, except the user-started cast lookup in `services/cast_lookup.py`.
-  It sends only the show title the user confirms to AniList. Keep all network code in that module.
+- No network calls from the app, except two user-started actions. The cast lookup
+  (`services/cast_lookup.py`) sends only the confirmed show title to AniList. The explicit
+  installers (`models get-unidic`, `dict install`, `models get-…`) download from their listed
+  sources after showing them.
   Workers run with `HF_HUB_OFFLINE=1`. Ask the user before any large download, showing the source,
   license, size and disk/RAM estimate.
 - Never present fixtures or synthetic output as recognition results.
