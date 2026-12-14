@@ -292,6 +292,9 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
                 continue
             if why == "empty":
                 continue
+            if s.formatting.get("lang") == req.target and why is None:
+                todo.append(s)  # already in the target language: passed through below, never "remembered"
+                continue
             hit = memory.get(_glossary.memory_key(s.text_ja))
             if hit and (why != "current" or s.translations[req.target]["state"] == "machine"):
                 text = _memory_text(s, hit)

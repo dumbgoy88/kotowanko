@@ -160,7 +160,12 @@ def whisper_usable(text: str, avg_logprob: float | None, no_speech: float | None
     if avg_logprob is not None and avg_logprob < MIN_LOGPROB:
         return False
     if not is_english(text) and not _KANA_KANJI.search(text):
-        return False  # neither Japanese nor English (e.g. "Mm-mm-mm", romanised noise)
+        return False  # neither Japanese nor English
+    if is_english(text):
+        letters = re.sub(r"[^a-z]", "", t)
+        syllables = re.findall(r"[a-z]+", t)
+        if len(set(letters)) <= 3 or (len(syllables) >= 3 and len(set(syllables)) == 1):
+            return False  # "Mm-mm-mm", "MMMMMMMM", "la la la": hummed or romanised noise
     return True
 
 
@@ -222,6 +227,14 @@ def pending(project: Path) -> bool:
         return bool(runs) and proj.get_meta("second_listen_run") != runs[-1]["id"]
 
 
+def _mark_done(project: Path) -> None:
+    with Project.open(project) as proj:
+        runs = [r for r in proj.runs() if r["status"] == "done"
+                and not json.loads(r["settings_json"] or "{}").get("candidate_only")]
+        if runs:
+            proj.set_meta("second_listen_run", runs[-1]["id"])
+
+
 def run(project: Path, source_id: str | None = None, progress: ProgressFn | None = None,
         cancel: threading.Event | None = None) -> SecondListenResult:
     progress = progress or (lambda f, s: None)
@@ -233,6 +246,7 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
     o, sr = float(audio.origin), audio.sample_rate
     res = SecondListenResult(Path(project), len(gaps), len(thin_spans), 0, 0, 0, 0, 0.0)
     if not gaps and not thin_spans:
+        _mark_done(project)
         res.elapsed_s = round(time.monotonic() - t0, 1)
         progress(1.0, "nothing missed")
         return res
@@ -273,6 +287,9 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
     spans = [(a, b) for a, b in gaps] + [(a, b) for a, b, _ in thin_spans]
 
     def owner(s: float, e: float) -> int | None:
+        for k, (a, b) in enumerate(spans):  # a word whose midpoint lies inside a target belongs to it
+            if a <= s <= b:
+                return k
         best, best_ov = None, 0.0
         for k, (a, b) in enumerate(spans):
             ov = min(e, b + 0.2) - max(s, a - 0.2)
@@ -320,10 +337,14 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
                 if not text:
                     res.skipped_noise += 1
                     continue
-                ref = next((s for s in proj.segments(src["id"])), None)
-                tb = tb or (ref.tb if ref else None)
                 if tb is None:
-                    continue
+                    ref = next((s for s in proj.segments(src["id"])), None)
+                    if ref is not None:
+                        tb = ref.tb
+                    else:  # no lines yet: use the time base of the recognition run
+                        from ..timebase import TimeBase
+                        runs = [r for r in proj.runs() if r["status"] == "done" and r["source_id"] == src["id"]]
+                        tb = TimeBase(runs[-1]["tb_num"], runs[-1]["tb_den"]) if runs else TimeBase(1, 1000)
                 start = max(a, (ws[0][0] if ws else a))
                 end = max(start + 0.4, min(b, ws[-1][1]) if ws else b)
                 seg = Segment(id=new_id(), source_id=src["id"], stream_index=audio.stream_index,
@@ -378,11 +399,7 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
                 res.replaced += 1
                 res.english += english
                 res.details.append({"at": round(a, 2), "text": wtext, "was": before["text_ja"]})
-    with Project.open(project) as proj:
-        runs = [r for r in proj.runs() if r["status"] == "done"
-                and not json.loads(r["settings_json"] or "{}").get("candidate_only")]
-        if runs:
-            proj.set_meta("second_listen_run", runs[-1]["id"])
+    _mark_done(project)
     res.elapsed_s = round(time.monotonic() - t0, 1)
     progress(1.0, "done")
     return res
