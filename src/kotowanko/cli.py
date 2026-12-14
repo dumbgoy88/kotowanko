@@ -750,12 +750,75 @@ def cmd_crosscheck(args) -> int:
     return EXIT_OK
 
 
+def cmd_dict(args) -> int:
+    import sqlite3
+    from dataclasses import asdict
+    from .japanese import dictionary as d
+
+    op = args.operation
+    try:
+        if op == "install":
+            print(d.LICENSE, file=sys.stderr)
+            for filename, size in d.SOURCES.values():
+                print(f"{d.BASE}{filename} (~{size:,} bytes)", file=sys.stderr, flush=True)
+            d.install(progress=_progress_printer(args))
+        if op in ("install", "info"):
+            data = d.info()
+            lines = [data["license"], f"{data['path']} ({data['index_bytes']:,} bytes)",
+                     f"Built {data['built']} (schema {data['schema']})"]
+            for key, source in data["sources"].items():
+                lines.append(f"{key}  {data['counts'][key]:,} entries  {source['bytes']:,} bytes  "
+                             f"{source['date']}  {source['source']}")
+            human = "\n".join(lines)
+        elif op == "kanji":
+            item = d.kanji(args.text)
+            data = asdict(item) if item else None
+            human = "\n".join(f"{k}: {', '.join(v) if isinstance(v, list) else v}"
+                              for k, v in data.items() if v) if data else "No matches"
+        elif op == "export-anki":
+            from .services.study import export_anki
+            count = export_anki(args.project, args.output, source_id=args.source_id, min_len=args.min_len,
+                                include_names=args.include_names, overwrite=args.overwrite)
+            data = dict(notes=count, path=args.output)
+            human = f"{count} notes written to {args.output}"
+        else:
+            entries = d.names(args.text) if op == "names" else d.lookup(args.text)
+            data = [asdict(e) for e in entries]
+            lines = []
+            for e in entries:
+                meaning = ", ".join(e.translations) if op == "names" else "; ".join(
+                    ", ".join(s.glosses) for s in e.senses)
+                lines.append(f"{'、'.join(e.kanji)} 【{'、'.join(e.readings)}】 {meaning}")
+            human = "\n".join(lines) or "No matches"
+        _print(args, data, human)
+        return EXIT_OK
+    except (FileNotFoundError, FileExistsError):
+        raise
+    except (sqlite3.Error, OSError) as exc:
+        raise RuntimeError(str(exc)) from exc
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="kotowanko", description="ことわんこ！ Japanese transcription workstation")
     p.add_argument("--version", action="version", version=f"kotowanko {__version__}")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    dictionary = sub.add_parser("dict", help="offline Japanese dictionaries and study cards")
+    operations = dictionary.add_subparsers(dest="operation", required=True)
+    for op in ("install", "info", "lookup", "kanji", "names", "export-anki"):
+        command = operations.add_parser(op, parents=[common])
+        command.set_defaults(func=cmd_dict)
+        if op in ("lookup", "kanji", "names"):
+            command.add_argument("text")
+        elif op == "export-anki":
+            command.add_argument("project")
+            command.add_argument("--output", required=True)
+            command.add_argument("--overwrite", action="store_true")
+            command.add_argument("--include-names", action="store_true")
+            command.add_argument("--min-len", type=int, default=1)
+            command.add_argument("--source-id")
 
     d = sub.add_parser("doctor", parents=[common], help="check tools, GPU, engines; run a small real inference")
     d.add_argument("--no-inference", action="store_true", help="skip the inference check")

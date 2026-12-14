@@ -1,0 +1,19 @@
+<!DOCTYPE JMdict [
+<!ENTITY v5u "Godan verb">
+<!ENTITY n "noun">
+]>
+<JMdict>
+<entry><ent_seq>1</ent_seq><k_ele><keb>会う</keb><ke_pri>ichi1</ke_pri></k_ele>
+<r_ele><reb>あう</reb><re_restr>会う</re_restr></r_ele>
+<sense><pos>&v5u;</pos><gloss>meet</gloss></sense>
+<sense><stagk>会う</stagk><stagr>あう</stagr><field>social</field><misc>rare</misc><dial>local</dial><gloss>see</gloss></sense></entry>
+<entry><ent_seq>2</ent_seq><k_ele><keb>食べる</keb></k_ele><r_ele><reb>たべる</reb></r_ele>
+<sense><pos>verb</pos><gloss>eat</gloss></sense></entry>
+<entry><ent_seq>3</ent_seq><k_ele><keb>高い</keb></k_ele><r_ele><reb>たかい</reb></r_ele>
+<sense><pos>adjective</pos><gloss>tall</gloss></sense></entry>
+<entry><ent_seq>4</ent_seq><k_ele><keb>合う</keb></k_ele><r_ele><reb>あう</reb></r_ele>
+<sense><pos>&v5u;</pos><gloss>fit</gloss></sense></entry>
+<entry><ent_seq>5</ent_seq><r_ele><reb>トレーナー</reb></r_ele><sense><pos>&n;</pos><gloss>trainer</gloss></sense></entry>
+<entry><ent_seq>6</ent_seq><k_ele><keb>猫</keb></k_ele><r_ele><reb>ねこ</reb></r_ele>
+<sense><pos>&n;</pos><gloss>cat</gloss></sense></entry>
+</JMdict>

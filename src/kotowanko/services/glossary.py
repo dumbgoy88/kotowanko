@@ -176,7 +176,7 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
     the dialogue says Gaku); when the translator already rendered such a name's lines without that
     reading, the guess is shown but stays switched off.
     """
-    from ..japanese import names as N
+    from ..japanese import dictionary, names as N
 
     old = load(series)
     # projects used before stay in (custom locations too); ones that no longer exist are reported below
@@ -202,6 +202,7 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
 
     if romanize_kanji is None:
         romanize_kanji = bool(old.options.get("romanize_kanji", False))
+    use_names = romanize_kanji and dictionary.available()[0]
     user = {e.source: e for e in old.entries if e.origin in ("user", "online")}
     entries: list[Entry] = list(user.values())
     for e in entries:  # keep counts current for display
@@ -213,6 +214,8 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
         conf, reason = N.classify(c, episodes[s])
         if c.kind == "place" and not c.honorific and not c.unknown:
             continue  # well-known places (日本, フランス): the translator already knows them
+        if use_names and c.kind == "person" and any("一" <= ch <= "鿿" for ch in s):
+            c.reading = dictionary.name_reading(s) or c.reading
         romaji = N.romanize_name(c.reading) if c.reading else ""
         english: Counter = Counter()
         translated_lines = 0
