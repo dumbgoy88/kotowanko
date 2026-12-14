@@ -57,6 +57,33 @@ Review imported Japanese names, readings and nicknames. Common words can be
 disabled until you enable them. Main and supporting characters can guide
 recognition. Your own entries survive imports.
 
+## Dictionary
+
+Run `kotowanko dict install` once to download JMdict (English), KANJIDIC2 and
+JMnedict from EDRDG over HTTP (about 25 MB, CC BY-SA 4.0). Rerun after an
+interruption to resume. The offline SQLite index takes about 244 MB in
+`$XDG_DATA_HOME/kotowanko/dicts/jmdict`. Set `KOTOWANKO_DICT_DIR` to move the
+installation location. Lookups and exports run locally.
+
+```fish
+kotowanko dict info
+kotowanko dict lookup 計算高い --json
+kotowanko dict kanji 学
+kotowanko dict names 祁答院
+kotowanko dict export-anki Show.koto --output words.tsv
+```
+
+Anki export requires UniDic. Import the UTF-8 file with tabs and HTML enabled.
+Map the seven fields in order to word, hiragana, short meaning, part of speech,
+highlighted Japanese example, current English translation, and source with time.
+Each content word uses its first example. Review ambiguous readings and senses.
+Use `--include-names` for proper names, `--min-len 2` to skip one-character
+words, `--source-id ID` for one source, and `--overwrite` to replace a TSV.
+
+With kanji name romanisation enabled, the glossary prefers a JMnedict reading
+when at least 75% of readings for that spelling agree. This is a heuristic.
+A guess contradicted by the translation stays disabled.
+
 ## Export and storage
 
 SRT export joins translation continuations. For machine timing it aims for a

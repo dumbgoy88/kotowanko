@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (milestone 4, dictionary backend)
+- Added optional offline word, kanji and name lookup with `kotowanko dict`,
+  JMnedict reading hints for the series glossary, and Anki TSV export.
+
 ## Unreleased (milestone 2, part 1)
 - Series name glossary, built automatically from all episodes:
   - Candidates come from dictionary tags, honorifics and repetition, with heuristic confidence.

@@ -13,6 +13,7 @@ and **unverified candidate** (not yet checked against the current upstream).
 | ReazonSpeech k2 v2 | sherpa-onnx 2.0.4, CPU, float32 ONNX | 0.57 GiB | Apache-2.0 | RTF 0.031, 0.96 GiB RSS. Got 現金 right where large-v3 wrote 元金 |
 | Silero VAD v6 (bundled in faster-whisper) | onnxruntime CPU | <3 MB | MIT | used for ReazonSpeech segmentation |
 | PLaMo-3 translate 8B Q4_K_M GGUF (`<models dir>/…`) | existing llama.cpp Vulkan build `<local llama.cpp build>/llama-server` | 4.92 GiB | PLaMo Community License (**check terms before defaulting**) | **default translator**. Runs through the Koharu llama.cpp fork (upstream build 10931 rejects the `plamo3` tokenizer); 24 anime lines in 4.2 s plus 2.6 s load on Vulkan0, +5.2 GiB VRAM |
+| [JMdict English](http://ftp.edrdg.org/pub/Nihongo/JMdict_e.gz), [KANJIDIC2](http://ftp.edrdg.org/pub/Nihongo/kanjidic2.xml.gz), [JMnedict](http://ftp.edrdg.org/pub/Nihongo/JMnedict.xml.gz) | SQLite | 243,818,496 bytes | EDRDG, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Local measurement, compressed downloads of 10,642,947 / 1,488,571 / 12,449,019 bytes respectively |
 
 ### Morphology for readings and romaji (chosen 2026-12-13)
 | Option | Size | License | Verdict |
