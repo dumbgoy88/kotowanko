@@ -10,7 +10,6 @@ consistent; agreement between recognisers is shown, never taken as proof.
 from __future__ import annotations
 
 import json
-import re
 import threading
 import time
 from dataclasses import dataclass

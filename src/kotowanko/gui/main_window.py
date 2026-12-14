@@ -85,7 +85,9 @@ class TranslateJob(QObject):
 
 
 class SubtitleBatchJob(QObject):
-    """Runs the one-step pipeline over several files, sequentially, sharing one translator."""
+    """Runs the one-step pipeline over several files through the persistent queue: every episode is
+    recognised first (so the series names cover all of them), then translated and exported. An
+    interrupted batch resumes where it stopped (here or with `kotowanko queue run`)."""
     progress = Signal(int, float, str)
     file_done = Signal(object)
     file_failed = Signal(str, str)
@@ -96,9 +98,17 @@ class SubtitleBatchJob(QObject):
         self.files, self.languages, self.overwrite = files, languages, overwrite
         self.cancel = threading.Event()
 
+    @staticmethod
+    def _result(item):
+        from types import SimpleNamespace
+        r = item.get("result") or {}
+        return SimpleNamespace(media=Path(item["media"]), project=Path(r.get("project") or ""),
+                               files=item.get("files") or r.get("files") or [],
+                               flagged_translation=r.get("flagged_translation", 0))
+
     @Slot()
     def run(self) -> None:
-        from ..services import pipeline
+        from ..services.queue import Queue
         session = None
         try:
             if any(l not in ("ja", "romaji", "hiragana", "katakana") for l in self.languages):
@@ -109,36 +119,37 @@ class SubtitleBatchJob(QObject):
                         self.file_failed.emit(str(f), str(exc))
                     self.finished.emit(False)
                     return
-            failed: set[Path] = set()
-            if session and len(self.files) > 1:
-                # recognise every episode first, so the series name glossary covers all of them
-                for i, f in enumerate(self.files):
-                    if self.cancel.is_set():
-                        break
-                    job = pipeline.SubtitleJob(media=f, languages=self.languages, overwrite=self.overwrite)
-                    try:
-                        pipeline.preflight(job)
-                        pipeline.recognise(job, lambda fr, st, i=i: self.progress.emit(i, 0.7 * fr, st), self.cancel)
-                    except Cancelled:
-                        break
-                    except Exception as exc:
-                        failed.add(f)
-                        self.file_failed.emit(str(f), f"{type(exc).__name__}: {exc}")
-            for i, f in enumerate(self.files):
-                if self.cancel.is_set():
-                    break
-                if f in failed:
-                    continue
-                job = pipeline.SubtitleJob(media=f, languages=self.languages, overwrite=self.overwrite)
-                try:
-                    res = pipeline.make_subtitles(job, lambda fr, st, i=i: self.progress.emit(i, fr, st),
-                                                  self.cancel, session)
-                except Cancelled:
-                    break
-                except Exception as exc:  # reported per file; the batch continues
+            q = Queue()
+            try:
+                added = q.add(self.files, {"languages": tuple(self.languages), "overwrite": self.overwrite})
+            except Exception as exc:
+                for f in self.files:
                     self.file_failed.emit(str(f), f"{type(exc).__name__}: {exc}")
-                    continue
-                self.file_done.emit(res)
+                self.finished.emit(False)
+                return
+            ids = list(added["added"])
+            for item_id in added["skipped"]:
+                item = q.get(item_id)
+                if item["state"] == "done":
+                    self.file_done.emit(self._result(item))  # finished earlier: nothing to redo
+                else:
+                    ids.append(item_id)
+            index = {str(Path(f).resolve()): k for k, f in enumerate(self.files)}
+            current = [0]
+
+            def on_item(item):
+                current[0] = index.get(item["media"], current[0])
+                if item["state"] == "done":
+                    self.file_done.emit(self._result(item))
+                elif item["state"] == "failed":
+                    self.file_failed.emit(item["media"], item.get("error") or "failed")
+            try:
+                q.run(lambda f, st: self.progress.emit(current[0], f, st), self.cancel, session,
+                      ids=set(ids), on_item=on_item)
+            except Cancelled:
+                pass
+            except Exception as exc:  # e.g. another runner holds the queue
+                self.file_failed.emit("queue", f"{type(exc).__name__}: {exc}")
         finally:
             if session:
                 session.close()
