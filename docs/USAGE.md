@@ -66,6 +66,50 @@ Enabled terms match literal Japanese phrases and travel with names in the
 PLaMo PFML3 glossary or JSON batch prompt. Use `--names off` to disable
 both for one run. Translation memory remains active.
 
+## Queue
+
+Add individual files or whole folders. Folders are searched recursively.
+Use a separate output directory to keep subtitles apart from your media.
+
+```fish
+kotowanko queue add "Season 1" --translate en --languages ja,en --names auto --output-dir Subtitles
+kotowanko queue list
+kotowanko queue run
+```
+
+The queue recognises all pending episodes before translating any of them.
+This lets automatic series names draw on the whole season. Press **Ctrl+C**
+once to stop after the current step. Run `kotowanko queue run` again to
+resume, including after a crash or an interrupted `kotowanko batch`.
+Saved recognition and current translations are reused by default. Only
+one runner can work at a time. Jobs added during a run wait for the next run.
+
+`batch` adds and runs just the requested folder. `subtitle` remains a
+standalone command. Queue jobs accept the same options as `batch`, including
+`--preset`, `--stream`, `--model`, `--redo-recognition` and `--overwrite`.
+The default is Japanese SRT beside each media file.
+
+Adding the same file and options again reports a skip. To replace finished
+subtitles, explicitly add the files with `--overwrite`. Otherwise a file
+that already exists is reported as a failure and left alone. Publication
+uses temporary files and hard links in the output directory, so choose a
+filesystem that supports hard links when you can; on others (exFAT, some network shares) it falls back to an exclusive create or a copy plus atomic rename.
+
+```fish
+kotowanko queue list --json
+kotowanko queue retry
+kotowanko queue run --json
+kotowanko queue remove 12
+kotowanko queue clear-done
+```
+
+After fixing a problem, `retry` requeues failed jobs from their last saved
+step. Use the ID from `list` to remove a job. Clearing completed jobs removes
+their queue records and leaves projects and exported files in place.
+The queue lives in `$XDG_DATA_HOME/kotowanko/queue.sqlite`. The JSON list
+includes states, errors, attempts and file verification details. A normal
+JSON run reports `done` and `failed` arrays.
+
 ## Series names
 
 The series normally comes from the filename. For example, `[Group] Show - 01

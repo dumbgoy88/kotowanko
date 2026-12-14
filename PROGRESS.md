@@ -12,6 +12,17 @@
 - Next task is integration review of the CLI workflow in `docs/USAGE.md`
   and styled playback acceptance with libass for milestone 6.
 
+## 2026-12-13 — milestone 8 persistent subtitle queue
+
+- Added `src/kotowanko/services/queue.py`, queue CLI and resumable `batch`.
+  `tests/test_queue.py` uses fake pipeline steps for both crash points,
+  partial publication, cancellation, retries, lock contention and CLI results.
+- Last command `PYTHONPATH=src .venv/bin/python -m pytest -o addopts="" -q -rs`
+  using the parent checkout's venv passed 426 tests with no failures.
+  The opt-in real model test was skipped. No real-season acceptance run.
+- Next task is to connect the GUI Make subtitles panel to `Queue.add` and
+  `Queue.run` in a worker thread, then check an interrupted season end to end.
+
 ## 2026-12-13 — milestone 4 offline dictionary backend
 
 - Installed the three approved EDRDG files with `kotowanko dict install`.

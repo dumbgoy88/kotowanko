@@ -6,6 +6,11 @@
 - Reuse approved and manual translations across a series with source tracking.
 - Add user terms to the series glossary with `names set --kind term`.
 
+## Unreleased (milestone 8, persistent queue)
+- Added `kotowanko queue` to schedule, inspect, resume and retry subtitle jobs.
+  Interrupted `batch` runs can resume with `queue run`. Episodes share series
+  names across the recognition pass. Completed exports are skipped by default.
+
 ## Unreleased (milestone 4, dictionary backend)
 - Added optional offline word, kanji and name lookup with `kotowanko dict`,
   JMnedict reading hints for the series glossary, and Anki TSV export.

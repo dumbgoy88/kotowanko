@@ -730,6 +730,13 @@ MEDIA_EXT = {".mkv", ".mp4", ".avi", ".mov", ".webm", ".mpg", ".mpeg", ".ts", ".
              ".ogm", ".wav", ".flac", ".mp3", ".aac", ".m4a", ".ogg", ".opus", ".wma", ".ape"}
 
 
+def _show_subtitles(files, timings):
+    for out in files:
+        ok = "✓" if out["verified"] else "✗ VERIFY FAILED"
+        print(f"  {ok} {out['path']}  ({out['events']} lines{'; ' + out['detail'].split('; ', 1)[1] if '; ' in out['detail'] else ''})")
+    print(f"  {timings}", file=sys.stderr)
+
+
 def _run_subtitle_jobs(args, files: list[Path], languages: list[str]) -> int:
     from .services import pipeline
     from .services import translate as trsvc
@@ -782,10 +789,7 @@ def _run_subtitle_jobs(args, files: list[Path], languages: list[str]) -> int:
                 continue
             results.append(r)
             if not args.json:
-                for out in r.files:
-                    ok = "✓" if out["verified"] else "✗ VERIFY FAILED"
-                    print(f"  {ok} {out['path']}  ({out['events']} lines{'; ' + out['detail'].split('; ', 1)[1] if '; ' in out['detail'] else ''})")
-                print(f"  {r.timings}", file=sys.stderr)
+                _show_subtitles(r.files, r.timings)
     finally:
         signal.signal(signal.SIGINT, previous)
         if session:
@@ -807,18 +811,105 @@ def cmd_subtitle(args) -> int:
     return _run_subtitle_jobs(args, files, [l.strip() for l in args.languages.split(",") if l.strip()])
 
 
-def cmd_batch(args) -> int:
-    root = Path(args.folder)
-    if not root.is_dir():
-        raise FileNotFoundError(f"not a folder: {root}")
-    files = sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in MEDIA_EXT)
+def _queue_files(inputs):
+    files = []
+    for name in inputs:
+        root = Path(name)
+        if root.is_dir():
+            files.extend(sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in MEDIA_EXT))
+        elif root.is_file():
+            files.append(root)
+        else:
+            raise FileNotFoundError(name)
     if not files:
-        raise FileNotFoundError(f"no media files under {root}")
+        raise FileNotFoundError(f"no media files under {', '.join(inputs)}")
+    return files
+
+
+def _batch_options(args):
     langs = [l.strip() for l in (args.languages or (args.translate or "ja")).split(",") if l.strip()]
     if args.translate and args.translate not in langs:
         langs.append(args.translate)
-    args.target = args.translate or "en"
-    return _run_subtitle_jobs(args, files, langs)
+    return dict(languages=langs, target=args.translate or "en", preset=args.preset, model=args.model,
+                output_dir=args.output_dir, overwrite=args.overwrite, stream_index=args.stream,
+                recognise="always" if args.redo_recognition else "if-needed", names=args.names)
+
+
+def _run_queue(args, queue, ids=None):
+    counts = {"recognising": 0, "translating": 0}
+    selected = [i for i in queue.list() if ids is None or i["id"] in ids]
+    total = sum(i["state"] not in ("done", "failed") for i in selected)
+
+    def show(item):
+        state = item["state"]
+        if state in counts:
+            counts[state] += 1
+            label = "recognising " if state == "recognising" else ""
+            print(f"[{counts[state]}/{total}] {label}{Path(item['media']).name}", file=sys.stderr)
+        elif state == "failed":
+            print(f"  ✗ {item['error']}", file=sys.stderr)
+        elif state == "done":
+            _show_subtitles(item["files"], item["result"]["timings"])
+
+    cancel, previous = _cancel_on_sigint()
+    try:
+        report = queue.run(_progress_printer(args), cancel, ids=ids, on_item=None if args.json else show)
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    if report.pop("cancelled"):
+        _print(args, {"ok": False, "cancelled": True, "done": report["done"]},
+               "cancelled (finished work is saved in the projects)")
+        return EXIT_CANCEL
+    if ids is not None:
+        # A repeated batch may include previously failed items awaiting explicit retry.
+        for item in selected:
+            if item["state"] == "failed":
+                report["failed"].append({"media": item["media"], "error": item["error"]})
+                if not args.json:
+                    show(item)
+    _print(args, report)
+    if report["failed"]:
+        return EXIT_ERR
+    if any(not out["verified"] for r in report["done"] for out in r["files"]):
+        return EXIT_VERIFY
+    return EXIT_OK
+
+
+def cmd_batch(args) -> int:
+    from .services.queue import Queue
+    if not Path(args.folder).is_dir():
+        raise FileNotFoundError(f"not a folder: {args.folder}")
+    files = _queue_files([args.folder])
+    queue = Queue()
+    options = _batch_options(args)
+    if any(lang not in ("ja", "romaji", "hiragana", "katakana") for lang in options["languages"]):
+        # Preserve batch's missing-model exit code before scheduling any work.
+        from .translate.server import get_model
+        get_model(args.model)
+    result = queue.add(files, options)
+    return _run_queue(args, queue, set(result["added"] + result["skipped"]))
+
+
+def cmd_queue(args) -> int:
+    from .services.queue import Queue
+    queue = Queue()
+    action = args.queue_action
+    if action == "add":
+        result = queue.add(_queue_files(args.inputs), _batch_options(args))
+        _print(args, result, f"Added {len(result['added'])}, skipped {len(result['skipped'])}")
+    elif action == "list":
+        items = queue.list()
+        rows = [f"{i['id']}  {i['state']}  {i['media']}  {i['error'] or ''}".rstrip() for i in items]
+        _print(args, items, "\n".join(rows) or "Queue is empty")
+    elif action == "run":
+        return _run_queue(args, queue)
+    elif action == "retry":
+        count = queue.retry_failed()
+        _print(args, {"retried": count}, f"Requeued {count}")
+    else:
+        count = queue.remove(args.id) if action == "remove" else queue.clear_done()
+        _print(args, {"removed": count}, f"Removed {count}")
+    return EXIT_OK
 
 
 def cmd_crosscheck(args) -> int:
@@ -1133,10 +1224,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     ba = sub.add_parser("batch", parents=[common], help="subtitle every media file under a folder (recursive)")
     ba.add_argument("folder")
-    ba.add_argument("--translate", help="target language, e.g. en")
-    ba.add_argument("--languages", help="comma list to export (default: the target, or ja)")
-    _job_args(ba)
     ba.set_defaults(func=cmd_batch)
+
+    queue = sub.add_parser("queue", help="manage persistent subtitle jobs")
+    actions = queue.add_subparsers(dest="queue_action", required=True)
+    add = actions.add_parser("add", parents=[common], help="queue files and recursive folders")
+    add.add_argument("inputs", nargs="+")
+    add.set_defaults(func=cmd_queue)
+    for parser in (ba, add):
+        parser.add_argument("--translate", help="target language, e.g. en")
+        parser.add_argument("--languages", help="comma list to export (default: the target, or ja)")
+        _job_args(parser)
+    for action in ("list", "run", "retry", "remove", "clear-done"):
+        command = actions.add_parser(action, parents=[common])
+        if action == "remove":
+            command.add_argument("id", type=int)
+        command.set_defaults(func=cmd_queue)
 
     cc = sub.add_parser("crosscheck", parents=[common],
                         help="second recogniser fixes words the first was unsure about (evidence kept)")
