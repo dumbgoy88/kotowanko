@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (milestone 2, part 2)
+- Import ASS/SSA and export translated or bilingual dialogue with source
+  formatting, attachments and non-dialogue events preserved. Karaoke is opt-in.
+- Reuse approved and manual translations across a series with source tracking.
+- Add user terms to the series glossary with `names set --kind term`.
+
 ## Unreleased (milestone 4, dictionary backend)
 - Added optional offline word, kanji and name lookup with `kotowanko dict`,
   JMnedict reading hints for the series glossary, and Anki TSV export.

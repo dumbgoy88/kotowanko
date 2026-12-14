@@ -18,6 +18,54 @@ Text input supports UTF-8, UTF-16, CP932/Shift-JIS, EUC-JP and ISO-2022-JP.
 Romaji options include modified and traditional Hepburn, Kunrei and Nihon-shiki,
 with macrons, circumflexes, kana-faithful or ASCII long vowels.
 
+## Translate styled ASS or SSA
+
+```fish
+kotowanko translate file.ass --project Show.koto --export ass --output-dir ~/Subtitles
+kotowanko export Show.koto --format ass --languages en+ja --output-dir ~/Subtitles
+```
+
+The first command creates `file.en.ass`. Use an existing output directory.
+The project stores a copy of the source, so later exports work after you
+move it. For a single ASS/SSA source, `--languages ja` (the export default)
+reproduces the original, and `--languages en` replaces only translated Text
+fields. Original event order, times, styles, speaker names, margins, effects,
+attachments and line endings stay intact. Export uses the source encoding
+and reports an error if it cannot represent the translation.
+
+For `en+ja`, the English and original Japanese share one event, separated
+by an ASS line break and style reset. This preserves the original styles
+and event count. The generated ASS layout options apply to newly styled
+tracks, including exports with readings.
+
+Comments, positioned signs and drawings stay hidden and unchanged. Karaoke
+stays in Japanese unless you translate with `--include-karaoke`. Keep inline
+tags and line breaks when editing translations. If they are missing or out
+of order, export keeps the original event and reports the line number.
+Check export details for these fallbacks even when verification succeeds.
+
+## Series translation memory and terms
+
+```fish
+kotowanko names series Show.koto "Show"
+kotowanko names set ドラゴンバンク "Dragon Bank" --kind term --series "Show"
+kotowanko names set 人材派遣 "staffing agency" --kind term --series "Show"
+kotowanko translate Show.koto --target en
+```
+
+Translation checks the current project and same-series projects in the
+projects folder for the requested language. Matching ignores whitespace,
+width and punctuation. Only current, nonempty manual or approved translations
+supply memory. Approved entries win ties with manual entries. A match can
+replace machine output and records its source project and segment under
+state `memory`. An incompatible inline tag structure requires translation.
+A complete memory match needs no model. Locked, manual and approved lines
+stay protected even with `--force`.
+
+Enabled terms match literal Japanese phrases and travel with names in the
+PLaMo PFML3 glossary or JSON batch prompt. Use `--names off` to disable
+both for one run. Translation memory remains active.
+
 ## Series names
 
 The series normally comes from the filename. For example, `[Group] Show - 01

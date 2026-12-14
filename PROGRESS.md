@@ -1,5 +1,17 @@
 # Progress
 
+## 2026-12-13 — milestone 2 styled subtitles and series memory
+
+- Added ASS/SSA import and preserving export in `services/importer.py` and
+  `services/export.py`, plus memory and terms in `services/translate.py` and
+  `services/glossary.py` under `src/kotowanko/`. Hidden events are available
+  through `Project.segments(include_hidden=True)`.
+- Last command `PYTHONPATH=src KOTOWANKO_REALMODEL=0 .venv/bin/python -m pytest -o addopts='' -q -rs`
+  used the main checkout's venv. 425 passed, no failures, one opt-in real
+  model test skipped. Synthetic ASS/SSA and loopback fake LLM only for M2.
+- Next task is integration review of the CLI workflow in `docs/USAGE.md`
+  and styled playback acceptance with libass for milestone 6.
+
 ## 2026-12-13 — milestone 4 offline dictionary backend
 
 - Installed the three approved EDRDG files with `kotowanko dict install`.
