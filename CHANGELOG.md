@@ -5,6 +5,16 @@
   JMnedict reading hints for the series glossary, and Anki TSV export.
 
 ## Unreleased (milestone 2, part 1)
+- Milestone 6 output:
+  - ASS export (styled, bilingual en+ja, study layout with romaji), WebVTT and LRC, all read back after writing.
+  - `kotowanko mux` adds subtitle tracks into a new MKV by stream copy. Verified by streams, packet counts,
+    duration and per-track read-back.
+  - `kotowanko burn` burns subtitles in with VAAPI HEVC (else x264). Verified by duration, codec, audio, and
+    frame differences.
+  - Editor: format menu, bilingual languages, **Video…** dialog.
+- Milestone 4 GUI: a **Words** panel with offline lookups. Dictionary compounds are joined, homophones hidden on
+  exact matches, and the word is matched to its part of speech. Also **Jisho ↗**, **Anki…** export, and data
+  pack installers on the Models page.
 - Series name glossary, built automatically from all episodes:
   - Candidates come from dictionary tags, honorifics and repetition, with heuristic confidence.
   - Spellings come from the translator's own usage or katakana romanisation.

@@ -56,6 +56,25 @@ class VideoResult:
         return d
 
 
+def export_tracks(project: Path, languages: list[str], fmt: str, workdir: Path, layout: str = "top") -> list[Path]:
+    """Export each language of a project to a verified subtitle file in ``workdir``
+    (ASS for bilingual ``en+ja`` or when ``fmt`` is ass, SRT otherwise)."""
+    from ..project.store import Project, ProjectError
+    from . import export as export_svc
+    out = []
+    with Project.open(project) as proj:
+        sources = proj.sources()
+        sid = sources[0]["id"] if len(sources) == 1 else None
+        for lang in languages:
+            f = "ass" if ("+" in lang or fmt == "ass") else "srt"
+            dest = Path(workdir) / f"track{len(out)}.{lang.replace('+', '-')}.{f}"
+            res = export_svc.export(proj, f, dest, lang, sid, overwrite=True, layout=layout)
+            if not res.verified:
+                raise ProjectError(f"{lang} export failed verification: {res.detail}")
+            out.append(dest)
+    return out
+
+
 def track_for(language: str) -> tuple[str, str]:
     """(ISO 639-2 code, title) for a Kotowanko language like ``en`` or ``en+ja``."""
     first = language.split("+")[0]

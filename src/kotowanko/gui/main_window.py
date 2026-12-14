@@ -30,6 +30,7 @@ from ..translate.server import get_model
 from ..timebase import fmt_clock, parse_clock
 from . import theme
 from .idle import IdleWatcher
+from .video_dialog import VideoDialog, VideoJob
 from .player import Player
 from .puppy import Puppy
 from .segments_model import SegmentsModel
@@ -374,6 +375,8 @@ class TranscribePage(QWidget):
         self.export_lang.addItem("Romaji", "romaji")
         self.export_lang.addItem("Hiragana", "hiragana")
         self.export_lang.addItem("Katakana", "katakana")
+        self.export_lang.addItem("English + Japanese (ASS)", "en+ja")
+        self.export_lang.addItem("English + Japanese + romaji (ASS)", "en+ja+romaji")
         self.export_lang.setToolTip("Language to export")
         for b in (self.tr_missing_btn, self.tr_line_btn, self.tr_approve_btn, self.names_btn, self.tr_unload_btn):
             trow.addWidget(b)
@@ -395,15 +398,29 @@ class TranscribePage(QWidget):
         self.revert_btn = QPushButton("Restore raw")
         self.revert_btn.setToolTip("Put the original recognition text back in the editor")
         self.revert_btn.clicked.connect(self.restore_raw)
-        self.export_srt = QPushButton("Export SRT…")
-        self.export_srt.clicked.connect(lambda: self.export("srt"))
-        self.export_txt = QPushButton("Export TXT…")
-        self.export_txt.clicked.connect(lambda: self.export("txt"))
+        self.export_fmt = QComboBox()
+        for label, fmt in (("SRT", "srt"), ("ASS (styled)", "ass"), ("WebVTT", "vtt"), ("LRC (lyrics)", "lrc"),
+                           ("Text", "txt")):
+            self.export_fmt.addItem(label, fmt)
+        self.export_fmt.setToolTip("Subtitle format. Two languages in one file (bilingual) need ASS.")
+        self.export_btn = QPushButton("Export…")
+        self.export_btn.clicked.connect(lambda: self.export(self.export_fmt.currentData()))
+        self.video_btn = QPushButton("Video…")
+        self.video_btn.setToolTip("Add subtitle tracks to a copy of the video, or burn them into the picture")
+        self.video_btn.clicked.connect(self.make_video)
+        self.anki_btn = QPushButton("Anki…")
+        self.anki_btn.setToolTip("Export this project's vocabulary (word, reading, meaning, example line) as an "
+                                 "Anki-importable TSV (needs the offline dictionary)")
+        self.anki_btn.clicked.connect(self.export_anki)
+        # kept for compatibility with older code paths and tests
+        self.export_srt, self.export_txt = self.export_btn, self.export_fmt
         for b in (self.save_btn, self.replay_btn, self.loop_btn, self.approve_btn, self.revert_btn):
             btns.addWidget(b)
         btns.addStretch(1)
-        btns.addWidget(self.export_srt)
-        btns.addWidget(self.export_txt)
+        btns.addWidget(self.export_fmt)
+        btns.addWidget(self.export_btn)
+        btns.addWidget(self.video_btn)
+        btns.addWidget(self.anki_btn)
         ev.addWidget(self.seg_label)
         ev.addWidget(self.editor)
         ev.addWidget(self.romaji_label)
@@ -414,8 +431,14 @@ class TranscribePage(QWidget):
         ev.addWidget(self.en_editor)
         ev.addLayout(trow)
         right.addWidget(editor)
-        right.setStretchFactor(0, 3)
-        right.setStretchFactor(1, 1)
+        from .words_panel import WordsPanel
+        self.words = WordsPanel()
+        right.addWidget(self.words)
+        right.setStretchFactor(0, 5)
+        right.setStretchFactor(1, 2)
+        right.setStretchFactor(2, 2)
+        right.setSizes([380, 330, 320])
+        right.setCollapsible(0, False)
         split.addWidget(right)
         split.setStretchFactor(0, 2)
         split.setStretchFactor(1, 3)
@@ -652,6 +675,8 @@ class TranscribePage(QWidget):
             self.puppy_state.emit("nap")
 
     def _load_editor(self, seg: Segment | None) -> None:
+        if hasattr(self, "words"):
+            self.words.set_line(seg.text_ja if seg else "")
         self.editor.blockSignals(True)
         self.en_editor.blockSignals(True)
         if seg is None:
@@ -884,7 +909,9 @@ class TranscribePage(QWidget):
         self.job.moveToThread(self.thread)
         self.thread.started.connect(self.job.run)
         self.job.progress.connect(self._on_progress)
-        if isinstance(job, TranslateJob):
+        if isinstance(job, VideoJob):
+            self.job.finished.connect(self._on_video_done)
+        elif isinstance(job, TranslateJob):
             self.job.finished.connect(self._on_translated)
         else:
             self.job.finished.connect(self._on_done)
@@ -949,6 +976,9 @@ class TranscribePage(QWidget):
         if not self.project or not self.model.segs:
             return
         lang = self.export_lang.currentData()
+        if "+" in lang and fmt != "ass":
+            fmt = "ass"  # bilingual tracks only exist in ASS
+            self.export_fmt.setCurrentIndex(self.export_fmt.findData("ass"))
         name = export_svc.default_name(self.project, self.source_id, lang, fmt)
         start_dir = Path(self.settings.value("export_dir", str(self.info.path.parent if self.info else Path.home())))
         path, _ = QFileDialog.getSaveFileName(self, f"Export {fmt.upper()}", str(start_dir / name),
@@ -971,6 +1001,51 @@ class TranscribePage(QWidget):
         if not res.verified:
             self._error(f"Export written but verification failed: {res.detail}")
 
+    def make_video(self) -> None:
+        self.commit_edit(advance=False)
+        if not self.project_path or not self.info or self.running:
+            if not self.info:
+                self._error("This project has no video file attached.")
+            return
+        dlg = VideoDialog(self.info.path, self.project_path, self)
+        if dlg.exec() != VideoDialog.Accepted:
+            return
+        req = dlg.request()
+        if req.dest.exists():
+            r = QMessageBox.question(self, "Kotowanko", f"{req.dest.name} exists. Replace it?")
+            if r != QMessageBox.Yes:
+                return
+        self._run_job(VideoJob(req), "study")
+
+    def _on_video_done(self, res) -> None:
+        if self.project_path and self.project_path.exists():
+            self.project = Project.open(self.project_path)
+        self.reload_segments(self.current.id if self.current else None)
+        self.status.emit(f"✓ {res.path.name}: {res.detail}")
+        self.puppy_state.emit("wag")
+        QTimer.singleShot(4000, lambda: self.puppy_state.emit("nap"))
+
+    def export_anki(self) -> None:
+        self.commit_edit(advance=False)
+        if not self.project_path:
+            return
+        from ..japanese import dictionary
+        ok, why = dictionary.available()
+        if not ok:
+            self._error(f"The offline dictionary is not installed ({why}). Install it on the Models page.")
+            return
+        start = Path(self.settings.value("export_dir", str(Path.home()))) / f"{self.project_path.stem}.anki.tsv"
+        path, _ = QFileDialog.getSaveFileName(self, "Export Anki notes", str(start), "Tab-separated (*.tsv)")
+        if not path:
+            return
+        from ..services.study import export_anki
+        try:
+            n = export_anki(self.project_path, Path(path), source_id=self.source_id, overwrite=True)
+        except (OSError, ProjectError, ValueError) as exc:
+            self._error(str(exc))
+            return
+        self.status.emit(f"Wrote {n} Anki notes to {Path(path).name} (import as tab-separated, HTML on).")
+
     # -- helpers -------------------------------------------------------------------
     def _update_enabled(self, running: bool | None = None) -> None:
         running = self.running if running is None else running
@@ -985,11 +1060,12 @@ class TranscribePage(QWidget):
             w.setEnabled(has_seg and not running)
         for w in (self.replay_btn, self.loop_btn):
             w.setEnabled(has_seg and self.player.ok)
-        for w in (self.export_srt, self.export_txt, self.tr_missing_btn):
+        for w in (self.export_btn, self.export_fmt, self.anki_btn, self.tr_missing_btn):
             w.setEnabled(has_segs and not running)
         self.en_editor.setEnabled(has_seg and not running)
         self.tr_line_btn.setEnabled(has_seg and not running)
         self.names_btn.setEnabled(has_segs and not running)
+        self.video_btn.setEnabled(has_segs and not running and self.info is not None)
         cur_tr = (self.current.translations.get(self.target) or {}) if self.current else {}
         self.tr_approve_btn.setEnabled(has_seg and not running and bool(cur_tr.get("text")))
         self.tr_unload_btn.setEnabled(self.tr_session is not None and self.tr_session.endpoint is not None
@@ -1346,6 +1422,9 @@ class ModelsPage(QWidget):
         self.eng_label = QLabel("")
         self.eng_label.setWordWrap(True)
         lay.addWidget(self.eng_label)
+        packs_box = QGroupBox("Data packs (installed only when you click Install)")
+        self.packs_layout = QVBoxLayout(packs_box)
+        lay.addWidget(packs_box)
         row = QHBoxLayout()
         self.check_btn = QPushButton("Run doctor (small real inference)")
         self.check_btn.clicked.connect(self.run_doctor)
@@ -1358,7 +1437,47 @@ class ModelsPage(QWidget):
         lay.addWidget(self.out)
         self.refresh()
 
+    def _fill_packs(self) -> None:
+        from ..services import installers
+        while self.packs_layout.count():
+            item = self.packs_layout.takeAt(0)
+            if item.widget():
+                item.widget().hide()
+                item.widget().deleteLater()
+        for p in installers.packs():
+            row = QWidget()
+            h = QHBoxLayout(row)
+            h.setContentsMargins(0, 0, 0, 0)
+            ok = p.installed()
+            label = QLabel(f"{'✓' if ok else '·'} <b>{p.title}</b> — {p.purpose} "
+                           f"<span style='color:gray'>({p.download_mib:.0f} MiB, {p.license})</span>")
+            label.setWordWrap(True)
+            h.addWidget(label, 1)
+            btn = QPushButton("Installed" if ok else "Install…")
+            btn.setEnabled(not ok)
+            btn.clicked.connect(lambda _=False, pid=p.id: self.install_pack(pid))
+            h.addWidget(btn)
+            self.packs_layout.addWidget(row)
+
+    def install_pack(self, pack_id: str) -> None:
+        from ..services import installers
+        p = installers.get(pack_id)
+        r = QMessageBox.question(self, "Install data pack", p.describe() + "\n\nDownload and install now?")
+        if r != QMessageBox.Yes:
+            return
+        self.out.setPlainText(f"Installing {p.title}…")
+
+        def work():
+            try:
+                p.install(lambda f, s: self._doctor_done.emit(f"Installing {p.title}: {s} {f * 100:.0f}%"), None)
+                msg = f"✓ {p.title} installed."
+            except Exception as exc:
+                msg = f"✗ {p.title} failed: {type(exc).__name__}: {exc}"
+            self._doctor_done.emit(msg + "\n")
+        threading.Thread(target=work, daemon=True).start()
+
     def refresh(self) -> None:
+        self._fill_packs()
         models = engines.discover_models()
         self.table.setRowCount(len(models))
         for r, m in enumerate(models):
@@ -1414,6 +1533,8 @@ class ModelsPage(QWidget):
     def _show_doctor(self, text: str) -> None:
         self.out.setPlainText(text)
         self.check_btn.setEnabled(True)
+        if text.startswith(("✓", "✗")) and "install" in text:
+            self._fill_packs()
 
 
 class SettingsPage(QWidget):

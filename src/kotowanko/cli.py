@@ -240,18 +240,8 @@ def _media_project(args) -> tuple[Path, Path]:
 
 
 def _export_tracks(project: Path, languages: list[str], fmt: str, workdir: Path, layout: str = "top") -> list[Path]:
-    out = []
-    with Project.open(project) as proj:
-        sources = proj.sources()
-        sid = sources[0]["id"] if len(sources) == 1 else None
-        for lang in languages:
-            f = "ass" if ("+" in lang or fmt == "ass") else "srt"
-            dest = workdir / f"track{len(out)}.{lang.replace('+', '-')}.{f}"
-            res = export_svc.export(proj, f, dest, lang, sid, overwrite=True, layout=layout)
-            if not res.verified:
-                raise ProjectError(f"{lang} export failed verification: {res.detail}")
-            out.append(dest)
-    return out
+    from .services.video import export_tracks
+    return export_tracks(project, languages, fmt, workdir, layout)
 
 
 def cmd_mux(args) -> int:

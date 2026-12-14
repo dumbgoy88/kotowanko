@@ -59,7 +59,13 @@ recognition. Your own entries survive imports.
 
 ## Dictionary
 
-Run `kotowanko dict install` once to download JMdict (English), KANJIDIC2 and
+In the editor, the **Words** panel under the line shows each word as a chip. Click one to see its
+dictionary entry, the meanings of its kanji and, for names, their readings. Compounds the dictionary
+knows (計算高い) are joined into one chip. **Jisho ↗** opens the word on jisho.org in your browser. That is
+the panel's only online action, and it happens only when you click it. **Anki…** exports the project's
+vocabulary.
+
+Install the dictionary from the **Models** page (**Data packs**), or run `kotowanko dict install` once to download JMdict (English), KANJIDIC2 and
 JMnedict from EDRDG over HTTP (about 25 MB, CC BY-SA 4.0). Rerun after an
 interruption to resume. The offline SQLite index takes about 244 MB in
 `$XDG_DATA_HOME/kotowanko/dicts/jmdict`. Set `KOTOWANKO_DICT_DIR` to move the
@@ -83,6 +89,31 @@ words, `--source-id ID` for one source, and `--overwrite` to replace a TSV.
 With kanji name romanisation enabled, the glossary prefers a JMnedict reading
 when at least 75% of readings for that spelling agree. This is a heuristic.
 A guess contradicted by the translation stays disabled.
+
+## Subtitle formats and video
+
+**Export…** in the editor writes SRT, ASS, WebVTT, LRC or text. Each file is read back and compared with
+the project. Choose **English + Japanese** in the language list for a bilingual ASS: English at the bottom
+and Japanese at the top, or `--layout stacked` for Japanese just above the English. **English + Japanese +
+romaji** adds small romaji. Text from a model or a file can never turn into ASS styling tags or WebVTT
+markup.
+
+**Video…** makes a copy of the video with subtitles:
+
+- **Add subtitle tracks** writes a new MKV in seconds. The picture and sound are copied unchanged, and
+  players let you switch tracks. The result is checked: every original stream is present, packet counts
+  match, the duration agrees, and each new track reads back with its language tag.
+- **Burn into the picture** re-encodes for TVs and devices without subtitle support. It uses the GPU
+  (VAAPI HEVC on the discrete card) when that works, otherwise x264. The result is checked: duration,
+  codec, copied audio, and frames compared at subtitle times against frames between lines.
+
+The original file is never changed. Output is saved only after it passes its check.
+
+```fish
+kotowanko export Show.koto --format ass --languages en+ja
+kotowanko mux "Episode 01.mkv" --languages en+ja,en,ja                 # → Episode 01.kotowanko.mkv
+kotowanko burn "Episode 01.mkv" --language en --encoder auto           # → Episode 01.burned-en.mkv
+```
 
 ## Export and storage
 
