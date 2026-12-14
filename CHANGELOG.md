@@ -15,7 +15,17 @@
 - Added optional offline word, kanji and name lookup with `kotowanko dict`,
   JMnedict reading hints for the series glossary, and Anki TSV export.
 
-## Unreleased (milestone 2, part 1)
+## Unreleased (milestones 2–8)
+- Milestone 3: a waveform timeline (drag to retime, zoom, seek), S split / M merge, N/P review queue, locks.
+- Milestone 5:
+  - Speaker diarization (sherpa-onnx pyannote + CAM++; threshold measured against official speaker names).
+  - Audio variants: voice band, GTCRN/DPDFNet denoising, Spleeter vocals.
+  - **Try harder** passage escalation. Hearings are mapped to the line by alignment and become alternatives.
+- Milestone 7: lyrics mode with vocal separation, a second hearing, uncertain-lyric flags, phonetic guesses,
+  linked repeats and karaoke ASS.
+- Milestone 8: Make subtitles runs through the persistent, resumable queue.
+- Furigana export and a styled (libass) preview in the player.
+- Data packs for the sherpa-onnx models, downloaded on request with size and checksum verification.
 - Milestone 6 output:
   - ASS export (styled, bilingual en+ja, study layout with romaji), WebVTT and LRC, all read back after writing.
   - `kotowanko mux` adds subtitle tracks into a new MKV by stream copy. Verified by streams, packet counts,

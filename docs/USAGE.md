@@ -18,6 +18,62 @@ Text input supports UTF-8, UTF-16, CP932/Shift-JIS, EUC-JP and ISO-2022-JP.
 Romaji options include modified and traditional Hepburn, Kunrei and Nihon-shiki,
 with macrons, circumflexes, kana-faithful or ASCII long vowels.
 
+### Keys in the line list
+
+| Key | Action |
+|---|---|
+| Space / J / K | play, previous, next line |
+| L, `,` / `.` | loop, frame back / forward |
+| A / D | approve / defer and move on |
+| N / P | next / previous line that still needs a look: flagged, or with differing alternatives |
+| 1–9 | use alternative *n* (Ctrl+Z undoes it) |
+| H | **Try harder** on this line |
+| S / M | split the line at the playhead (at the nearest word) / merge it with the next |
+| T | translate this line |
+
+### Timeline
+
+The waveform under the video shows the audio with each line as a block. Drag a block's edge to retime it.
+Click to seek, use the wheel to zoom, and Shift+wheel to scroll. Right-click a block to lock its timing or text
+against automation, or to split or merge it. Every change is a normal edit, so Ctrl+Z undoes it.
+
+### Try harder, speakers
+
+**Try harder** (H) re-recognises a hard line from cleaned-up audio, using each recogniser on each version:
+
+- the original audio;
+- voice band only;
+- denoised with GTCRN, and denoised with DPDFNet;
+- isolated vocals.
+
+The passage it uses spans whole neighbouring lines. Each distinct hearing becomes an alternative, shown with
+who heard it. Nothing is replaced, and the evidence is kept as candidate-only runs. It takes about a minute per
+line on the CPU.
+
+**Speakers** labels every line "Speaker 1, 2…" by voice. This is a heuristic. On our test episode, about 4 in
+5 lines in a group belonged to that group's main speaker, measured against the official speaker names.
+Speakers you type yourself are never replaced.
+
+```fish
+kotowanko escalate Show.koto SEGMENT_ID
+kotowanko diarize Show.koto
+```
+
+Both need the **Speech enhancement**, **Vocal separation** and **Speaker diarization** data packs from the
+Models page. Each pack is about 10–35 MB.
+
+### Songs (lyrics mode)
+
+Choose the **Lyrics** preset, or run `kotowanko lyrics song.flac`. The vocals are separated first, then
+recognised with voice detection tuned for singing. A second recogniser listens to the same vocals:
+
+- Lines both recognisers heard alike stay as they are.
+- Lines they heard differently, and lines only one heard (backing vocals, artefacts), are flagged as
+  uncertain and left unresolved. The other hearing and a kana-only phonetic guess are offered as alternatives.
+- Repeated passages (choruses) are linked, so you can make them consistent.
+
+Export with **Karaoke** for ASS with per-syllable timing.
+
 ## Translate styled ASS or SSA
 
 ```fish
@@ -83,6 +139,9 @@ once to stop after the current step. Run `kotowanko queue run` again to
 resume, including after a crash or an interrupted `kotowanko batch`.
 Saved recognition and current translations are reused by default. Only
 one runner can work at a time. Jobs added during a run wait for the next run.
+
+**Make subtitles** on the Home page uses the same queue. If it is interrupted, pick the same files again (or run
+`kotowanko queue run`): finished episodes are skipped and the rest continue.
 
 `batch` adds and runs just the requested folder. `subtitle` remains a
 standalone command. Queue jobs accept the same options as `batch`, including
@@ -183,6 +242,9 @@ when at least 75% of readings for that spelling agree. This is a heuristic.
 A guess contradicted by the translation stays disabled.
 
 ## Subtitle formats and video
+
+**Preview** shows the selected export language in the built-in player as styled ASS, exactly as libass
+will render it. **Furigana** exports kanji with their readings in parentheses: 計算(けいさん)高(たか)い.
 
 **Export…** in the editor writes SRT, ASS, WebVTT, LRC or text. Each file is read back and compared with
 the project. Choose **English + Japanese** in the language list for a bilingual ASS: English at the bottom

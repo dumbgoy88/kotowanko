@@ -91,9 +91,16 @@ See [Network surface](ARCHITECTURE.md#network-surface).
 
 ## Status
 
-Early but usable. Recognition, local translation, the editor, romaji/kana, SRT/TXT export, one-step
-subtitles and batches, and the series name glossary work. Not built yet, so hidden in the app: the offline
-dictionary (JMdict), ASS/VTT output, muxing and burn-in, and ASS import. See the [roadmap](ROADMAP.md).
+Milestones 1–8 of the roadmap are implemented:
+
+- recognition with ReazonSpeech/Whisper, local translation (PLaMo) and the series name glossary;
+- an editor with a waveform timeline, an offline dictionary and furigana;
+- ASS/VTT/LRC output, muxing and burn-in;
+- diarization, "try harder" escalation and lyrics mode;
+- a resumable queue and an AppImage build.
+
+Open items are a built Flatpak, a full real-season interruption test, and polish. See the
+[roadmap](ROADMAP.md) for each acceptance case.
 
 ## License
 
