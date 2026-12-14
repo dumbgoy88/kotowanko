@@ -49,12 +49,16 @@ class AssEvent:
     @property
     def visible_text(self) -> str:
         """Text without override blocks; \\N, \\n become newlines, \\h a space."""
-        t = _TAG_BLOCK.sub("", self.text)
-        return t.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", "\u00a0").strip()
+        return visible_text(self.text)
 
     @property
     def is_dialogue(self) -> bool:
         return self.kind == "Dialogue" and not self.is_sign and bool(self.visible_text.strip())
+
+
+def visible_text(text: str) -> str:
+    t = _TAG_BLOCK.sub("", text)
+    return t.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", "\u00a0").strip()
 
 
 @dataclass
@@ -213,3 +217,62 @@ def bilingual_styles(layout: str = "bilingual", res: tuple[int, int] = (1920, 10
     small = AssStyle("Small", "Noto Sans", round(40 * scale), primary="&H00C8E6FF", alignment=8,
                      margin_v=round(110 * scale), outline=2 * scale, shadow=1 * scale)
     return {"main": main, "upper": upper, "small": small}
+
+
+def styled_translation(source: str, translated: str) -> str | None:
+    """Accept only the original sequence of formatting tokens. Escape all other controls."""
+    from ..translate.protect import TOKEN, protect, tokens_of
+
+    if not tokens_of(translated):
+        # A plain manual edit can still inherit whole-line styling.
+        style = protect(source)
+        translated = style.prefix + translated + style.suffix
+    if tokens_of(translated) != tokens_of(source):
+        return None
+    parts = []
+    pos = 0
+    for match in TOKEN.finditer(translated):
+        parts.extend((_escape_fragment(translated[pos:match.start()]), match.group()))
+        pos = match.end()
+    parts.append(_escape_fragment(translated[pos:]))
+    return "".join(parts)
+
+
+def _escape_fragment(text: str) -> str:
+    return text.translate(str.maketrans({"\\": "＼", "{": "｛", "}": "｝", "\r": " ", "\n": " ", "\0": ""}))
+
+
+def replace_event_text(raw: bytes, encoding: str, events: list[AssEvent], changes: dict[int, str]) -> bytes:
+    """Splice only Text bytes. Re-encoding even unchanged CP932 characters can change bytes."""
+    import codecs
+
+    codec = codecs.lookup(encoding).name
+    if codec == "utf-8-sig":
+        codec = "utf-8"
+    if codec == "utf-16":
+        codec = "utf-16-be" if raw.startswith(codecs.BOM_UTF16_BE) else "utf-16-le"
+    if codec.startswith("utf-16"):
+        # Split on code unit boundaries, keeping the original BOM and line terminators.
+        lines = [s.encode(codec) for s in re.split(r"(\r\n|\r|\n)", raw.decode(codec))]
+    else:
+        lines = re.split(rb"(\r\n|\r|\n)", raw)
+    for ev in events:
+        if ev.line_no not in changes:
+            continue
+        line = lines[2 * ev.line_no]
+        prefix = ev.raw.removesuffix(ev.text)
+        if not ev.is_dialogue or not prefix.endswith(","):
+            raise ValueError("expected a dialogue event with Text as its last field")
+        offset = len(prefix.encode(codec, errors="replace"))
+        if line[:offset].decode(codec, errors="replace") != prefix:
+            # A legacy character may have multiple encodings, or invalid bytes.
+            decoder = codecs.getincrementaldecoder(codec)(errors="replace")
+            chars = 0
+            for offset in range(1, len(line) + 1):
+                chars += len(decoder.decode(line[offset - 1:offset]))
+                if chars == len(prefix):
+                    break
+            else:
+                raise ValueError("cannot locate the ASS Text field")
+        lines[2 * ev.line_no] = line[:offset] + changes[ev.line_no].encode(codec)
+    return b"".join(lines)

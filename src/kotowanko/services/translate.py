@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from ..formats.ass import visible_text
 from ..media.extract import Cancelled
 from ..project.store import Project, Segment, now
 from ..translate.providers import Endpoint, Item, ProviderError
@@ -39,6 +40,7 @@ class TranslateRequest:
     sentence_units: bool = True  # translate pieces of one recognised segment together
     names: str = "auto"  # series name glossary: "auto" (refresh, then use) | "use" (as saved) | "off"
     series: str | None = None  # override the series the project belongs to
+    include_karaoke: bool = False
     scene: str | None = None  # optional PLaMo context note (who/where), e.g. "drama about two founders"
 
 
@@ -256,6 +258,8 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
     busy = False
     try:
         segs = proj.segments(req.source_id)
+        if not req.include_karaoke:
+            segs = [s for s in segs if s.formatting.get("ass_kind") != "karaoke"]
         wanted = set(req.segment_ids) if req.segment_ids is not None else None
         todo: list[Segment] = []
         skipped_p = skipped_c = 0
@@ -308,7 +312,10 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
             items = []
             for u in units:
                 text = "".join(s.text_ja for s in u)
-                items.append(Item(u[0].id, text, u[0].speaker,
+                # Both providers protect inline formatting before constructing their prompts.
+                tagged = u[0].formatting.get("ass_text")
+                body = tagged if tagged and visible_text(tagged) == text else text
+                items.append(Item(u[0].id, body, u[0].speaker,
                                   _glossary.terms_for_line(name_entries, text) if name_entries else []))
             submitted = {s.id: s.text_ja for s in chunk}
             base = done

@@ -429,7 +429,8 @@ def cmd_translate(args) -> int:
     req = trsvc.TranslateRequest(project=project, target=args.target, model=args.model, style=args.style,
                                  force=args.force, sentence_units=not args.no_sentence_units,
                                  context_lines=args.context, names=args.names, series=args.series,
-                                 scene=args.scene)
+                                 scene=args.scene, include_karaoke=args.include_karaoke,
+                                 source_id=imported.source_id if imported else None)
     cancel, previous = _cancel_on_sigint()
     try:
         res = trsvc.translate_project(req, _progress_printer(args), cancel)
@@ -446,6 +447,8 @@ def cmd_translate(args) -> int:
         with Project.open(project) as proj:
             sources = proj.sources()
             sid = sources[0]["id"] if len(sources) == 1 else None
+            if imported:
+                sid = imported.source_id
             for fmt in args.export:
                 if args.output and len(args.export) == 1:
                     dest = Path(args.output)
@@ -1021,15 +1024,16 @@ def build_parser() -> argparse.ArgumentParser:
     bn.add_argument("--overwrite", action="store_true")
     bn.set_defaults(func=cmd_burn)
 
-    tr = sub.add_parser("translate", parents=[common], help="translate a project, SRT, TXT or stdin (-) locally")
-    tr.add_argument("input", help="project.koto, subtitles.srt, text.txt or - for stdin")
+    tr = sub.add_parser("translate", parents=[common], help="translate a project, ASS/SSA, SRT, TXT or stdin (-) locally")
+    tr.add_argument("input", help="project.koto, subtitles.ass/.ssa/.srt, text.txt or - for stdin")
     tr.add_argument("--target", default="en")
     tr.add_argument("--provider", default="local", help="only 'local' is supported")
     tr.add_argument("--model", help="translation model id (see `models translators`)")
     from .translate.providers import STYLES
     tr.add_argument("--style", default="natural", choices=list(STYLES))
     tr.add_argument("--encoding", help="override detected text encoding (e.g. cp932, euc_jp)")
-    tr.add_argument("--project", help="project file to create/use for SRT/TXT input")
+    tr.add_argument("--project", help="project file to create/use for subtitle or text input")
+    tr.add_argument("--include-karaoke", action="store_true", help="also translate ASS karaoke events")
     tr.add_argument("--force", action="store_true", help="re-translate current machine lines (never approved/manual)")
     tr.add_argument("--context", type=int, default=20, help="previous lines given to the translator as context")
     tr.add_argument("--no-sentence-units", action="store_true",
