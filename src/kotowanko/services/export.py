@@ -12,7 +12,9 @@ from ..formats.txt import write_txt
 from ..project.store import Project, ProjectError, Segment
 from ..timebase import to_milliseconds
 
-FORMATS = ("srt", "txt")
+FORMATS = ("srt", "txt", "ass", "vtt", "lrc")
+TIMED = ("srt", "ass", "vtt", "lrc")
+ASS_LAYOUTS = ("top", "stacked")  # second language at the top of the picture, or stacked above the first
 
 
 @dataclass
@@ -94,7 +96,7 @@ def default_name(project: Project, source_id: str | None, language: str, fmt: st
             stem = src.stem
     for suffix in (".ja", ".jpn", ".jp"):  # Episode01.ja.srt -> Episode01.en.srt
         stem = stem.removesuffix(suffix)
-    return f"{stem}.{language}.{fmt}"
+    return f"{stem}.{language.replace('+', '-')}.{fmt}"
 
 
 def atomic_write(path: Path, text: str, overwrite: bool = False) -> None:
@@ -109,18 +111,46 @@ def atomic_write(path: Path, text: str, overwrite: bool = False) -> None:
     tmp.replace(path)
 
 
+def _ass_text(project: Project, segs: list[Segment], languages: list[str], timing, layout: str) -> tuple[str, list]:
+    """One ASS file: the first language is the main (bottom) track, the second goes on top
+    (or stacked above), a third (e.g. romaji) is shown small. Returns (text, expected rows)."""
+    from ..formats.ass import bilingual_styles, write_ass
+    styles = bilingual_styles("stacked" if layout == "stacked" else "top")
+    roles = [styles["main"], styles["upper"], styles["small"]]
+    events, expected = [], []
+    for lang, style in zip(languages, roles):
+        for r in display_rows(segs, lang, project, timing):
+            if (r[2] or "").strip():
+                events.append((r[0], r[1], r[2], style.name))
+                expected.append((r[0], r[1], r[2], style.name))
+    events.sort(key=lambda e: (e[0], e[3]))
+    expected.sort(key=lambda e: (e[0], e[3]))
+    title = project.get_meta("title") or project.path.stem
+    return write_ass(events, roles[:len(languages)], title=title), expected
+
+
 def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_id: str | None = None,
            overwrite: bool = False, timestamps: bool = False,
-           segment_ids: list[str] | None = None, timing: DisplayTiming | None = None) -> ExportResult:
+           segment_ids: list[str] | None = None, timing: DisplayTiming | None = None,
+           layout: str = "top") -> ExportResult:
+    """``language`` may combine tracks for ASS: ``en+ja`` (English bottom, Japanese top),
+    ``en+ja+romaji`` (plus small romaji)."""
     fmt = fmt.lower()
     if fmt not in FORMATS:
         raise ProjectError(f"format {fmt} not supported yet (available: {', '.join(FORMATS)})")
+    languages = [l for l in language.split("+") if l]
+    if len(languages) > 1 and fmt != "ass":
+        raise ProjectError("several languages in one file need the ASS format")
+    if len(languages) > 3:
+        raise ProjectError("ASS export takes at most three languages")
     segs = project.segments(source_id)
     if segment_ids is not None:
         wanted = set(segment_ids)
         segs = [s for s in segs if s.id in wanted]
-    if language not in ("ja", "romaji", "hiragana", "katakana") and not any(_text_for(s, language) for s in segs):
-        raise ProjectError(f"no {language} text in this project yet")
+    for lang in languages:
+        if lang not in ("ja", "romaji", "hiragana", "katakana") and not any(_text_for(s, lang) for s in segs):
+            raise ProjectError(f"no {lang} text in this project yet")
+    language = languages[0]
     rows = [(s.start, s.end, _text_for(s, language, project)) for s in segs]
     untimed = any(s.formatting.get("untimed") for s in segs)
     notes = []
@@ -131,9 +161,19 @@ def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_
         for n, what in ((stale, "stale"), (failed, "flagged"), (missing, "untranslated")):
             if n:
                 notes.append(f"{n} {what} line(s)")
-    if fmt == "srt" and untimed:
+    if fmt in TIMED and untimed:
         raise ProjectError("this project has no timing (imported text); export TXT instead")
-    if fmt == "srt":
+    if fmt == "ass":
+        text, rows = _ass_text(project, segs, languages, timing, layout)
+    elif fmt == "vtt":
+        from ..formats.vtt import write_vtt
+        rows = display_rows(segs, language, project, timing)
+        text = write_vtt(rows)
+    elif fmt == "lrc":
+        from ..formats.lrc import write_lrc
+        rows = display_rows(segs, language, project, timing)
+        text = write_lrc(rows, project.get_meta("title") or None)
+    elif fmt == "srt":
         rows = display_rows(segs, language, project, timing)
         fixed = []
         for r in rows:
@@ -159,7 +199,7 @@ def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_
     if notes:
         detail += "; " + "; ".join(notes)
     events = sum(1 for r in rows if (r[2] or "").strip())
-    return ExportResult(Path(dest), fmt, language, events, verified, detail)
+    return ExportResult(Path(dest), fmt, "+".join(languages), events, verified, detail)
 
 
 def verify(path: Path, fmt: str, rows: list) -> tuple[bool, str]:
@@ -180,6 +220,39 @@ def verify(path: Path, fmt: str, rows: list) -> tuple[bool, str]:
         if worst:
             return False, f"timestamps differ by up to {worst} ms"
         return True, f"{len(events)} events read back; times identical after ms rounding"
+    if fmt == "ass":
+        from ..formats.ass import escape_text, parse_ass
+        from ..timebase import to_centiseconds
+        evs = parse_ass(data).events
+        if len(evs) != len(expected):
+            return False, f"read back {len(evs)} events, expected {len(expected)}"
+        for ev, (s, e, text, style) in zip(evs, expected):
+            want_s, want_e = to_centiseconds(s), max(to_centiseconds(e), to_centiseconds(s) + 1)
+            if (ev.start_cs, ev.end_cs, ev.style) != (want_s, want_e, style):
+                return False, f"event at {ev.start_cs / 100:.2f}s differs in time or style"
+            if ev.text != escape_text(text):
+                return False, f"text mismatch at {ev.start_cs / 100:.2f}s"
+        styles = sorted({r[3] for r in expected})
+        return True, f"{len(evs)} events read back ({', '.join(styles)}); times identical after cs rounding"
+    if fmt == "vtt":
+        from ..formats.vtt import parse_vtt
+        cues = parse_vtt(data)
+        if len(cues) != len(expected):
+            return False, f"read back {len(cues)} cues, expected {len(expected)}"
+        for cue, (s, e, text) in zip(cues, expected):
+            want_s, want_e = to_milliseconds(s), max(to_milliseconds(e), to_milliseconds(s) + 1)
+            norm = "\n".join(l.strip() for l in text.strip().split("\n") if l.strip())
+            if (cue.start_ms, cue.end_ms) != (want_s, want_e) or cue.text != norm:
+                return False, f"cue at {cue.start_ms} ms differs"
+        return True, f"{len(cues)} cues read back; times identical after ms rounding"
+    if fmt == "lrc":
+        from ..formats.lrc import parse_lrc
+        from ..timebase import to_centiseconds
+        starts = [cs for cs, t in parse_lrc(data) if t.strip()]
+        want = [to_centiseconds(s) for s, _e, _t in expected]
+        if starts != want:
+            return False, f"read back {len(starts)} timed lines, expected {len(want)}"
+        return True, f"{len(starts)} lyric lines read back"
     lines = [l for l in data.split("\n") if l.strip()]
     if len(lines) != len(expected):
         return False, f"read back {len(lines)} lines, expected {len(expected)}"

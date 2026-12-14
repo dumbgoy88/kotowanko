@@ -74,7 +74,7 @@ def ffmpeg_version() -> str:
 
 def run_ffmpeg(args: list[str], expected_seconds: float | None,
                progress: ProgressFn | None = None,
-               cancel: threading.Event | None = None) -> None:
+               cancel: threading.Event | None = None, stage: str = "extracting audio") -> None:
     """Run FFmpeg with machine-readable progress and cooperative cancellation."""
     cmd = [require_tool("ffmpeg"), "-nostdin", "-hide_banner", "-v", "error",
            "-progress", "pipe:1", "-nostats", *args]
@@ -95,7 +95,7 @@ def run_ffmpeg(args: list[str], expected_seconds: float | None,
                     done = int(value) / 1e6
                 except ValueError:
                     continue
-                progress(min(1.0, done / expected_seconds), "extracting audio")
+                progress(min(1.0, done / expected_seconds), stage)
         proc.wait()
     finally:
         if proc.poll() is None:

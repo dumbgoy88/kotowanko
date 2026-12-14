@@ -222,14 +222,107 @@ def cmd_export(args) -> int:
                 dest = base / export_svc.default_name(proj, sid, lang, args.format)
             results.append(export_svc.export(proj, args.format, dest, lang, sid, overwrite=args.overwrite,
                                              timestamps=args.timestamps,
-                                             timing=export_svc.DisplayTiming.off() if args.raw_timing else None
-                                             ).to_json())
+                                             timing=export_svc.DisplayTiming.off() if args.raw_timing else None,
+                                             layout=args.layout).to_json())
     if args.json:
         _print(args, results)
     else:
         for r in results:
             print(f"{r['path']}: {r['events']} events, {'verified' if r['verified'] else 'VERIFY FAILED'} — {r['detail']}")
     return EXIT_OK if all(r["verified"] for r in results) else EXIT_VERIFY
+
+
+def _media_project(args) -> tuple[Path, Path]:
+    from .services.transcribe import default_project_path
+    media = Path(args.media).resolve()
+    project = Path(args.project) if args.project else default_project_path(media)
+    return media, project
+
+
+def _export_tracks(project: Path, languages: list[str], fmt: str, workdir: Path, layout: str = "top") -> list[Path]:
+    out = []
+    with Project.open(project) as proj:
+        sources = proj.sources()
+        sid = sources[0]["id"] if len(sources) == 1 else None
+        for lang in languages:
+            f = "ass" if ("+" in lang or fmt == "ass") else "srt"
+            dest = workdir / f"track{len(out)}.{lang.replace('+', '-')}.{f}"
+            res = export_svc.export(proj, f, dest, lang, sid, overwrite=True, layout=layout)
+            if not res.verified:
+                raise ProjectError(f"{lang} export failed verification: {res.detail}")
+            out.append(dest)
+    return out
+
+
+def cmd_mux(args) -> int:
+    import tempfile
+    from .services import video as V
+    media, project = _media_project(args)
+    langs = [l.strip() for l in args.languages.split(",") if l.strip()]
+    if langs and not project.exists():
+        print(f"no project for {media.name} (run `kotowanko subtitle` first, or pass --project)", file=sys.stderr)
+        return EXIT_MISSING
+    dest = Path(args.output) if args.output else media.with_name(media.stem + ".kotowanko.mkv")
+    work = Path(tempfile.mkdtemp(prefix="kotowanko-mux-"))
+    cancel, previous = _cancel_on_sigint()
+    try:
+        tracks = []
+        for lang, path in zip(langs, _export_tracks(project, langs, args.format, work) if langs else []):
+            code, title = V.track_for(lang)
+            tracks.append(V.SubTrack(path, code, title))
+        for spec in args.subs:
+            parts = spec.split(":")
+            tracks.append(V.SubTrack(Path(parts[0]), parts[1] if len(parts) > 1 else "und",
+                                     parts[2] if len(parts) > 2 else ""))
+        if 1 <= args.default <= len(tracks):
+            tracks[args.default - 1].default = True
+        res = V.mux(media, tracks, dest, overwrite=args.overwrite, keep_existing=not args.replace_subs,
+                    deep=not args.quick, progress=_progress_printer(args), cancel=cancel)
+    except Cancelled:
+        _print(args, {"ok": False, "cancelled": True}, "cancelled (nothing was written)")
+        return EXIT_CANCEL
+    except (FileExistsError, MediaError, ProjectError) as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_ERR
+    finally:
+        signal.signal(signal.SIGINT, previous)
+        import shutil
+        shutil.rmtree(work, ignore_errors=True)
+    _print(args, res.to_json(), f"✓ {res.path}\n  {res.detail}")
+    return EXIT_OK if res.verified else EXIT_VERIFY
+
+
+def cmd_burn(args) -> int:
+    import tempfile
+    from .services import video as V
+    media, project = _media_project(args)
+    dest = Path(args.output) if args.output else media.with_name(
+        f"{media.stem}.burned-{args.language.replace('+', '-')}.mkv")
+    work = Path(tempfile.mkdtemp(prefix="kotowanko-burn-subs-"))
+    cancel, previous = _cancel_on_sigint()
+    try:
+        if args.subs:
+            subs = Path(args.subs)
+        else:
+            if not project.exists():
+                print(f"no project for {media.name} (run `kotowanko subtitle` first, or pass --project)",
+                      file=sys.stderr)
+                return EXIT_MISSING
+            subs = _export_tracks(project, [args.language], "ass", work, args.layout)[0]
+        res = V.burn(media, subs, dest, overwrite=args.overwrite, encoder=args.encoder, quality=args.quality,
+                     audio=args.audio, progress=_progress_printer(args), cancel=cancel)
+    except Cancelled:
+        _print(args, {"ok": False, "cancelled": True}, "cancelled (nothing was written)")
+        return EXIT_CANCEL
+    except (FileExistsError, MediaError, ProjectError) as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_ERR
+    finally:
+        signal.signal(signal.SIGINT, previous)
+        import shutil
+        shutil.rmtree(work, ignore_errors=True)
+    _print(args, res.to_json(), f"✓ {res.path}\n  {res.detail}")
+    return EXIT_OK if res.verified else EXIT_VERIFY
 
 
 def cmd_segments(args) -> int:
@@ -828,8 +921,42 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--timestamps", action="store_true", help="TXT: prefix timestamps")
     e.add_argument("--raw-timing", action="store_true",
                    help="SRT: exact recognised times (no 0.3 s lead-out / 1 s minimum display)")
+    e.add_argument("--layout", default="top", choices=list(export_svc.ASS_LAYOUTS),
+                   help="ASS with two languages (en+ja): second language at the top, or stacked above")
     e.add_argument("--overwrite", action="store_true")
     e.set_defaults(func=cmd_export)
+
+    mx = sub.add_parser("mux", parents=[common],
+                        help="new MKV with subtitle tracks added (video/audio copied unchanged, verified)")
+    mx.add_argument("media")
+    mx.add_argument("--project", help="project (default: the media's project)")
+    mx.add_argument("--languages", default="en",
+                    help="comma list of tracks; join with + for one bilingual ASS track, e.g. en+ja,en,ja")
+    mx.add_argument("--format", default="auto", choices=["auto", "srt", "ass"],
+                    help="auto: ASS for bilingual tracks, SRT otherwise")
+    mx.add_argument("--subs", action="append", default=[], metavar="FILE[:LANG[:TITLE]]",
+                    help="add an existing subtitle file as well (LANG is a 3-letter code, e.g. eng)")
+    mx.add_argument("--default", type=int, default=1, help="which added track is the default (1-based, 0 = none)")
+    mx.add_argument("--replace-subs", action="store_true", help="drop the source's own subtitle tracks")
+    mx.add_argument("--quick", action="store_true", help="skip the packet-count check")
+    mx.add_argument("--output", help="output .mkv (default: <media>.kotowanko.mkv next to the media)")
+    mx.add_argument("--overwrite", action="store_true")
+    mx.set_defaults(func=cmd_mux)
+
+    bn = sub.add_parser("burn", parents=[common], help="re-encode with subtitles drawn into the picture (verified)")
+    bn.add_argument("media")
+    bn.add_argument("--project", help="project (default: the media's project)")
+    bn.add_argument("--language", default="en", help="e.g. en, or en+ja for bilingual")
+    bn.add_argument("--subs", help="burn this subtitle file instead of exporting from the project")
+    bn.add_argument("--layout", default="top", choices=list(export_svc.ASS_LAYOUTS))
+    from .services.video import ENCODERS
+    bn.add_argument("--encoder", default="auto", choices=list(ENCODERS),
+                    help="auto: GPU (VAAPI HEVC) when it works, else libx264")
+    bn.add_argument("--quality", type=int, help="CRF (x264/x265) or QP (VAAPI); lower is better, default 18-20")
+    bn.add_argument("--audio", default="all", help="all, none, or an audio track number (0-based)")
+    bn.add_argument("--output", help="output .mkv/.mp4 (default: <media>.burned-<lang>.mkv next to the media)")
+    bn.add_argument("--overwrite", action="store_true")
+    bn.set_defaults(func=cmd_burn)
 
     tr = sub.add_parser("translate", parents=[common], help="translate a project, SRT, TXT or stdin (-) locally")
     tr.add_argument("input", help="project.koto, subtitles.srt, text.txt or - for stdin")
