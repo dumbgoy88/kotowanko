@@ -341,7 +341,11 @@ def terms_for_line(entries: list[Entry], line: str, tokens=None) -> list[tuple[s
     hits = [e for e in entries if e.source and e.source in line]
     if not hits:
         return []
-    tokens = tokens if tokens is not None else morph.tokenize(line)
+    if tokens is None:
+        try:
+            tokens = morph.tokenize(line) if any(e.kind != "term" for e in hits) else []
+        except morph.MorphUnavailable:
+            tokens = []
     taken: list[tuple[int, int]] = []
     out: list[tuple[str, str]] = []
     starts = {t.offset for t in tokens if t.offset >= 0}
@@ -350,7 +354,7 @@ def terms_for_line(entries: list[Entry], line: str, tokens=None) -> list[tuple[s
         spans = []
         pos = line.find(e.source)
         while pos >= 0:
-            if pos in starts and pos + len(e.source) in ends:  # 学 inside 大学 is not an occurrence
+            if e.kind == "term" or (pos in starts and pos + len(e.source) in ends):  # 学 inside 大学 is not an occurrence
                 spans.append((pos, pos + len(e.source)))
             pos = line.find(e.source, pos + 1)
         if not spans:
@@ -360,3 +364,43 @@ def terms_for_line(entries: list[Entry], line: str, tokens=None) -> list[tuple[s
         taken.extend(spans)
         out.append((e.source, e.target))
     return out
+
+
+@dataclass(frozen=True)
+class MemoryEntry:
+    text: str
+    project: Path
+    segment: str
+    approved: bool
+    styled: str | None = None
+
+
+def memory_key(text: str) -> str:
+    """Exact Japanese match ignoring spacing, width and punctuation."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text)
+                   if not c.isspace() and not unicodedata.category(c).startswith("P"))
+
+
+def translation_memory(series: str, current: Path, target: str) -> dict[str, MemoryEntry]:
+    """Prefer approved over manual. Ties go to the current project, then project order."""
+    from ..formats.ass import visible_text
+
+    memory: dict[str, MemoryEntry] = {}
+    for path in series_projects(series, [current]):
+        with Project.open(path) as project:
+            for seg in project.segments():
+                tr = seg.translations.get(target)
+                if not isinstance(tr, dict) or tr.get("state") not in ("approved", "manual"):
+                    continue
+                if tr.get("stale") or tr.get("source_text", seg.text_ja) != seg.text_ja:
+                    continue
+                text = tr.get("text") or ""
+                styled = text if seg.formatting.get("ass_kind") else None
+                if styled:
+                    text = visible_text(text)
+                key = memory_key(seg.text_ja)
+                approved = tr["state"] == "approved"
+                if not key or not text.strip() or (key in memory and (memory[key].approved or not approved)):
+                    continue
+                memory[key] = MemoryEntry(text, path, seg.id, approved, styled)
+    return memory

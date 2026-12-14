@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import base64
 import os
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
+from ..formats.ass import parse_ass, replace_event_text, styled_translation, visible_text
 from ..formats.srt import neutralize, parse_srt, write_srt
 from ..formats.txt import write_txt
 from ..project.store import Project, ProjectError, Segment
@@ -41,7 +43,8 @@ def _text_for(seg: Segment, language: str, project: Project | None = None) -> st
             return rz.segment_romaji(seg, rz.options_from(project))
         return rz.kana_text(seg.text_ja, language, seg.reading_overrides)
     tr = seg.translations.get(language) or {}
-    return tr.get("text", "") if isinstance(tr, dict) else str(tr)
+    text = tr.get("text", "") if isinstance(tr, dict) else str(tr)
+    return visible_text(text) if seg.formatting.get("ass_kind") else text
 
 @dataclass
 class DisplayTiming:
@@ -99,13 +102,13 @@ def default_name(project: Project, source_id: str | None, language: str, fmt: st
     return f"{stem}.{language.replace('+', '-')}.{fmt}"
 
 
-def atomic_write(path: Path, text: str, overwrite: bool = False) -> None:
+def atomic_write(path: Path, text: str | bytes, overwrite: bool = False) -> None:
     path = Path(path)
     if path.exists() and not overwrite:
         raise FileExistsError(f"{path} exists (pass overwrite to replace it)")
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
+    with open(tmp, "wb") as f:
+        f.write(text.encode("utf-8") if isinstance(text, str) else text)
         f.flush()
         os.fsync(f.fileno())
     tmp.replace(path)
@@ -129,6 +132,55 @@ def _ass_text(project: Project, segs: list[Segment], languages: list[str], timin
     return write_ass(events, roles[:len(languages)], title=title), expected
 
 
+def _preserve_ass(snapshot: dict, segs: list[Segment], languages: list[str], dest: Path,
+                  overwrite: bool, notes: list[str]) -> ExportResult:
+    raw = base64.b64decode(snapshot["bytes"])
+    encoding = snapshot["encoding"]
+    original = parse_ass(raw.decode(encoding, errors="replace")).events
+    by_line = {s.formatting.get("line_no"): s for s in segs}
+    changes = {}
+    for ev in original:
+        seg = by_line.get(ev.line_no)
+        if not ev.is_dialogue or not seg:
+            continue
+        tracks = []
+        for lang in languages:
+            if lang == "ja":
+                tracks.append(ev.text)
+                continue
+            text = (seg.translations.get(lang) or {}).get("text", "")
+            if not text.strip():
+                continue
+            styled = styled_translation(ev.text, text)
+            if styled is None:
+                notes.append(f"line {ev.line_no + 1} kept original due to formatting mismatch")
+                continue
+            tracks.append(styled)
+        if tracks and tracks != [ev.text]:
+            changes[ev.line_no] = r"\N{\r}".join(tracks)
+    try:
+        output = replace_event_text(raw, encoding, original, changes)
+    except UnicodeEncodeError as exc:
+        raise ProjectError(f"translation cannot be represented in source encoding {encoding}") from exc
+    atomic_write(dest, output, overwrite)
+    data = Path(dest).read_bytes()
+    actual = parse_ass(data.decode(encoding, errors="replace")).events
+    verified = data == output and len(actual) == len(original)
+    for src, got in zip(original, actual):
+        fields = dict(src.fields)
+        if src.line_no in changes:
+            fields["Text"] = changes[src.line_no]
+        elif src.raw != got.raw:
+            verified = False
+        if (src.line_no, src.kind, fields) != (got.line_no, got.kind, got.fields):
+            verified = False
+    detail = f"{len(actual)} events read back, {len(changes)} text replacements"
+    if not verified:
+        detail += ", source comparison failed"
+    return ExportResult(Path(dest), "ass", "+".join(languages), len(actual), verified,
+                        "; ".join([detail, *notes]))
+
+
 def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_id: str | None = None,
            overwrite: bool = False, timestamps: bool = False,
            segment_ids: list[str] | None = None, timing: DisplayTiming | None = None,
@@ -143,12 +195,19 @@ def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_
         raise ProjectError("several languages in one file need the ASS format")
     if len(languages) > 3:
         raise ProjectError("ASS export takes at most three languages")
+    sources = project.sources()
+    if any(Path(row["path"]).resolve() == Path(dest).resolve() for row in sources):
+        raise ProjectError("cannot overwrite a source file")
+    if source_id is None and len(sources) == 1:
+        source_id = sources[0]["id"]
+    snapshot = (project.get_meta(f"ass:{source_id}") if fmt == "ass" and source_id
+                and not set(languages).intersection(("romaji", "hiragana", "katakana")) else None)
     segs = project.segments(source_id)
     if segment_ids is not None:
         wanted = set(segment_ids)
         segs = [s for s in segs if s.id in wanted]
     for lang in languages:
-        if lang not in ("ja", "romaji", "hiragana", "katakana") and not any(_text_for(s, lang) for s in segs):
+        if not snapshot and lang not in ("ja", "romaji", "hiragana", "katakana") and not any(_text_for(s, lang) for s in segs):
             raise ProjectError(f"no {lang} text in this project yet")
     language = languages[0]
     rows = [(s.start, s.end, _text_for(s, language, project)) for s in segs]
@@ -157,10 +216,13 @@ def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_
     if language not in ("ja", "romaji", "hiragana", "katakana"):
         stale = sum(1 for s in segs if (s.translations.get(language) or {}).get("stale"))
         failed = sum(1 for s in segs if (s.translations.get(language) or {}).get("problems"))
-        missing = sum(1 for s in segs if s.text_ja.strip() and not _text_for(s, language, project).strip())
+        missing = sum(1 for s in segs if s.formatting.get("ass_kind") != "karaoke"
+                      and s.text_ja.strip() and not _text_for(s, language, project).strip())
         for n, what in ((stale, "stale"), (failed, "flagged"), (missing, "untranslated")):
             if n:
                 notes.append(f"{n} {what} line(s)")
+    if snapshot:
+        return _preserve_ass(snapshot, segs, languages, dest, overwrite, notes)
     if fmt in TIMED and untimed:
         raise ProjectError("this project has no timing (imported text); export TXT instead")
     if fmt == "ass":

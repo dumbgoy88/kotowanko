@@ -414,7 +414,8 @@ class Project:
             raise ProjectError(f"unknown segment {seg_id}")
         return Segment.from_row(row)
 
-    def segments(self, source_id: str | None = None, include_deleted: bool = False) -> list[Segment]:
+    def segments(self, source_id: str | None = None, include_deleted: bool = False,
+                 *, include_hidden: bool = False) -> list[Segment]:
         q = "SELECT * FROM segments"
         cond, args = [], []
         if source_id:
@@ -425,6 +426,8 @@ class Project:
         if cond:
             q += " WHERE " + " AND ".join(cond)
         segs = [Segment.from_row(r) for r in self.db.execute(q, args)]
+        if not include_hidden:
+            segs = [s for s in segs if not s.formatting.get('hidden')]
         segs.sort(key=lambda s: (s.start, s.end, s.seq))
         return segs
 

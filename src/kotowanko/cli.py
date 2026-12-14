@@ -419,7 +419,8 @@ def cmd_translate(args) -> int:
     req = trsvc.TranslateRequest(project=project, target=args.target, model=args.model, style=args.style,
                                  force=args.force, sentence_units=not args.no_sentence_units,
                                  context_lines=args.context, names=args.names, series=args.series,
-                                 scene=args.scene)
+                                 scene=args.scene, include_karaoke=args.include_karaoke,
+                                 source_id=imported.source_id if imported else None)
     cancel, previous = _cancel_on_sigint()
     try:
         res = trsvc.translate_project(req, _progress_printer(args), cancel)
@@ -436,6 +437,8 @@ def cmd_translate(args) -> int:
         with Project.open(project) as proj:
             sources = proj.sources()
             sid = sources[0]["id"] if len(sources) == 1 else None
+            if imported:
+                sid = imported.source_id
             for fmt in args.export:
                 if args.output and len(args.export) == 1:
                     dest = Path(args.output)
@@ -457,7 +460,7 @@ def cmd_translate(args) -> int:
         print(f"model     {res.model} · {b.get('kind', '')} device={b.get('device', '?')} "
               f"{'(GPU)' if b.get('gpu') else ''} load {b.get('load_s', '-')} s, "
               f"VRAM +{b.get('vram_delta_mib', '?')} MiB")
-        print(f"lines     {res.translated} translated, {res.skipped_protected} protected (approved/manual) kept, "
+        print(f"lines     {res.translated} translated ({res.reused} from memory), {res.skipped_protected} protected (approved/manual) kept, "
               f"{res.skipped_current} already current · {res.elapsed_s} s")
         if res.changed_during:
             print(f"discarded {res.changed_during} result(s): the Japanese changed while translating; run again")
@@ -1011,15 +1014,16 @@ def build_parser() -> argparse.ArgumentParser:
     bn.add_argument("--overwrite", action="store_true")
     bn.set_defaults(func=cmd_burn)
 
-    tr = sub.add_parser("translate", parents=[common], help="translate a project, SRT, TXT or stdin (-) locally")
-    tr.add_argument("input", help="project.koto, subtitles.srt, text.txt or - for stdin")
+    tr = sub.add_parser("translate", parents=[common], help="translate a project, ASS/SSA, SRT, TXT or stdin (-) locally")
+    tr.add_argument("input", help="project.koto, subtitles.ass/.ssa/.srt, text.txt or - for stdin")
     tr.add_argument("--target", default="en")
     tr.add_argument("--provider", default="local", help="only 'local' is supported")
     tr.add_argument("--model", help="translation model id (see `models translators`)")
     from .translate.providers import STYLES
     tr.add_argument("--style", default="natural", choices=list(STYLES))
     tr.add_argument("--encoding", help="override detected text encoding (e.g. cp932, euc_jp)")
-    tr.add_argument("--project", help="project file to create/use for SRT/TXT input")
+    tr.add_argument("--project", help="project file to create/use for subtitle or text input")
+    tr.add_argument("--include-karaoke", action="store_true", help="also translate ASS karaoke events")
     tr.add_argument("--force", action="store_true", help="re-translate current machine lines (never approved/manual)")
     tr.add_argument("--context", type=int, default=20, help="previous lines given to the translator as context")
     tr.add_argument("--no-sentence-units", action="store_true",
@@ -1051,10 +1055,10 @@ def build_parser() -> argparse.ArgumentParser:
     nl = nsub.add_parser("list", parents=[common], help="show a series glossary")
     nl.add_argument("input", nargs="?", help="a project or media file of the series")
     nl.add_argument("--series")
-    ns = nsub.add_parser("set", parents=[common], help="set the English for a name (yours is never overwritten)")
+    ns = nsub.add_parser("set", parents=[common], help="set the English for a name or term (yours is never overwritten)")
     ns.add_argument("source", help="Japanese as written, e.g. ガク")
     ns.add_argument("english")
-    ns.add_argument("--kind", default="person", choices=["person", "place", "other"])
+    ns.add_argument("--kind", default="person", choices=["person", "place", "other", "term"])
     ns.add_argument("--input", help="a project or media file of the series")
     ns.add_argument("--series")
     for name, helptext in (("on", "use an entry"), ("off", "stop using an entry"), ("remove", "delete an entry")):

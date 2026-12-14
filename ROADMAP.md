@@ -3,7 +3,7 @@
 | # | Milestone | State |
 |---|---|---|
 | 1 | Discovery and the first working workflow (open, recognize, review, correct, save, reopen, export SRT/TXT) | **done** (see PROGRESS.md) |
-| 2 | Local translation (llama.cpp server / OpenAI-compatible), pasted text and legacy encodings, subtitle import, readings/romaji, glossary, translation memory | **mostly done**: translation, encodings, SRT/TXT import, readings and romaji, and a series name glossary (automatic; optional online cast lookup; names also used as recognition hotwords) are done. ASS import and a general term/translation memory beyond names remain |
+| 2 | Local translation (llama.cpp server / OpenAI-compatible), pasted text and legacy encodings, subtitle import, readings/romaji, glossary, translation memory | **done** (including styled ASS/SSA import and export, terms and series memory) |
 | 3 | Waveform and timeline editing, drag timing, split/merge in the UI, keyboard review queue, protected fields | split/merge/locks exist in the store |
 | 4 | Offline JMdict/KANJIDIC2 dictionary, optional Jisho, furigana, Anki TSV | — |
 | 5 | Enhancement variants, alignment, multi-model candidates and reconciliation, diarization, uncertainty review, 5 s passage escalation | started: a second recogniser's alternative hearings appear in the editor; cross-check fusion is experimental and opt-in |
@@ -18,7 +18,7 @@
 | Japanese and English SRT plus bilingual ASS from one anime episode | Japanese and English SRT work; bilingual ASS pending (M6) |
 | Investigate an obscure song, leaving uncertain lyrics unresolved | pending (M7) |
 | Translate pasted Japanese and a CP932 TXT locally, with optional romaji | **works** (CLI and GUI): translation and optional romaji/kana export |
-| Translate styled ASS dialogue, preserving timing, tags and non-dialogue events | pending (M2, M6) |
+| Translate styled ASS dialogue, preserving timing, tags and non-dialogue events | **works** (CLI, verified with synthetic ASS and SSA fixtures) |
 | Click a kanji, inspect readings offline, replay the line, optionally open Jisho | replay works; dictionary pending (M4) |
 | Compare a degraded TV capture with enhanced audio and approve corrections | approve works; enhancement pending (M5) |
 | Resume an interrupted season queue with shared terms and no duplicate output | partly: re-running a batch reuses finished projects and the series name glossary is shared; no persistent queue yet (M8) |

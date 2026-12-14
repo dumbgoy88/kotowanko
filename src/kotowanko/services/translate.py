@@ -14,8 +14,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from ..formats.ass import styled_translation, visible_text
 from ..media.extract import Cancelled
 from ..project.store import Project, Segment, now
+from ..translate.protect import protect, restore
 from ..translate.providers import Endpoint, Item, ProviderError
 from ..translate.units import split_translation
 from . import glossary as _glossary
@@ -39,6 +41,7 @@ class TranslateRequest:
     sentence_units: bool = True  # translate pieces of one recognised segment together
     names: str = "auto"  # series name glossary: "auto" (refresh, then use) | "use" (as saved) | "off"
     series: str | None = None  # override the series the project belongs to
+    include_karaoke: bool = False
     scene: str | None = None  # optional PLaMo context note (who/where), e.g. "drama about two founders"
 
 
@@ -53,6 +56,7 @@ class TranslateResult:
     flagged: list[dict]
     backend: dict
     elapsed_s: float
+    reused: int = 0
     changed_during: int = 0  # results discarded because the Japanese was edited meanwhile
 
     def to_json(self) -> dict:
@@ -71,7 +75,7 @@ def needs_translation(seg: Segment, target: str, force: bool) -> str | None:
     if isinstance(tr, dict) and tr.get("state") in PROTECTED_STATES:
         return "protected"  # even an intentionally empty manual translation
     if isinstance(tr, dict) and (tr.get("text") or tr.get("cont")):
-        if not tr.get("stale") and tr.get("state") == "machine" and not tr.get("problems") and not force:
+        if not tr.get("stale") and tr.get("state") in ("machine", "memory") and not tr.get("problems") and not force:
             return "current"
     return None
 
@@ -244,20 +248,40 @@ class TranslationSession:
             self.endpoint = None
 
 
+def _memory_text(seg: Segment, hit: _glossary.MemoryEntry) -> str | None:
+    source = seg.formatting.get("ass_text")
+    if not source:
+        return hit.text
+    # Keep the destination's overrides, never another episode's. If the inline
+    # structure differs we need the translator to place the new placeholders.
+    dest = protect(source)
+    previous = protect(hit.styled or hit.text.replace("\n", r"\N"))
+    if len(previous.tokens) == len(dest.tokens):
+        text, problems = restore(dest, previous.body)
+        if not problems:
+            return styled_translation(source, text)
+    if not dest.tokens:
+        return styled_translation(source, hit.text.replace("\n", " "))
+    return None
+
+
 def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
                       cancel: threading.Event | None = None,
                       session: TranslationSession | None = None) -> TranslateResult:
     progress = progress or (lambda f, s: None)
     t0 = time.monotonic()
-    model = session.model if session else get_model(req.model)
     own = session is None
-    session = session or TranslationSession(model)
     proj = Project.open(req.project)
     busy = False
     try:
         segs = proj.segments(req.source_id)
+        if not req.include_karaoke:
+            segs = [s for s in segs if s.formatting.get("ass_kind") != "karaoke"]
         wanted = set(req.segment_ids) if req.segment_ids is not None else None
         todo: list[Segment] = []
+        series = req.series or _glossary.series_of_project(proj)
+        memory = _glossary.translation_memory(series, req.project, req.target) if series else {}
+        matches = {}
         skipped_p = skipped_c = 0
         for s in segs:
             if wanted is not None and s.id not in wanted:
@@ -265,9 +289,18 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
             why = needs_translation(s, req.target, req.force)
             if why == "protected":
                 skipped_p += 1
-            elif why == "current":
+                continue
+            if why == "empty":
+                continue
+            hit = memory.get(_glossary.memory_key(s.text_ja))
+            if hit and (why != "current" or s.translations[req.target]["state"] == "machine"):
+                text = _memory_text(s, hit)
+                if text:
+                    matches[s.id] = _PieceResult(s.id, text, [], 0, memory=hit)
+                    continue
+            if why == "current":
                 skipped_c += 1
-            elif why is None:
+            else:
                 todo.append(s)
         # keep sentence units whole: a stale piece pulls its (unprotected) machine siblings back in
         todo_ids = {s.id for s in todo}
@@ -276,13 +309,25 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
                 for u in unit:
                     if u.id not in todo_ids and needs_translation(u, req.target, True) is None:
                         todo_ids.add(u.id)
-        todo = [s for s in segs if s.id in todo_ids]
+        todo = [s for s in segs if s.id in todo_ids and s.id not in matches]
         flagged: list[dict] = []
         changed: list[str] = []
+        reused = 0
+        if matches:
+            if cancel and cancel.is_set():
+                raise Cancelled()
+            submitted = {s.id: s.text_ja for s in segs if s.id in matches}
+            reused = _save(proj, req, None, matches.values(), submitted, flagged, changed)
+            for s in segs:
+                if s.id in matches:
+                    s.translations = proj.get_segment(s.id).translations
         if not todo:
-            return TranslateResult(req.project, req.target, model.id, 0, skipped_p, skipped_c, [],
-                                   session.backend, round(time.monotonic() - t0, 2))
-        name_entries, series = _name_glossary(proj, req)
+            label = "memory" if reused else (session.model.id if session else req.model or "none")
+            return TranslateResult(req.project, req.target, label, reused, skipped_p, skipped_c, [],
+                                   {}, round(time.monotonic() - t0, 2), reused=reused, changed_during=len(changed))
+        model = session.model if session else get_model(req.model)
+        session = session or TranslationSession(model)
+        name_entries, _ = _name_glossary(proj, req)
         progress(0.0, "loading translation model")
         session.begin()
         busy = True
@@ -308,7 +353,10 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
             items = []
             for u in units:
                 text = "".join(s.text_ja for s in u)
-                items.append(Item(u[0].id, text, u[0].speaker,
+                # Both providers protect inline formatting before constructing their prompts.
+                tagged = u[0].formatting.get("ass_text")
+                body = tagged if tagged and visible_text(tagged) == text else text
+                items.append(Item(u[0].id, body, u[0].speaker,
                                   _glossary.terms_for_line(name_entries, text) if name_entries else []))
             submitted = {s.id: s.text_ja for s in chunk}
             base = done
@@ -323,13 +371,13 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
                 raise
             done += _save(proj, req, model, _spread(results, by_unit), submitted, flagged, changed)
         progress(1.0, "done")
-        return TranslateResult(req.project, req.target, model.id, done, skipped_p, skipped_c, flagged,
-                               session.backend, round(time.monotonic() - t0, 2), changed_during=len(changed))
+        return TranslateResult(req.project, req.target, model.id, done + reused, skipped_p, skipped_c, flagged,
+                               session.backend, round(time.monotonic() - t0, 2), reused=reused, changed_during=len(changed))
     finally:
         proj.close()
         if busy:
             session.end()
-        if own:
+        if own and session:
             session.close()
 
 
@@ -345,7 +393,7 @@ def _name_glossary(proj: Project, req: TranslateRequest) -> tuple[list, str | No
     except Exception as exc:  # a broken dictionary must never block translation
         import sys
         print(f"kotowanko: name glossary skipped ({exc})", file=sys.stderr)
-        return [], series
+        return [e for e in _glossary.load(series).enabled() if e.kind == "term"], series
     return g.enabled(), series
 
 
@@ -358,6 +406,7 @@ class _PieceResult:
     cont: bool = False
     unit: list | None = None
     unit_text: str | None = None
+    memory: _glossary.MemoryEntry | None = None
 
 
 def _spread(results, by_unit: dict[str, list[Segment]]) -> list[_PieceResult]:
@@ -376,7 +425,7 @@ def _spread(results, by_unit: dict[str, list[Segment]]) -> list[_PieceResult]:
     return out
 
 
-def _save(proj: Project, req: TranslateRequest, model: TranslatorModel, results, submitted: dict,
+def _save(proj: Project, req: TranslateRequest, model: TranslatorModel | None, results, submitted: dict,
           flagged: list, changed: list) -> int:
     saved = 0
     if not results:
@@ -391,12 +440,17 @@ def _save(proj: Project, req: TranslateRequest, model: TranslatorModel, results,
                 continue
             before = seg.snapshot()
             seg.translations[req.target] = {
-                "text": r.text, "state": "machine", "stale": False, "model": model.id,
-                "style": req.style if model.format != "plamo" else "natural",
+                "text": r.text, "stale": False,
                 "source_text": seg.text_ja, "problems": r.problems, "attempts": r.attempts,
                 "at": now(),
             }
-            if getattr(r, "unit", None):
+            if r.memory:
+                seg.translations[req.target].update(state="memory", source_project=str(r.memory.project),
+                                                    source_segment=r.memory.segment)
+            else:
+                seg.translations[req.target].update(state="machine", model=model.id,
+                                                    style=req.style if model.format != "plamo" else "natural")
+            if r.unit:
                 seg.translations[req.target].update(cont=r.cont, unit=r.unit, unit_text=r.unit_text)
             g.update(seg, before)
             saved += 1
