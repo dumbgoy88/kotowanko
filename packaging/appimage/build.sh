@@ -49,5 +49,7 @@ find "$site" -type d -name __pycache__ -prune -exec rm -rf {} +
 cp packaging/appimage/AppRun "$app/"
 rsvg-convert packaging/kotowanko.svg -o "$app/kotowanko.png"
 sed 's|@LAUNCHER@|AppRun|' packaging/kotowanko.desktop > "$app/kotowanko.desktop"
+# build next to the target, then rename: a copy that is running right now keeps its old file
 ARCH=x86_64 "$base/squashfs-root/AppRun" --runtime-file "$base/runtime" \
-    "$app" "$PWD/dist/Kotowanko-x86_64.AppImage"
+    "$app" "$PWD/dist/.Kotowanko-x86_64.AppImage.new"
+mv -f "$PWD/dist/.Kotowanko-x86_64.AppImage.new" "$PWD/dist/Kotowanko-x86_64.AppImage"
