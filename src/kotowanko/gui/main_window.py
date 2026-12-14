@@ -111,7 +111,7 @@ class SubtitleBatchJob(QObject):
         from ..services.queue import Queue
         session = None
         try:
-            if any(l not in ("ja", "romaji", "hiragana", "katakana") for l in self.languages):
+            if any(l not in ("ja", "romaji", "hiragana", "katakana", "furigana") for l in self.languages):
                 try:
                     session = trsvc.TranslationSession(get_model(None))
                 except KeyError as exc:
@@ -423,6 +423,7 @@ class TranscribePage(QWidget):
         self.export_lang.addItem("Katakana", "katakana")
         self.export_lang.addItem("English + Japanese (ASS)", "en+ja")
         self.export_lang.addItem("English + Japanese + romaji (ASS)", "en+ja+romaji")
+        self.export_lang.addItem("Furigana (kanji with readings)", "furigana")
         self.export_lang.addItem("Karaoke (Japanese, ASS)", "karaoke")
         self.export_lang.addItem("Karaoke + romaji (ASS)", "karaoke+romaji")
         self.export_lang.setToolTip("Language to export")
@@ -456,6 +457,13 @@ class TranscribePage(QWidget):
         self.video_btn = QPushButton("Video…")
         self.video_btn.setToolTip("Add subtitle tracks to a copy of the video, or burn them into the picture")
         self.video_btn.clicked.connect(self.make_video)
+        self.preview_btn = QPushButton("Preview")
+        self.preview_btn.setCheckable(True)
+        self.preview_btn.setToolTip("Show the selected export language in the player as styled ASS (libass), "
+                                    "exactly as it will look")
+        self.preview_btn.toggled.connect(self._preview_toggled)
+        self.export_lang.currentIndexChanged.connect(lambda _i: self.preview_btn.isChecked() and
+                                                     self._preview_toggled(True))
         self.anki_btn = QPushButton("Anki…")
         self.anki_btn.setToolTip("Export this project's vocabulary (word, reading, meaning, example line) as an "
                                  "Anki-importable TSV (needs the offline dictionary)")
@@ -475,6 +483,7 @@ class TranscribePage(QWidget):
         btns.addStretch(1)
         btns.addWidget(self.export_fmt)
         btns.addWidget(self.export_btn)
+        btns.addWidget(self.preview_btn)
         btns.addWidget(self.video_btn)
         btns.addWidget(self.anki_btn)
         ev.addWidget(self.seg_label)
@@ -1218,6 +1227,24 @@ class TranscribePage(QWidget):
         self.status.emit(f"Exported {dest.name}: {res.events} lines, {ok} — {res.detail}")
         if not res.verified:
             self._error(f"Export written but verification failed: {res.detail}")
+
+    def _preview_toggled(self, on: bool) -> None:
+        if not on or not self.project:
+            self.player.preview_subtitles(None)
+            return
+        import tempfile
+        lang = self.export_lang.currentData()
+        if not hasattr(self, "_preview_dir"):
+            self._preview_dir = Path(tempfile.mkdtemp(prefix="kotowanko-preview-"))
+        dest = self._preview_dir / f"preview.{lang.replace('+', '-')}.ass"
+        try:
+            export_svc.export(self.project, "ass", dest, lang, self.source_id, overwrite=True)
+        except (OSError, ProjectError) as exc:
+            self.preview_btn.setChecked(False)
+            self._error(str(exc))
+            return
+        self.player.preview_subtitles(str(dest))
+        self.status.emit("Previewing styled subtitles in the player (toggle Preview to hide).")
 
     def make_video(self) -> None:
         self.commit_edit(advance=False)

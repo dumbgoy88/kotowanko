@@ -72,12 +72,12 @@ def _has_recognition(project: Path) -> bool:
 
 def preflight(job: SubtitleJob) -> None:
     """Fail before minutes of work if a requested output cannot be produced."""
-    if any(l in ("romaji", "hiragana", "katakana") for l in job.languages):
+    if any(l in ("romaji", "hiragana", "katakana", "furigana") for l in job.languages):
         from ..japanese import morph
         ok, why = morph.available()
         if not ok:
             raise RuntimeError(f"romaji/kana need the UniDic dictionary: {why} (kotowanko models get-unidic)")
-    if any(l not in ("ja", "romaji", "hiragana", "katakana") for l in job.languages):
+    if any(l not in ("ja", "romaji", "hiragana", "katakana", "furigana") for l in job.languages):
         from ..translate.runtime import runtime_root
         from ..translate.server import get_model
         m = get_model(None)
@@ -201,7 +201,7 @@ def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
     if rb is not None:
         res.recognised = True
         res.backend["recognition"] = rb
-    needs_translation = any(l not in ("ja", "romaji", "hiragana", "katakana") for l in job.languages)
+    needs_translation = any(l not in ("ja", "romaji", "hiragana", "katakana", "furigana") for l in job.languages)
     if needs_translation and refine_names(job, lambda f, s: progress(0.45 + 0.25 * f, s), cancel):
         res.recognised = True
         res.timings["names_rerecognised"] = True

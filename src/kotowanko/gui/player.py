@@ -124,6 +124,20 @@ class Player(QWidget):
         if self.ok:
             self.player["sid"] = "auto" if on else "no"
 
+    def preview_subtitles(self, path: str | None) -> None:
+        """Show an external subtitle file (rendered by libass, styles included); None removes it."""
+        if not self.ok:
+            return
+        try:
+            for track in list(self.player.track_list or []):
+                if track.get("type") == "sub" and track.get("external") and str(track.get("title", "")).startswith(
+                        "kotowanko-preview"):
+                    self.player.command("sub-remove", track["id"])
+            if path:
+                self.player.command("sub-add", path, "select", "kotowanko-preview")
+        except Exception:  # player busy or file unreadable: preview is optional
+            pass
+
     def set_audio_track(self, type_index: int) -> None:
         if self.ok:
             self.player["aid"] = type_index + 1

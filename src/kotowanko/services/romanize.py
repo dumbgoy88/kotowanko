@@ -49,10 +49,6 @@ def kana_text(text: str, script: str = "hiragana", overrides: dict | None = None
                      for line, ov in _lines_with_overrides(text, overrides))
 
 
-def furigana_text(text: str, overrides: dict | None = None) -> list[tuple[str, str | None]]:
-    return furigana(morph.tokenize(text, overrides))
-
-
 def segment_romaji(seg: Segment, opt: Options) -> str:
     """Stored romaji when current or locked; otherwise freshly computed (not stored)."""
     if seg.romaji is not None and ("romaji" in seg.locks or not seg.romaji_stale):
@@ -106,3 +102,26 @@ def set_reading_override(proj: Project, seg_id: str, offset: int, surface: str, 
             seg.romaji_stale = True
         g.update(seg, before)
         return seg
+
+
+def furigana_text(text: str, overrides: dict | None = None) -> str:
+    """Kanji with their reading in parentheses, kana endings outside: 計算(けいさん)高(だか)い, 待(ま)って.
+    Readings come from UniDic (and your reading overrides); unusual readings can still be wrong."""
+    from ..japanese.romaji import to_hiragana
+    out = []
+    for line, ov in _lines_with_overrides(text or "", overrides):  # overrides are line-relative
+        parts = []
+        for surface, reading in furigana(morph.tokenize(line, ov)):
+            if not reading:
+                parts.append(surface)
+                continue
+            head, tail = surface, ""
+            # okurigana: kana the surface and the reading share at the end (高い/たかい → 高 + い)
+            while head and reading and to_hiragana(head[-1]) == reading[-1] and not ("一" <= head[-1] <= "鿿"):
+                tail, head, reading = head[-1] + tail, head[:-1], reading[:-1]
+            lead = ""
+            while head and reading and to_hiragana(head[0]) == reading[0] and not ("一" <= head[0] <= "鿿"):
+                lead, head, reading = lead + head[0], head[1:], reading[1:]
+            parts.append(f"{lead}{head}({reading}){tail}" if head and reading else surface)
+        out.append("".join(parts))
+    return "\n".join(out)

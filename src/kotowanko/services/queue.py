@@ -184,7 +184,7 @@ class _Sessions:
         self.model = None
 
     def for_item(self, item, job):
-        if item["result"] or all(lang in ("ja", "romaji", "hiragana", "katakana") for lang in job.languages):
+        if item["result"] or all(lang in ("ja", "romaji", "hiragana", "katakana", "furigana") for lang in job.languages):
             return None
         model = item["options"]["model"]
         if self.supplied is not None and (not model or self.supplied.model.id == model):

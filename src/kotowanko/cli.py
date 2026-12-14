@@ -807,7 +807,7 @@ def _run_subtitle_jobs(args, files: list[Path], languages: list[str]) -> int:
     from .services import translate as trsvc
     from .translate.server import get_model
     session = None
-    if any(l not in ("ja", "romaji", "hiragana", "katakana") for l in languages):
+    if any(l not in ("ja", "romaji", "hiragana", "katakana", "furigana") for l in languages):
         session = trsvc.TranslationSession(get_model(args.model))
     cancel, previous = _cancel_on_sigint()
     results, failures = [], []
@@ -947,7 +947,7 @@ def cmd_batch(args) -> int:
     files = _queue_files([args.folder])
     queue = Queue()
     options = _batch_options(args)
-    if any(lang not in ("ja", "romaji", "hiragana", "katakana") for lang in options["languages"]):
+    if any(lang not in ("ja", "romaji", "hiragana", "katakana", "furigana") for lang in options["languages"]):
         # Preserve batch's missing-model exit code before scheduling any work.
         from .translate.server import get_model
         get_model(args.model)

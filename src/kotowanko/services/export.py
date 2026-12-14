@@ -37,8 +37,10 @@ class ExportResult:
 def _text_for(seg: Segment, language: str, project: Project | None = None) -> str:
     if language == "ja":
         return seg.text_ja
-    if language in ("romaji", "hiragana", "katakana"):
+    if language in ("romaji", "hiragana", "katakana", "furigana"):
         from . import romanize as rz
+        if language == "furigana":
+            return rz.furigana_text(seg.text_ja, seg.reading_overrides)
         if language == "romaji":
             return rz.segment_romaji(seg, rz.options_from(project))
         return rz.kana_text(seg.text_ja, language, seg.reading_overrides)
@@ -68,7 +70,7 @@ def display_rows(segs: list[Segment], language: str, project: Project | None = N
         timing = DisplayTiming() if any(s.run_id for s in segs) else DisplayTiming.off()
     rows: list[list] = []
     for s in segs:
-        tr = s.translations.get(language) if language not in ("ja", "romaji", "hiragana", "katakana") else None
+        tr = s.translations.get(language) if language not in ("ja", "romaji", "hiragana", "katakana", "furigana") else None
         if isinstance(tr, dict) and tr.get("cont") and rows:
             rows[-1][1] = max(rows[-1][1], s.end)  # continuation: extend the owner subtitle
             continue
@@ -219,13 +221,13 @@ def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_
     for lang in languages:
         if lang == "karaoke":
             continue
-        if not snapshot and lang not in ("ja", "romaji", "hiragana", "katakana") and not any(_text_for(s, lang) for s in segs):
+        if not snapshot and lang not in ("ja", "romaji", "hiragana", "katakana", "furigana") and not any(_text_for(s, lang) for s in segs):
             raise ProjectError(f"no {lang} text in this project yet")
     language = languages[0]
     rows = [(s.start, s.end, _text_for(s, language, project)) for s in segs]
     untimed = any(s.formatting.get("untimed") for s in segs)
     notes = []
-    if language not in ("ja", "romaji", "hiragana", "katakana", "karaoke"):
+    if language not in ("ja", "romaji", "hiragana", "katakana", "furigana", "karaoke"):
         stale = sum(1 for s in segs if (s.translations.get(language) or {}).get("stale"))
         failed = sum(1 for s in segs if (s.translations.get(language) or {}).get("problems"))
         missing = sum(1 for s in segs if s.formatting.get("ass_kind") != "karaoke"
