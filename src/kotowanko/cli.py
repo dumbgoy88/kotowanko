@@ -171,7 +171,7 @@ def cmd_transcribe(args) -> int:
         end=parse_clock(args.end) if args.end else None, preset=args.preset, model=args.model,
         language=args.language, channel_mode=args.channel, initial_prompt=args.prompt,
         hotwords=args.hotwords, threads=args.threads, subtitle_split=not args.no_split,
-        vad_clip=not args.no_vad_clip)
+        vad_clip=not args.no_vad_clip, allow_fewer=args.replace_anyway)
     cancel, previous = _cancel_on_sigint()
     try:
         res = tsvc.transcribe(req, _progress_printer(args), cancel)
@@ -195,6 +195,9 @@ def cmd_transcribe(args) -> int:
         b = res.backend
         print(f"project   {res.project}")
         print(f"segments  {res.segments} ({res.flagged} flagged for review; heuristic)")
+        if res.held_back:
+            print(f"kept      the current {res.held_back['current']} lines: this run heard only "
+                  f"{res.held_back['new']} (wrong preset or track?). --replace-anyway replaces them.")
         if res.replaced or res.kept_manual:
             print(f"replaced  {res.replaced} untouched lines; kept {res.kept_manual} edited/approved")
         print(f"backend   {b.get('engine')} device={b.get('device')} "
@@ -377,6 +380,39 @@ def cmd_lyrics(args) -> int:
     _print(args, res.to_json(), f"{res.lines} lyric line(s): {res.uncertain} uncertain (left unresolved, with "
                                 f"alternatives), {res.repeats} repeated passage(s) · {res.elapsed_s} s\n"
                                 f"Karaoke: kotowanko export {project} --format ass --languages karaoke")
+    return EXIT_OK
+
+
+def cmd_lyric_video(args) -> int:
+    from .services.lyric_video import LINES, LyricVideoRequest, make_lyric_video
+    lines = tuple(x.strip() for x in args.lines.split(",") if x.strip())
+    if not lines or not set(lines) <= {*LINES, "ja"}:
+        print(f"kotowanko: --lines takes some of {', '.join(LINES)} (or ja instead of karaoke)", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        w, h = (int(x) for x in args.size.lower().split("x"))
+    except ValueError:
+        print("kotowanko: --size looks like 1920x1080", file=sys.stderr)
+        return EXIT_USAGE
+    from .translate.hosted import HOSTED, split_id
+    if args.model and split_id(args.model):
+        print(f"Sending the lyrics to {HOSTED[split_id(args.model)[0]]} for the English.", file=sys.stderr)
+    song = Path(args.song)
+    dest = Path(args.output) if args.output else song.with_name(f"{song.stem} (lyrics).mp4")
+    req = LyricVideoRequest(song, Path(args.picture), dest, project=Path(args.project) if args.project else None,
+                            lines=lines, size=(w, h), fps=args.fps, second_hearing=not args.no_second,
+                            translator=args.model, recognise="always" if args.again else "if-needed",
+                            overwrite=args.overwrite)
+    cancel, previous = _cancel_on_sigint()
+    try:
+        res = make_lyric_video(req, _progress_printer(args), cancel)
+    except Cancelled:
+        return EXIT_CANCEL
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    _print(args, res.to_json(), f"{res.dest}\n{res.lines} lyric line(s), {res.uncertain} uncertain "
+                                f"(fix them in the editor: {res.project}, then run again) · {res.elapsed_s} s\n"
+                                f"checked: {res.detail}")
     return EXIT_OK
 
 
@@ -1177,6 +1213,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     t = sub.add_parser("transcribe", parents=[common], help="recognise Japanese speech into a project")
     t.add_argument("media")
+    t.add_argument("--replace-anyway", action="store_true",
+                   help="replace the current lines even when this run hears far fewer (normally they are kept)")
     t.add_argument("--language", default="ja")
     t.add_argument("--preset", default=presets.DEFAULT_PRESET, help=", ".join(presets.PRESETS))
     t.add_argument("--mode", choices=["speech", "lyrics"], default="speech")
@@ -1209,6 +1247,22 @@ def build_parser() -> argparse.ArgumentParser:
                    help="ASS with two languages (en+ja): second language at the top, or stacked above")
     e.add_argument("--overwrite", action="store_true")
     e.set_defaults(func=cmd_export)
+
+    lv = sub.add_parser("lyric-video", parents=[common],
+                        help="a song and a picture → a video with karaoke Japanese, romaji and English")
+    lv.add_argument("song", help="audio (or video) file with the song; only read")
+    lv.add_argument("picture", help="picture shown behind the lyrics (any size: fitted over a blurred fill)")
+    lv.add_argument("-o", "--output", help="video to write (.mp4 or .mkv; default: '<song> (lyrics).mp4')")
+    lv.add_argument("--lines", default="karaoke,romaji,en",
+                    help="what to show, top to bottom: karaoke (Japanese lighting up as sung) or ja, romaji, en")
+    lv.add_argument("--project", help="lyrics project to use or create (default: the song's project)")
+    lv.add_argument("--again", action="store_true", help="recognise again even if the project has lyrics")
+    lv.add_argument("--no-second", action="store_true", help="skip the second hearing (faster, fewer flags)")
+    lv.add_argument("--model", help="local translation model for the English (default translator)")
+    lv.add_argument("--size", default="1920x1080")
+    lv.add_argument("--fps", type=int, default=30)
+    lv.add_argument("--overwrite", action="store_true")
+    lv.set_defaults(func=cmd_lyric_video)
 
     ly = sub.add_parser("lyrics", parents=[common],
                         help="songs: separate vocals, recognise, mark uncertain lines/repeats (no guessing)")

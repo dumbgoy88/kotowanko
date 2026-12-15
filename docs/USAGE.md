@@ -14,6 +14,17 @@ kotowanko translate clip.ja.srt --target en --export srt
 kotowanko romanize --text '昨日、学校に行かなかった。' --system hepburn
 ```
 
+**List shows** (next to Export) switches the Japanese column of the line list to romaji or hiragana; the
+lines themselves don't change, and hovering a line shows the original. In **Translate Text**, paste Japanese
+and press **→ Romaji** or **→ Hiragana** to get it converted below, with **Copy**. Readings come from the
+offline dictionary, so names and rare words can be read wrong.
+
+Recognising again replaces the lines you haven't edited. If the new run hears far fewer lines (under 40% of
+the ones it would replace, from 6 lines up), your lines are kept and the editor asks whether to replace them
+anyway. That usually means the preset doesn't suit the audio: a speech preset on a song hears a line or two.
+On the command line, `transcribe --replace-anyway` replaces them. Choosing a speech preset for a file
+recognised as a song asks first, too.
+
 Text input supports UTF-8, UTF-16, CP932/Shift-JIS, EUC-JP and ISO-2022-JP.
 Romaji options include modified and traditional Hepburn, Kunrei and Nihon-shiki,
 with macrons, circumflexes, kana-faithful or ASCII long vowels.
@@ -94,6 +105,24 @@ recognised with voice detection tuned for singing. A second recogniser listens t
 - Repeated passages (choruses) are linked, so you can make them consistent.
 
 Export with **Karaoke** for ASS with per-syllable timing.
+
+### Lyrics video
+
+**Lyrics video…** on the Home page takes a song and a picture and makes a video: the picture fitted over a
+blurred copy of itself (any size or shape), with the Japanese lighting up as it's sung, romaji under it and
+English at the bottom. Choose which of the three to show. The song is recognised in lyrics mode and the English
+comes from your local translator. The song and the picture are only read.
+
+Sung lyrics are often misheard. **Fix lyrics in the editor** opens the song with its lyrics: correct the lines,
+then make the video again; your corrections are used (tick *Listen to the song again* only to start over).
+The video is checked before it's saved: same length as the song, and the lyrics visible when sung.
+
+```fish
+kotowanko lyric-video song.flac cover.jpg -o "song (lyrics).mp4"
+kotowanko lyric-video song.flac cover.jpg --lines karaoke,romaji --size 1280x720
+```
+
+A 96-second song rendered in 16 s at 1080p once recognised.
 
 ## Translate styled ASS or SSA
 

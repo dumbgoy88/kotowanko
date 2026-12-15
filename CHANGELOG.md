@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (songs, romaji, icon)
+- **Lyrics video**: a song and a picture → a video with karaoke Japanese, romaji and English. Home page:
+  **Lyrics video…**; CLI: `kotowanko lyric-video song.flac cover.jpg`. Lyrics fixed in the editor are reused.
+- **Romaji at a button**: Translate Text has **→ Romaji** / **→ Hiragana**; the editor's line list can show
+  the Japanese column in romaji or hiragana.
+- Recognising again no longer swaps your lines for a run that heard far fewer (a speech preset on a song kept
+  4 of 46 lines): the lines stay and the editor asks. Choosing a speech preset for a song asks first.
+- App icon in the taskbar and Alt+Tab: it is installed next to the desktop entry and set on the window.
+
 ## Unreleased (translation quality)
 - **Polish** (second pass): a stronger model reads whole scenes and fixes the translation's mistakes:
   wrong meaning, idioms translated word for word, wrong subject or addressee. Choose your installed Claude

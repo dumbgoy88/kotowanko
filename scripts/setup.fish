@@ -17,6 +17,9 @@ if contains -- --desktop $argv
     set -l apps $HOME/.local/share/applications
     mkdir -p $apps
     sed "s|@LAUNCHER@|$root/scripts/kotowanko-gui|" packaging/kotowanko.desktop > $apps/kotowanko.desktop
-    echo "installed $apps/kotowanko.desktop"
+    set -l icons $HOME/.local/share/icons/hicolor/scalable/apps
+    mkdir -p $icons
+    cp packaging/kotowanko.svg $icons/kotowanko.svg
+    echo "installed $apps/kotowanko.desktop and its icon"
 end
 echo "done. Try: $root/scripts/kotowanko doctor"

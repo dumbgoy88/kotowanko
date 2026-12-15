@@ -19,6 +19,13 @@
   GUI **Claude/Codex…** with whole episode / selected lines; the segment list is multi-select now.
   Trillion Game ep01: Opus alone chrF 46.72 in 45 s (PLaMo 43.07, PLaMo + Opus polish 47.14).
 
+- Session 3, later (user: romaji "with a button", "take an image plus audio, and make a lyrics video", app icon,
+  and a bug report): `services/lyric_video.py` + `gui/lyric_video_dialog.py` + `lyric-video` CLI; romaji
+  buttons and list mode; app icon installed by `gui/app.py`. Bug: on the user's song project, re-recognising
+  with Accurate replaced 46 lyric lines by 4 (Whisper on the full mix heard one phrase); the guard in
+  `transcribe._store_results` (`allow_fewer`) now holds such runs back. The user's lines are recoverable with
+  Ctrl+Z ×5 in that project (told the user; the project was not touched).
+
 ### Exact next task
 1. Polish or translate the user's real Kaze wo Nuke project with Claude only if they say so (the user said
    "not yet").

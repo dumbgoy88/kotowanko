@@ -42,6 +42,9 @@ class TranscribeRequest:
     subtitle_split: bool = True
     vad_clip: bool = True
     candidate_only: bool = False  # store raw evidence only; never create or replace lines
+    # A re-run that hears far fewer lines than the ones it would replace (a speech preset on a song, a wrong
+    # audio track) keeps the current lines unless this is set; the result says so (``held_back``).
+    allow_fewer: bool = False
     audio_variant: str | None = None  # services/variants.py: voice-band, denoise-gtcrn, denoise-dpdfnet, vocals
 
 
@@ -58,6 +61,7 @@ class TranscribeResult:
     replaced: int = 0
     kept_manual: int = 0
     warnings: list[str] = field(default_factory=list)
+    held_back: dict | None = None  # {"new": n, "current": m}: the new run was kept as evidence only
 
     def to_json(self) -> dict:
         d = dict(self.__dict__)
@@ -190,7 +194,7 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
                 backend["vad_clip_error"] = str(exc)[:300]
         result = _store_results(proj, run_id, source_id, stream.index, seg_tb, audio, raw_events,
                                 settings, start, audio.origin + audio.duration, speech_spans,
-                                store_segments=not req.candidate_only)
+                                store_segments=not req.candidate_only, allow_fewer=req.allow_fewer)
         proj.finish_run(run_id, "done", backend, model_version=done.get("model_version"))
         proj.checkpoint()
         progress(1.0, "done")
@@ -198,7 +202,7 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
         return TranscribeResult(project=project_path, source_id=source_id, run_id=run_id,
                                 stream_index=stream.index, segments=result[0], flagged=result[1],
                                 backend=backend, timings=timings, replaced=result[2],
-                                kept_manual=result[3])
+                                kept_manual=result[3], held_back=result[4])
     finally:
         proj.close()
 
@@ -262,10 +266,15 @@ def run_vad(audio: ExtractedAudio, vad_parameters: dict, cfg: dict | None = None
     return spans
 
 
+HOLD_MIN_LINES = 6  # below this, any re-run may replace (short clips legitimately change a lot)
+HOLD_RATIO = 0.4  # a re-run hearing under 40 % as many lines as it would replace is held back
+
+
 def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int, seg_tb: TimeBase,
                    audio: ExtractedAudio, raw_events: list[dict], settings: dict,
                    range_start: Fraction, range_end: Fraction,
-                   speech_spans: list | None = None, store_segments: bool = True) -> tuple[int, int, int, int]:
+                   speech_spans: list | None = None, store_segments: bool = True,
+                   allow_fewer: bool = True) -> tuple[int, int, int, int, dict | None]:
     sr = audio.sample_rate
     max_sample = audio.num_samples
 
@@ -278,6 +287,22 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
     if speech_spans is not None:
         speech = [(a / sr, b / sr) for a, b in speech_spans]
     n = flagged = replaced = kept = 0
+    held = None
+    split = settings.get("subtitle_split", True)
+
+    def pieces_of(ev):
+        if split:
+            return segmentation.segment(ev.get("text") or "", ev.get("words") or [],
+                                        float(ev["start"]), float(ev["end"]), seg_settings)
+        text = (ev.get("text") or "").strip()
+        return [segmentation.Piece(float(ev["start"]), float(ev["end"]), text, 0, len(text))]
+    if store_segments and not allow_fewer:
+        lo, hi = range_start, range_end
+        current = sum(1 for o in proj.segments(source_id) if o.stream_index == stream_index and o.end > lo
+                      and o.start < hi and o.text_ja.strip() and o.review_state in ("new", "flagged") and not o.locks)
+        new = sum(1 for ev in raw_events for pc in pieces_of(ev) if pc.text.strip())
+        if current >= HOLD_MIN_LINES and new < HOLD_RATIO * current:
+            held, store_segments = {"new": new, "current": current}, False
     with proj.edit("Recognition run") as g:
         # replace untouched machine segments in the range; keep edited/approved ones
         lo, hi = range_start, range_end
@@ -316,12 +341,7 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
             if not store_segments:
                 n += 1
                 continue
-            if settings.get("subtitle_split", True):
-                pieces = segmentation.segment(ev.get("text") or "", ev.get("words") or [],
-                                              float(ev["start"]), float(ev["end"]), seg_settings)
-            else:
-                pieces = [segmentation.Piece(float(ev["start"]), float(ev["end"]), text, 0, len(text))]
-            for pc in pieces:
+            for pc in pieces_of(ev):
                 p_start, p_end, has_speech = pc.start, pc.end, True
                 if speech is not None:
                     p_start, p_end, has_speech = segmentation.clip_to_speech(pc.start, pc.end, speech)
@@ -348,4 +368,4 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
                 g.insert(seg)
                 n += 1
                 flagged += bool(fl)
-    return n, flagged, replaced, kept
+    return n, flagged, replaced, kept, held

@@ -20,6 +20,32 @@ class SegmentsModel(QAbstractTableModel):
         super().__init__(parent)
         self.segs: list[Segment] = []
         self.colors = colors
+        self.script = "ja"  # Japanese column shows: ja (as written) | romaji | hiragana
+        self._opt = None
+        self._cache: dict = {}
+
+    def set_script(self, script: str, opt=None) -> None:
+        """Show the Japanese column as written, in romaji or in hiragana (the text itself is unchanged)."""
+        self.beginResetModel()
+        self.script, self._opt = script, opt
+        self._cache.clear()
+        self.endResetModel()
+
+    def japanese(self, s: Segment) -> str:
+        if self.script == "ja" or not s.text_ja.strip():
+            return s.text_ja
+        key = (s.id, s.text_ja, s.romaji, s.romaji_stale, str(s.reading_overrides), self.script)
+        if key not in self._cache:
+            try:
+                from ..services import romanize as rz
+                if self.script == "romaji":
+                    text = rz.segment_romaji(s, self._opt or rz.options_from(None))
+                else:
+                    text = rz.kana_text(s.text_ja, self.script, s.reading_overrides)
+            except Exception:  # no morphology dictionary: show the Japanese rather than nothing
+                text = s.text_ja
+            self._cache[key] = text
+        return self._cache[key]
 
     def set_segments(self, segs: list[Segment]) -> None:
         self.beginResetModel()
@@ -47,6 +73,8 @@ class SegmentsModel(QAbstractTableModel):
 
     def headerData(self, section, orientation, role=Qt.DisplayRole):
         if role == Qt.DisplayRole and orientation == Qt.Horizontal:
+            if section == 3 and self.script != "ja":
+                return {"romaji": "Romaji", "hiragana": "Hiragana"}.get(self.script, COLUMNS[3])
             return COLUMNS[section]
         return None
 
@@ -63,7 +91,7 @@ class SegmentsModel(QAbstractTableModel):
             if col == 2:
                 return fmt_clock(s.end)
             if col == 3:
-                return s.text_ja.replace("\n", " ⏎ ")
+                return self.japanese(s).replace("\n", " ⏎ ")
             if col == 4:
                 tr = s.translations.get(TARGET)
                 if not isinstance(tr, dict) or not tr.get("text"):
@@ -86,6 +114,8 @@ class SegmentsModel(QAbstractTableModel):
                     bits += tr.get("problems") or []
                     return "\n".join(bits)
                 return None
+            if col == 3 and self.script != "ja":
+                return s.text_ja
             if s.flags:
                 return "\n".join(("(heuristic) " if f.get("heuristic") else "") + f.get("detail", f["code"])
                                  for f in s.flags)

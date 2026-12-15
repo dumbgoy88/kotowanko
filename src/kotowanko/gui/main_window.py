@@ -276,7 +276,7 @@ class TranscribePage(QWidget):
                                     "review lines that match hints closely.")
         self.run_btn = QPushButton("Recognise")
         self.run_btn.setObjectName("primary")
-        self.run_btn.clicked.connect(self.start_transcription)
+        self.run_btn.clicked.connect(lambda: self.start_transcription())
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.clicked.connect(self.cancel_transcription)
         self.cancel_btn.hide()
@@ -447,6 +447,14 @@ class TranscribePage(QWidget):
                   self.names_btn, self.tr_unload_btn):
             trow.addWidget(b)
         trow.addStretch(1)
+        self.script_combo = QComboBox()
+        self.script_combo.setToolTip("Show the Japanese column in the list as written, in romaji or in hiragana "
+                                     "(the lines themselves are not changed; hover a line for the original)")
+        for label, code in (("Japanese", "ja"), ("Romaji", "romaji"), ("Hiragana", "hiragana")):
+            self.script_combo.addItem(label, code)
+        self.script_combo.currentIndexChanged.connect(self._script_changed)
+        trow.addWidget(QLabel("List shows"))
+        trow.addWidget(self.script_combo)
         trow.addWidget(QLabel("Export"))
         trow.addWidget(self.export_lang)
         btns = QHBoxLayout()
@@ -687,8 +695,8 @@ class TranscribePage(QWidget):
         self._update_enabled()
 
     # -- recognition -----------------------------------------------------------------
-    def start_transcription(self) -> None:
-        if not self.info:
+    def start_transcription(self, allow_fewer: bool = False) -> None:
+        if not self.info or self.running:
             return
         try:
             start = parse_clock(self.start_edit.text() or "0")
@@ -697,11 +705,46 @@ class TranscribePage(QWidget):
             self._error("Range times must look like 1:30, 0:01:30.250 or 90")
             return
         self.commit_edit(advance=False)
+        preset = self.preset_combo.currentData()
+        if preset != "lyrics" and not allow_fewer and self._is_song():
+            box = QMessageBox(QMessageBox.Question, "Kotowanko",
+                              "This file was recognised as a song (Lyrics preset). Speech presets listen to the "
+                              "whole mix and usually hear only a line or two of singing.\n\nUse the Lyrics preset?",
+                              parent=self)
+            lyr = box.addButton("Use Lyrics", QMessageBox.AcceptRole)
+            box.addButton(f"Continue with {self.preset_combo.currentText()}", QMessageBox.DestructiveRole)
+            box.addButton(QMessageBox.Cancel)
+            box.exec()
+            if box.clickedButton() is lyr:
+                self.preset_combo.setCurrentIndex(self.preset_combo.findData("lyrics"))
+                preset = "lyrics"
+            elif box.buttonRole(box.clickedButton()) != QMessageBox.DestructiveRole:
+                return
         req = tsvc.TranscribeRequest(
             media=self.info.path, project=self.project_path, stream_index=self.stream_combo.currentData(),
-            start=start, end=end, preset=self.preset_combo.currentData(),
+            start=start, end=end, preset=preset, allow_fewer=allow_fewer,
             initial_prompt=self.prompt_edit.text().strip() or None)
         self._run_job(TranscribeJob(req), "listen")
+
+    def _script_changed(self) -> None:
+        opt = None
+        if self.project is not None:
+            try:
+                from ..services import romanize as rz
+                opt = rz.options_from(self.project)
+            except Exception:
+                opt = None
+        self.model.set_script(self.script_combo.currentData(), opt)
+        if self.current is not None:
+            row = self.model.row_of(self.current.id)
+            if row >= 0:
+                self.table.selectRow(row)
+
+    def _is_song(self) -> bool:
+        try:
+            return self.project is not None and any(r["preset"] == "lyrics" for r in self.project.runs())
+        except Exception:
+            return False
 
     def cancel_transcription(self) -> None:
         if self.job:
@@ -716,6 +759,12 @@ class TranscribePage(QWidget):
         self.project = Project.open(res.project)
         self.source_id = res.source_id
         self.reload_segments()
+        if res.held_back:
+            QTimer.singleShot(300, lambda: self._ask_replace(res.held_back))
+            self.status.emit(f"Kept your {res.held_back['current']} lines: the new recognition heard only "
+                             f"{res.held_back['new']}.")
+            self.puppy_state.emit("warn")
+            return
         if self.preset_combo.currentData() == "lyrics":
             # second hearing, uncertain lines, repeats — queued right after the thread winds down
             QTimer.singleShot(300, self.analyze_lyrics)
@@ -728,6 +777,16 @@ class TranscribePage(QWidget):
                          f"RTF {b.get('rtf')} · saved to {res.project.name}")
         self.puppy_state.emit("wag")
         QTimer.singleShot(4000, lambda: self.puppy_state.emit("nap"))
+
+    def _ask_replace(self, held: dict) -> None:
+        answer = QMessageBox.question(
+            self, "Kotowanko",
+            f"{self.preset_combo.currentText()} heard only {held['new']} line(s) here, where the current version has "
+            f"{held['current']}, so your lines were kept.\n\nThis usually means the preset doesn't suit this audio "
+            "(a speech preset on a song, or the wrong audio track).\n\nReplace the lines anyway? (Ctrl+Z undoes it.)",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if answer == QMessageBox.Yes:
+            self.start_transcription(allow_fewer=True)
 
     def _on_failed(self, msg: str, cancelled: bool) -> None:
         if self.project_path and self.project_path.exists():
@@ -1439,6 +1498,7 @@ class TranscribePage(QWidget):
 
 
 class HomePage(QWidget):
+    lyrics_video = Signal()
     puppy_state = Signal(str)
 
     def __init__(self, open_media, open_project, parent=None, settings: QSettings | None = None):
@@ -1462,8 +1522,12 @@ class HomePage(QWidget):
         b1.clicked.connect(open_media)
         b2 = QPushButton("Open project…")
         b2.clicked.connect(open_project)
+        b3 = QPushButton("Lyrics video…")
+        b3.setToolTip("A Japanese song and a picture → a video with karaoke lyrics, romaji and English")
+        b3.clicked.connect(self.lyrics_video.emit)
         row.addWidget(b1)
         row.addWidget(b2)
+        row.addWidget(b3)
         row.addStretch(1)
         lay.addLayout(row)
         lay.addSpacing(10)
@@ -1732,17 +1796,51 @@ class TranslateTextPage(QWidget):
         f.setPointSizeF(f.pointSizeF() * 1.3)
         self.text.setFont(f)
         lay.addWidget(self.text, 1)
+        self.converted = QPlainTextEdit()
+        self.converted.setReadOnly(True)
+        self.converted.setFont(f)
+        self.converted.setAccessibleName("Converted text")
+        self.converted.hide()
+        lay.addWidget(self.converted, 1)
         brow = QHBoxLayout()
         self.go = QPushButton("Import && translate")
         self.go.setObjectName("primary")
         self.go.clicked.connect(lambda: self.submit(True))
         self.only = QPushButton("Import only")
         self.only.clicked.connect(lambda: self.submit(False))
+        self.romaji_btn = QPushButton("→ Romaji")
+        self.romaji_btn.setToolTip("Write the Japanese above in romaji (Hepburn, from the offline dictionary's "
+                                   "readings; names and rare words can be read wrong)")
+        self.romaji_btn.clicked.connect(lambda: self.convert("romaji"))
+        self.kana_btn = QPushButton("→ Hiragana")
+        self.kana_btn.setToolTip("Write the Japanese above in hiragana (kanji replaced by their reading)")
+        self.kana_btn.clicked.connect(lambda: self.convert("hiragana"))
+        self.copy_btn = QPushButton("Copy")
+        self.copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self.converted.toPlainText()))
+        self.copy_btn.hide()
+        for b in (self.romaji_btn, self.kana_btn, self.copy_btn):
+            brow.addWidget(b)
         brow.addStretch(1)
         brow.addWidget(self.only)
         brow.addWidget(self.go)
         lay.addLayout(brow)
         self.path: Path | None = None
+
+    def convert(self, script: str) -> None:
+        """Romaji or hiragana of the text box, line by line, shown below it (nothing is imported)."""
+        text = self.text.toPlainText()
+        if not text.strip():
+            return
+        from ..services import romanize as rz
+        try:
+            out = rz.romanize_text(text, rz.options_from(None)) if script == "romaji" else rz.kana_text(text, script)
+        except Exception as exc:  # the morphology dictionary is missing
+            QMessageBox.warning(self, "Kotowanko", f"Cannot convert: {exc}\n\nInstall the dictionary from the "
+                                                  "Models page (UniDic).")
+            return
+        self.converted.setPlainText(out)
+        self.converted.show()
+        self.copy_btn.show()
 
     def choose_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Open Japanese text or subtitles", str(Path.home()),
@@ -2061,6 +2159,7 @@ class MainWindow(QMainWindow):
         self.transcribe.status.connect(lambda m: self.statusBar().showMessage(m, 15000))
         self.transcribe.puppy_state.connect(self.puppy.set_state)
         self.home.puppy_state.connect(self.puppy.set_state)
+        self.home.lyrics_video.connect(self._lyrics_video)
 
         self._actions()
         self.statusBar().showMessage("Ready. わんこ is napping.")
@@ -2084,6 +2183,17 @@ class MainWindow(QMainWindow):
         act("Save project", QKeySequence.Save, self.transcribe.save_project)
         act("Undo", QKeySequence.Undo, self.transcribe.undo)
         act("Redo", QKeySequence.Redo, self.transcribe.redo)
+
+    def _lyrics_video(self) -> None:
+        from .lyric_video_dialog import LyricVideoDialog
+
+        def edit(song: Path, project: Path) -> None:
+            self.nav.setCurrentRow(1)
+            if self.transcribe.open_media(song, project):
+                i = self.transcribe.preset_combo.findData("lyrics")
+                if i >= 0:
+                    self.transcribe.preset_combo.setCurrentIndex(i)
+        LyricVideoDialog(self, edit, self.settings).exec()
 
     def _open_media(self) -> None:
         self.nav.setCurrentRow(1)
