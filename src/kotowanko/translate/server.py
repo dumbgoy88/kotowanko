@@ -10,7 +10,7 @@ import socket
 import subprocess
 import threading
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from .. import paths
@@ -49,8 +49,9 @@ def list_models(cfg: dict | None = None) -> list[TranslatorModel]:
     cfg = cfg or paths.load_config()
     out = []
     for mid, spec in (cfg.get("translation", {}).get("models") or {}).items():
-        spec = dict(spec)
-        spec.pop("id", None)
+        known = {f.name for f in fields(TranslatorModel)} - {"id"}
+        # settings written by a newer Kotowanko are ignored, not fatal (an older AppImage still starts)
+        spec = {k: v for k, v in dict(spec).items() if k in known}
         out.append(TranslatorModel(id=mid, **spec))
     return out
 
