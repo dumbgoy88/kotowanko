@@ -23,10 +23,6 @@ run without tools, so a hostile subtitle cannot make them act.
 from __future__ import annotations
 
 import json
-import os
-import shutil
-import subprocess
-import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -34,16 +30,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from ..media.extract import Cancelled  # noqa: F401  (the GUI and CLI already handle this one)
 from ..project.store import Project, Segment, now
+from ..translate.hosted import (CLI_TIMEOUT, HOSTED, BadAnswer, ClaudeCli, CodexCli,  # noqa: F401
+                                HostedError, available, find_cli, parse_json, run)
 from ..translate.units import split_translation
 from ..translate.validate import check_line
 from . import glossary as _glossary
 
 ProgressFn = Callable[[float, str], None]
-HOSTED = {"claude": "Anthropic (Claude Code CLI)", "codex": "OpenAI (Codex CLI)"}
 CHUNK = 60  # units the reviewer may change per request
 CONTEXT = 8  # units before and after each chunk, context only
-CLI_TIMEOUT = 900
 MAX_PARALLEL = 3
 
 SYSTEM = """You are a senior Japanese-to-English subtitle translator. You review a machine translation of one \
@@ -87,11 +84,7 @@ SCHEMA = {
 }
 
 
-class ReviewError(RuntimeError):
-    pass
-
-
-from ..media.extract import Cancelled  # noqa: E402  (the GUI and CLI already handle this one)
+ReviewError = HostedError
 
 
 @dataclass
@@ -164,103 +157,10 @@ def _needs_review(u: _Unit, reviewer: str, force: bool, target: str = "en") -> b
 
 
 # --- reviewers -------------------------------------------------------------------------------------
+# The Claude/Codex CLI runners live in translate/hosted.py (the translator uses them too).
 
-def _find_cli(name: str) -> str | None:
-    """The CLI on PATH, or in the usual per-user install folders (a desktop launcher may have a short PATH)."""
-    found = shutil.which(name)
-    if found:
-        return found
-    home = Path.home()
-    for folder in (home / ".local/bin", home / ".npm-global/bin", home / ".claude/local", home / "bin",
-                   home / ".bun/bin", home / ".cargo/bin", Path("/usr/local/bin"), Path("/usr/bin")):
-        p = folder / name
-        if p.is_file() and os.access(p, os.X_OK):
-            return str(p)
-    return None
-
-
-def available() -> dict[str, str | None]:
-    """Reviewer name → executable path (None when not installed)."""
-    return {name: _find_cli(name) for name in HOSTED}
-
-
-def _run(cmd: list[str], stdin: str, cwd: str, cancel: threading.Event | None) -> tuple[int, str, str]:
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            cwd=cwd, text=True, start_new_session=True)
-    box: dict = {}
-
-    def talk():
-        box["out"], box["err"] = proc.communicate(stdin)
-    t = threading.Thread(target=talk, daemon=True)
-    t.start()
-    deadline = time.monotonic() + CLI_TIMEOUT
-    while t.is_alive():
-        t.join(0.25)
-        if (cancel is not None and cancel.is_set()) or time.monotonic() > deadline:
-            proc.kill()
-            t.join(5)
-            if cancel is not None and cancel.is_set():
-                raise Cancelled()
-            raise ReviewError(f"{Path(cmd[0]).name} did not answer within {CLI_TIMEOUT // 60} minutes")
-    return proc.returncode, box.get("out", ""), box.get("err", "")
-
-
-class ClaudeCli:
-    name = "claude"
-
-    def __init__(self, model: str | None = None):
-        self.exe = _find_cli("claude")
-        if not self.exe:
-            raise ReviewError("the Claude Code CLI (`claude`) is not installed or not on PATH")
-        self.model = model
-
-    def ask(self, system: str, payload: str, cancel=None) -> dict:
-        with tempfile.TemporaryDirectory(prefix="kotowanko-review-") as empty:
-            cmd = [self.exe, "-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
-                   "--no-session-persistence", "--output-format", "json", "--system-prompt", system,
-                   "--json-schema", json.dumps(SCHEMA)]
-            if self.model:
-                cmd += ["--model", self.model]
-            rc, out, err = _run(cmd, payload, empty, cancel)
-        try:
-            data = json.loads(out)
-        except json.JSONDecodeError:
-            raise ReviewError(f"claude failed (exit {rc}): {(err or out).strip()[:300]}") from None
-        if data.get("is_error"):
-            raise ReviewError(f"claude: {str(data.get('result'))[:300]}")
-        found = data.get("structured_output")
-        if found is None:
-            found = _parse_json(str(data.get("result", "")))
-        return found
-
-
-class CodexCli:
-    name = "codex"
-
-    def __init__(self, model: str | None = None):
-        self.exe = _find_cli("codex")
-        if not self.exe:
-            raise ReviewError("the Codex CLI (`codex`) is not installed or not on PATH")
-        self.model = model
-
-    def ask(self, system: str, payload: str, cancel=None) -> dict:
-        with tempfile.TemporaryDirectory(prefix="kotowanko-review-") as tmp:
-            empty = Path(tmp) / "work"
-            empty.mkdir()
-            schema, answer = Path(tmp) / "schema.json", Path(tmp) / "answer.json"
-            schema.write_text(json.dumps(SCHEMA))
-            cmd = [self.exe, "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
-                   "--ignore-rules", "-C", str(empty), "--output-schema", str(schema), "-o", str(answer),
-                   "--color", "never"]
-            if self.model:
-                cmd += ["-m", self.model]
-            prompt = (system + "\n\nDo not run commands, read files or use any tool: everything you need is "
-                      "below.\n\n" + payload)
-            rc, out, err = _run(cmd + ["-"], prompt, str(empty), cancel)
-            text = answer.read_text(encoding="utf-8") if answer.is_file() else ""
-        if rc != 0 or not text.strip():
-            raise ReviewError(f"codex failed (exit {rc}): {(err or out).strip()[-300:]}")
-        return _parse_json(text)
+_find_cli = find_cli
+_run = run
 
 
 class LocalReviewer:
@@ -305,19 +205,10 @@ def make_reviewer(name: str, model: str | None = None):
 
 
 def _parse_json(text: str) -> dict:
-    text = text.strip()
-    if text.startswith("```"):
-        text = text.strip("`").removeprefix("json").strip()
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end < start:
-        raise ReviewError(f"reviewer answer is not JSON: {text[:200]}")
     try:
-        data = json.loads(text[start:end + 1])
-    except json.JSONDecodeError as exc:
-        raise ReviewError(f"reviewer answer is not valid JSON ({exc})") from None
-    if not isinstance(data, dict) or not isinstance(data.get("changes"), list):
-        raise ReviewError("reviewer answer has no \"changes\" list")
-    return data
+        return parse_json(text, "changes")
+    except BadAnswer as exc:
+        raise ReviewError(f"reviewer {exc}") from None
 
 
 # --- prompt ----------------------------------------------------------------------------------------

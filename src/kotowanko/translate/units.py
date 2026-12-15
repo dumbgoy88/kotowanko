@@ -12,6 +12,8 @@ from __future__ import annotations
 import re
 
 _STRONG = re.compile(r"[.!?…][\"”')\]]*\s+")
+_SPEAKER = re.compile(r"\s+/\s+")  # "Really? / Yes." – hosted translators mark a change of speaker this way
+_EDGE_SLASH = re.compile(r"^/\s*|\s*/$")
 _WEAK = re.compile(r"[,;:—–-]\s+|\s+(?=(?:and|but|so|because|or|then|when|if|that|which|who)\b)", re.I)
 
 
@@ -23,8 +25,10 @@ def split_translation(text: str, weights: list[float], min_chars: int = 6) -> li
         return [text] + [None] * (n - 1)
     total_w = sum(w for w in weights) or n
     cands: dict[int, float] = {}
+    for m in _SPEAKER.finditer(text):
+        cands[m.end()] = 3.5
     for m in _STRONG.finditer(text):
-        cands[m.end()] = 3.0
+        cands.setdefault(m.end(), 3.0)
     for m in _WEAK.finditer(text):
         cands.setdefault(m.end(), 1.5)
     if len(text) > 60:  # bare word breaks only when the line is long enough to need splitting anyway
@@ -76,4 +80,5 @@ def split_translation(text: str, weights: list[float], min_chars: int = 6) -> li
         owner_idx = i + 1
         out.append("")
     out[owner_idx] = text[seg_start:].strip()
-    return out
+    # a cut at a speaker change leaves the slash on one side of it
+    return [p if p is None else _EDGE_SLASH.sub("", p).strip() for p in out]

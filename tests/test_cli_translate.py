@@ -59,9 +59,11 @@ def test_subtitle_export_and_overwrite(fake_llm, invoke, tmp_path):
     assert path.read_text(encoding="utf-8") == source
 
 
-def test_reject_hosted_provider(capsys):
-    assert cli.main(["translate", "-", "--provider", "openai"]) == 2
-    assert "--provider local" in capsys.readouterr().err
+def test_reject_unknown_provider(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["translate", "-", "--provider", "openai"])
+    assert exc.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
 
 
 def test_missing_file(invoke, tmp_path):

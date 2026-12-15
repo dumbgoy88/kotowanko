@@ -20,10 +20,13 @@ points here, so keep the two consistent.
   (`services/cast_lookup.py`) sends only the confirmed show title to AniList. The explicit
   installers (`models get-unidic`, `dict install`, `models get-…`) download from their listed
   sources after showing them. The translation review (`services/review.py`, **Polish…** or
-  `kotowanko review --with claude|codex`) runs the user's own installed `claude`/`codex` CLI, which
-  sends the episode's lines, translations, names and show description to Anthropic/OpenAI. It runs
-  only after the user picks that reviewer (the GUI also requires a consent tick each time), with the
-  CLI's tools off, in an empty folder. `--with local:<model>` keeps everything on the machine.
+  `kotowanko review --with claude|codex`) and the hosted translator (**Claude/Codex…** or
+  `kotowanko translate --provider claude|codex`) run the user's own installed `claude`/`codex` CLI
+  (`translate/hosted.py`), which sends the chosen lines (whole episode or selection, plus nearby
+  context lines), their English, names and show description to Anthropic/OpenAI. They run only after
+  the user picks that service (the GUI also requires a consent tick each time), with the CLI's tools
+  off, in an empty folder. `claude`/`codex` are never listed as a default translator.
+  `--with local:<model>` keeps everything on the machine.
   Workers run with `HF_HUB_OFFLINE=1`. Ask the user before any large download, showing the source,
   license, size and disk/RAM estimate.
 - Never present fixtures or synthetic output as recognition results.

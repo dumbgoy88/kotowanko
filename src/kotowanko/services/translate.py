@@ -21,9 +21,11 @@ from ..translate.protect import protect, restore
 from ..translate.providers import Endpoint, Item, ProviderError
 from ..translate.units import split_translation
 from . import glossary as _glossary
-from ..translate.server import ManagedServer, TranslatorModel, endpoint_for, get_model, make_translator
+from ..translate.server import (CLI_BATCH, ManagedServer, TranslatorModel, endpoint_for, get_model,
+                                make_translator)
 
 ProgressFn = Callable[[float, str], None]
+MAX_PARALLEL = 3  # hosted requests at a time
 PROTECTED_STATES = {"approved", "manual"}
 
 
@@ -124,15 +126,27 @@ def _units(segs: list[Segment]) -> list[list[Segment]]:
     return units
 
 
-def _history(prev: list[Segment], target: str) -> list[tuple[str, str]]:
+def _history(prev: list[Segment], target: str, keep_untranslated: bool = False,
+             redo: set[str] = frozenset()) -> list[tuple[str, str]]:
+    """(Japanese, English) for the lines before a chunk. With ``keep_untranslated`` (hosted translators),
+    lines without a usable translation, or being retranslated in this run (``redo``), stay in as
+    (Japanese, "") so the translator sees the conversation without copying the old draft."""
     pairs = []
     for unit in _units(prev):
         trs = [u.translations.get(target) for u in unit]
-        if any(not isinstance(t, dict) or t.get("problems") for t in trs):
+        ja = "".join(u.text_ja for u in unit)
+        unusable = any(not isinstance(t, dict) or t.get("problems") for t in trs)
+        if keep_untranslated:
+            unusable = unusable or any(u.id in redo or (t or {}).get("stale") for u, t in zip(unit, trs))
+        if unusable:
+            if keep_untranslated and ja.strip():
+                pairs.append((ja, ""))
             continue
         en = " ".join(t["text"] for t in trs if t.get("text"))
         if en:
-            pairs.append(("".join(u.text_ja for u in unit), en))
+            pairs.append((ja, en))
+        elif keep_untranslated and ja.strip():
+            pairs.append((ja, ""))
     return pairs
 
 
@@ -178,6 +192,11 @@ class TranslationSession:
                 self.endpoint = self.server.start()
                 self.backend = {"kind": "managed llama-server", **self.server.info}
                 self._start_watchdog()
+            elif self.model.kind == "cli":
+                from ..translate.hosted import HOSTED, CliEndpoint, split_id
+                name, alias = split_id(self.model.id)
+                self.endpoint = CliEndpoint(name, alias)
+                self.backend = {"kind": "hosted CLI", "service": HOSTED[name], "model": alias or "CLI default"}
             else:
                 self.endpoint = endpoint_for(self.model)
                 if not self.endpoint.models():
@@ -338,12 +357,18 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
         model = session.model if session else get_model(req.model)
         session = session or TranslationSession(model)
         name_entries, _ = _name_glossary(proj, req)
-        progress(0.0, "loading translation model")
+        hosted = model.kind == "cli"
+        progress(0.0, f"sending lines to {model.label or model.id}" if hosted else "loading translation model")
         session.begin()
         busy = True
         ep = session.ensure()
+        extra = {}
+        if hosted:
+            from .review import show_info
+            ep.cancel = cancel
+            extra["show"] = show_info(req.series or _glossary.series_of_project(proj))
         translator = make_translator(model, ep, req.target, req.style, req.glossary,
-                                     history_pairs=req.context_lines, context=req.scene)
+                                     history_pairs=req.context_lines, context=req.scene, **extra)
         # PLaMo copies glossary wording verbatim ("goddamn idiot; moron"), so idiom meanings only go to
         # instruction-following translators; for PLaMo they are used by the review pass (services/review.py)
         use_hints = req.idioms and req.target == "en" and model.format != "plamo"
@@ -351,18 +376,19 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
         done = 0
         # group consecutive lines so each chunk carries neighbouring context
         chunks: list[list[Segment]] = []
+        chunk_max = CLI_BATCH if hosted else 24
         for s in todo:
-            if chunks and index[s.id] == index[chunks[-1][-1].id] + 1 and len(chunks[-1]) < 24:
+            if chunks and index[s.id] == index[chunks[-1][-1].id] + 1 and len(chunks[-1]) < chunk_max:
                 chunks[-1].append(s)
             else:
                 chunks.append([s])
-        for chunk in chunks:
-            first = index[chunk[0].id]
-            history = _history(segs[max(0, first - req.context_lines):first], req.target)
-            last = index[chunk[-1].id]
-            following = [s.text_ja for s in segs[last + 1:last + 4]]
+        redo = {s.id for s in todo} if hosted else set()
+
+        def prepare(chunk: list[Segment]):
+            first, last = index[chunk[0].id], index[chunk[-1].id]
+            history = _history(segs[max(0, first - req.context_lines):first], req.target, hosted, redo)
+            following = [s.text_ja for s in segs[last + 1:last + 1 + (8 if hosted else 3)]]
             units = _units(chunk) if req.sentence_units else [[s] for s in chunk]
-            by_unit = {u[0].id: u for u in units}
             items = []
             for u in units:
                 text = "".join(s.text_ja for s in u)
@@ -372,7 +398,13 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
                 terms = _glossary.terms_for_line(name_entries, text) if name_entries else []
                 items.append(Item(u[0].id, body, u[0].speaker, terms,
                                   idiom_hints(text, terms) if use_hints else []))
-            submitted = {s.id: s.text_ja for s in chunk}
+            return items, history, following, {u[0].id: u for u in units}, {s.id: s.text_ja for s in chunk}
+
+        if hosted:
+            done = _translate_parallel(proj, req, model, translator, [(c, prepare(c)) for c in chunks],
+                                       len(todo), progress, cancel, flagged, changed)
+        for chunk in chunks if not hosted else []:
+            items, history, following, by_unit, submitted = prepare(chunk)
             base = done
 
             def sub(f, stage, base=base, n=len(chunk)):
@@ -393,6 +425,32 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
             session.end()
         if own and session:
             session.close()
+
+
+def _translate_parallel(proj, req, model, translator, jobs, total, progress, cancel, flagged, changed) -> int:
+    """Hosted translators: every request is a slow CLI run, so send up to MAX_PARALLEL chunks at once.
+    Each chunk's context is the Japanese around it (plus English that is not being redone); finished
+    chunks are saved as they come back, and a failure or cancel still keeps the chunks that finished."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    done, error = 0, None
+    with ThreadPoolExecutor(max_workers=max(1, min(MAX_PARALLEL, len(jobs)))) as pool:
+        futures = {pool.submit(translator.translate, items, history, following, None, cancel): (by_unit, submitted)
+                   for _chunk, (items, history, following, by_unit, submitted) in jobs}
+        for fut in as_completed(futures):
+            by_unit, submitted = futures[fut]
+            try:
+                results = fut.result()
+            except Cancelled as exc:
+                results, error = getattr(exc, "partial", []), error or exc
+            except Exception as exc:  # keep what the other requests return; report the first failure
+                results, error = [], error or exc
+                for f in futures:
+                    f.cancel()
+            done += _save(proj, req, model, _spread(results, by_unit), submitted, flagged, changed)
+            progress(min(1.0, done / max(1, total)), f"translating with {model.label or model.id}")
+    if error is not None:
+        raise error
+    return done
 
 
 def idiom_hints(text: str, terms: list[tuple[str, str]] = ()) -> list[tuple[str, str]]:

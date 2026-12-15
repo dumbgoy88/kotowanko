@@ -357,7 +357,8 @@ class TranscribePage(QWidget):
         self.table = SegmentTable()
         self.table.setModel(self.model)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        # Shift/Ctrl+click selects several lines (to send only those to Claude/Codex); the current row is edited
+        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setAlternatingRowColors(False)
         self.table.verticalHeader().hide()
         hh = self.table.horizontalHeader()
@@ -425,6 +426,11 @@ class TranscribePage(QWidget):
                                    "literal idioms and wrong subjects. Claude/Codex send lines to their service; "
                                    "a local model keeps everything here.")
         self.polish_btn.clicked.connect(self.polish_translation)
+        self.hosted_btn = QPushButton("Claude/Codex…")
+        self.hosted_btn.setToolTip("Translate the Japanese with your installed Claude or Codex CLI: the whole "
+                                   "episode, or the lines selected in the list (Shift/Ctrl+click). Sends those "
+                                   "lines to Anthropic or OpenAI; asks first.")
+        self.hosted_btn.clicked.connect(self.translate_hosted)
         self.export_lang = QComboBox()
         self.export_lang.addItem("Japanese", "ja")
         self.export_lang.addItem("English", "en")
@@ -437,8 +443,8 @@ class TranscribePage(QWidget):
         self.export_lang.addItem("Karaoke (Japanese, ASS)", "karaoke")
         self.export_lang.addItem("Karaoke + romaji (ASS)", "karaoke+romaji")
         self.export_lang.setToolTip("Language to export")
-        for b in (self.tr_missing_btn, self.tr_line_btn, self.tr_approve_btn, self.polish_btn, self.names_btn,
-                  self.tr_unload_btn):
+        for b in (self.tr_missing_btn, self.tr_line_btn, self.tr_approve_btn, self.polish_btn, self.hosted_btn,
+                  self.names_btn, self.tr_unload_btn):
             trow.addWidget(b)
         trow.addStretch(1)
         trow.addWidget(QLabel("Export"))
@@ -1076,11 +1082,13 @@ class TranscribePage(QWidget):
         self.commit_edit(advance=False)
         from ..services import review as RV
         from .review_dialog import ReviewDialog
-        dlg = ReviewDialog(self)
+        selected = self.selected_ids()
+        dlg = ReviewDialog(self, "polish", len(selected))
         if dlg.exec() != ReviewDialog.Accepted:
             return
         reviewer, model = dlg.choice()
-        req = RV.ReviewRequest(project=self.project_path, reviewer=reviewer, model=model, target=self.target)
+        req = RV.ReviewRequest(project=self.project_path, reviewer=reviewer, model=model, target=self.target,
+                               force=dlg.forced(), segment_ids=selected if dlg.only_selected() else None)
         if self.tr_session is not None and reviewer.startswith("local:"):
             self.tr_session.close()  # one model on the GPU at a time; the translator reloads when next used
 
@@ -1089,6 +1097,30 @@ class TranscribePage(QWidget):
                     f"{r.misheard} may be misheard (flagged: N). The first draft is kept on each changed line. "
                     f"· {r.elapsed_s} s")
         self._run_job(FunctionJob(lambda progress, cancel: RV.review_project(req, progress, cancel), done), "study")
+
+    def selected_ids(self) -> list[str]:
+        """Ids of the lines selected in the list (several with Shift/Ctrl+click), in list order."""
+        rows = sorted({i.row() for i in self.table.selectionModel().selectedRows()})
+        return [self.model.segs[r].id for r in rows if 0 <= r < len(self.model.segs)]
+
+    def translate_hosted(self) -> None:
+        """Translate the Japanese with the user's Claude or Codex CLI (asks, and names the service, first)."""
+        if not self.project_path or not self.model.segs or self.running:
+            return
+        self.commit_edit(advance=False)
+        from .review_dialog import ReviewDialog
+        selected = self.selected_ids()
+        dlg = ReviewDialog(self, "translate", len(selected))
+        if dlg.exec() != ReviewDialog.Accepted:
+            return
+        name, alias = dlg.choice()
+        model = get_model(name + (f":{alias}" if alias else ""))
+        # its own session: the local translator (and its GPU memory) is left as it is
+        session = trsvc.TranslationSession(model, idle_timeout=None)
+        req = trsvc.TranslateRequest(project=self.project_path, target=self.target, model=model.id,
+                                     segment_ids=selected if dlg.only_selected() else None,
+                                     force=dlg.forced(), source_id=self.source_id)
+        self._run_job(TranslateJob(req, session), "study")
 
     def analyze_lyrics(self) -> None:
         if not self.project_path or self.running:
@@ -1376,6 +1408,8 @@ class TranscribePage(QWidget):
         self.en_editor.setEnabled(has_seg and not running)
         self.tr_line_btn.setEnabled(has_seg and not running)
         self.names_btn.setEnabled(has_segs and not running)
+        for w in (self.polish_btn, self.hosted_btn):
+            w.setEnabled(has_segs and not running)
         self.video_btn.setEnabled(has_segs and not running and self.info is not None)
         self.harder_btn.setEnabled(has_seg and not running and self.info is not None)
         self.speakers_btn.setEnabled(has_segs and not running and self.info is not None)

@@ -146,6 +146,24 @@ kotowanko review episode.koto --with claude --model opus
 The reviewer also gets the dictionary meaning of idioms, proverbs and slang found in each line (offline
 JMdict). PLaMo doesn't: it copies such notes word for word.
 
+## Translate with Claude or Codex
+
+**Claude/Codex…** (next to Polish…) has your installed `claude` or `codex` CLI translate the Japanese itself,
+instead of PLaMo. Choose **Whole episode**, or select lines in the list first (Shift+click for a range,
+Ctrl+click for single lines) and choose **Selected lines**. The dialog says what will be sent and asks you to
+confirm every time: the Japanese lines, about 20 lines around them as context (with the English you are
+keeping), the series names and the show description go to Anthropic or OpenAI under your login.
+
+Lines you wrote or approved are never changed, and Ctrl+Z undoes the whole run. The model sees a scene of up to
+60 lines per request, three requests at a time: a 24-minute episode takes about a minute with Claude Opus.
+
+```fish
+kotowanko translate episode.koto --provider claude --model opus --force   # the whole episode, replacing drafts
+kotowanko translate episode.koto --provider codex --segments ID1,ID2      # only these lines (see `segments`)
+```
+
+Without `--force`, only lines with no current translation are sent.
+
 ## Series translation memory and terms
 
 ```fish

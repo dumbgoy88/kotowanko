@@ -236,7 +236,8 @@ if os.environ["FAKE_MODE"] == "sleep":
         exe = tmp_path / name
         exe.write_text(f"#!{sys.executable}\n" + script)
         exe.chmod(0o700)
-    monkeypatch.setattr(review, "_find_cli", lambda name: str(tmp_path / name))
+    from kotowanko.translate import hosted
+    monkeypatch.setattr(hosted, "find_cli", lambda name: str(tmp_path / name))
     return record
 
 

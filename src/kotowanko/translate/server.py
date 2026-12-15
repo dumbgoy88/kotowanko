@@ -21,7 +21,7 @@ from .runtime import runtime_root
 @dataclass
 class TranslatorModel:
     id: str
-    kind: str  # "gguf" (we start llama-server) or "endpoint" (already running server)
+    kind: str  # "gguf" (we start llama-server), "endpoint" (already running server) or "cli" (hosted, see hosted.py)
     format: str  # "plamo" or "json-batch"
     gguf: str | None = None
     runtime: str = "llama.cpp-plamo"
@@ -56,7 +56,30 @@ def list_models(cfg: dict | None = None) -> list[TranslatorModel]:
     return out
 
 
+CLI_LABELS = {"claude": "Claude (Claude Code CLI; sends lines to Anthropic)",
+              "codex": "Codex (Codex CLI; sends lines to OpenAI)"}
+
+
+def hosted_model(model_id: str) -> TranslatorModel | None:
+    """``claude``, ``claude:<model>``, ``codex`` or ``codex:<model>``: the user's own CLI as translator.
+
+    Never in ``list_models`` (so never a silent default); only used when named.
+    """
+    from .hosted import HOSTED, split_id
+    parts = split_id(model_id)
+    if parts is None:
+        return None
+    name, alias = parts
+    label = CLI_LABELS[name] if not alias else CLI_LABELS[name].replace(" (", f" {alias} (", 1)
+    return TranslatorModel(id=model_id, kind="cli", format="json-batch", runtime="", context=0,
+                           remote_model=alias, license=f"hosted: {HOSTED[name]}", label=label)
+
+
 def get_model(model_id: str | None, cfg: dict | None = None) -> TranslatorModel:
+    if model_id:
+        hosted = hosted_model(model_id)
+        if hosted:
+            return hosted
     cfg = cfg or paths.load_config()
     models = list_models(cfg)
     if not models:
@@ -228,11 +251,16 @@ class ManagedServer:
         self.stop()
 
 
+CLI_BATCH = 60  # lines per hosted request (the review pass uses the same size)
+
+
 def make_translator(model: TranslatorModel, endpoint: Endpoint, target: str = "en", style: str = "natural",
                     glossary: dict | None = None, history_pairs: int = 6, context: str | None = None,
                     **kw) -> Translator:
     if model.format == "plamo":
         return PlamoTranslator(endpoint, target=target, history_pairs=history_pairs, context=context)
+    if model.kind == "cli":  # each request is a CLI run of 10–60 s: few, large batches with more context
+        kw = {"batch_size": CLI_BATCH, "after_lines": 8, **kw}
     return JsonBatchTranslator(endpoint, target=target, style=style, glossary=glossary,
                                context_lines=history_pairs, **kw)
 

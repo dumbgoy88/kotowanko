@@ -7,6 +7,11 @@
   The first draft is kept on every changed line; suspected mishearings are flagged.
   Editor: **Polish…**. Make subtitles: "Polish English with". CLI: `kotowanko review`, `subtitle --polish`.
   Claude Opus raised chrF from 43.1 to 47.1 and from 41.0 to 44.9 on two test episodes.
+- **Translate with Claude or Codex**: the whole episode or the selected lines (the list now takes
+  Shift/Ctrl+click), translated from the Japanese by your installed CLI after you confirm. Editor:
+  **Claude/Codex…**. CLI: `kotowanko translate --provider claude|codex [--model opus] [--segments …]`.
+  Claude Opus alone scored chrF 46.7 on a test episode (PLaMo 43.1, PLaMo then Opus polish 47.1).
+- A change of speaker inside one line (" / ") is now where a translation is split across subtitles.
 - Idiom, proverb and slang finder from the offline dictionary; its meanings are notes for the reviewer.
 - The cast lookup also saves the show's synopsis, as context for the reviewer.
 

@@ -69,7 +69,8 @@ and length-limited, and are only ever stored as glossary entries with `origin: "
 review and switch them off, and their own entries always win. The lookup also stores the show's synopsis
 and genres (HTML stripped, 1,200 characters at most) as context for the review pass.
 
-The review pass (`services/review.py`) is the only feature that can hand dialogue to a hosted model, and
+The review pass (`services/review.py`) and the hosted translator (model ids `claude[:model]` and `codex[:model]`,
+`translate/hosted.py`, never a default) are the only features that can hand dialogue to a hosted model, and
 only when the user starts it and names Claude or Codex. It never calls an API itself: it runs the user's
 installed CLI (`claude -p --tools "" --strict-mcp-config --setting-sources "" --no-session-persistence`, or
 `codex exec --sandbox read-only --ephemeral`) in an empty temporary folder, with the lines as JSON on stdin and

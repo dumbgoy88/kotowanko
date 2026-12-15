@@ -509,10 +509,16 @@ def cmd_translators(args) -> int:
 def cmd_translate(args) -> int:
     from .services import importer
     from .services import translate as trsvc
-    if args.provider != "local":
-        print("kotowanko: error: only --provider local is supported; Kotowanko never sends text "
-              "to hosted services", file=sys.stderr)
+    from .translate.hosted import HOSTED, HostedError
+    if args.provider not in ("local", *HOSTED):
+        print("kotowanko: error: --provider must be local, claude or codex", file=sys.stderr)
         return EXIT_USAGE
+    model_id = args.model
+    if args.provider in HOSTED:  # --model is then the CLI's own model name (opus, sonnet, …)
+        model_id = args.provider + (f":{args.model}" if args.model else "")
+        print(f"Sending the Japanese lines, series names and show description to {HOSTED[args.provider]}.",
+              file=sys.stderr)
+    segment_ids = [x.strip() for x in args.segments.split(",") if x.strip()] if args.segments else None
     src = args.input
     imported = None
     if src == "-":
@@ -528,7 +534,8 @@ def cmd_translate(args) -> int:
             raise FileNotFoundError(f"not found: {path}")
         imported = importer.import_file(path, Path(args.project) if args.project else None, args.encoding)
         project = imported.project
-    req = trsvc.TranslateRequest(project=project, target=args.target, model=args.model, style=args.style,
+    req = trsvc.TranslateRequest(project=project, target=args.target, model=model_id, style=args.style,
+                                 segment_ids=segment_ids,
                                  force=args.force, sentence_units=not args.no_sentence_units,
                                  context_lines=args.context, names=args.names, series=args.series,
                                  scene=args.scene, include_karaoke=args.include_karaoke, idioms=not args.no_idioms,
@@ -539,6 +546,9 @@ def cmd_translate(args) -> int:
     except Cancelled:
         _print(args, {"ok": False, "cancelled": True}, "cancelled (finished lines are saved)")
         return EXIT_CANCEL
+    except HostedError as exc:
+        print(f"kotowanko: {exc} (finished lines are saved)", file=sys.stderr)
+        return EXIT_ERR
     finally:
         signal.signal(signal.SIGINT, previous)
     out = res.to_json()
@@ -1274,11 +1284,16 @@ def build_parser() -> argparse.ArgumentParser:
     bn.add_argument("--overwrite", action="store_true")
     bn.set_defaults(func=cmd_burn)
 
-    tr = sub.add_parser("translate", parents=[common], help="translate a project, ASS/SSA, SRT, TXT or stdin (-) locally")
+    tr = sub.add_parser("translate", parents=[common],
+                        help="translate a project, ASS/SSA, SRT, TXT or stdin (-): locally, or with your claude/codex CLI")
     tr.add_argument("input", help="project.koto, subtitles.ass/.ssa/.srt, text.txt or - for stdin")
     tr.add_argument("--target", default="en")
-    tr.add_argument("--provider", default="local", help="only 'local' is supported")
-    tr.add_argument("--model", help="translation model id (see `models translators`)")
+    tr.add_argument("--provider", default="local", choices=["local", "claude", "codex"],
+                    help="local (default; nothing leaves the machine), or claude / codex: your installed CLI "
+                         "translates and the lines are sent to Anthropic / OpenAI")
+    tr.add_argument("--model", help="local: translation model id (see `models translators`); "
+                                    "claude/codex: the CLI's model (e.g. opus, sonnet)")
+    tr.add_argument("--segments", help="only these segment ids, comma-separated (see `segments`)")
     from .translate.providers import STYLES
     tr.add_argument("--style", default="natural", choices=list(STYLES))
     tr.add_argument("--encoding", help="override detected text encoding (e.g. cp932, euc_jp)")

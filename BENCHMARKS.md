@@ -157,6 +157,13 @@ change 18 and 9 context-only lines, which validation refused. It does not fit 16
 batches it read prompts at 51 tokens/s; without mmap and with large batches at ~2,500 tokens/s, generating at
 ~40 tokens/s on the RX 9070 XT.
 
+**Claude as the translator (`translate --provider claude --model opus --force`).** Same ep01 recognition, the
+Japanese translated by Opus directly (60-line scenes, 3 requests at a time, names, idiom notes): chrF **46.72**
+(46.68 before " / " speaker changes became the preferred split point), 333 lines in 45 s, none flagged. That is
+3.6 above PLaMo and 0.4 below PLaMo followed by the Opus polish (47.14), within window-boundary noise of it.
+Read side by side it is more natural than PLaMo and it fixed the mishearing 航海ポイント → 後悔 ("That's the part
+you regret?!"). Codex on 12 selected lines: 13 s (13 translated: one sentence continued into a 13th subtitle).
+
 ## Series names as ReazonSpeech hotwords, 2026-12-13
 
 Full ep01–02, ReazonSpeech, with hotwords ハル/ガク/ドラゴンバンク/キリカ/水樹 at score 1.5. Without hotwords the new decode

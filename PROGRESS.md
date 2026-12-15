@@ -12,8 +12,16 @@
 - Qwen3-30B-A3B tested as a local reviewer (`--fit-memory`): no gain (chrF 43.12/40.96 vs 43.07/41.01), one
   meaning reversed. Registered as `qwen3-30b-a3b`; the user decides whether to keep the 17.3 GiB file.
 
+- The user had the Qwen3 model deleted and unregistered (no gain). Commits up to 39e6da3 pushed at their request.
+- Hosted translator (user: "implement the ability to send lines or the whole Japanese raw to codex or Claude
+  cli"): `translate/hosted.py` holds the CLI runners (moved from review.py); `claude[:model]`/`codex[:model]`
+  are translator ids; 60-line batches, 3 in parallel, Japanese-only context for lines being redone.
+  GUI **Claude/Codex…** with whole episode / selected lines; the segment list is multi-select now.
+  Trillion Game ep01: Opus alone chrF 46.72 in 45 s (PLaMo 43.07, PLaMo + Opus polish 47.14).
+
 ### Exact next task
-1. Polish the user's real Kaze wo Nuke project with Claude only if they say so (it sends the lines to Anthropic).
+1. Polish or translate the user's real Kaze wo Nuke project with Claude only if they say so (the user said
+   "not yet").
 2. A local reviewer that actually helps is still open: a larger dense model would not fit 16 GB.
 
 
