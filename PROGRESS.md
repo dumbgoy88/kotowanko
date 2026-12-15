@@ -1,5 +1,20 @@
 # Progress
 
+## Session 3 — 2026-12-15: translation quality (user: "is there a way to improve the translation even further?")
+- Idiom hints to PLaMo were measured and rejected: chrF within noise and PLaMo copies glosses verbatim.
+  They now go to the review pass as notes (`japanese/idioms.py`).
+- Review pass (`services/review.py`) with the user's Claude Code / Codex CLIs or a local model. Results in
+  BENCHMARKS.md: Claude Opus +4 chrF on both episodes, Sonnet +1.3, Codex +0.6.
+- Second listen run on the user's real Kaze wo Nuke project at their request (backup in
+  `~/.local/share/kotowanko/backups/`), then translated.
+- Approved download: Qwen3-30B-A3B-Instruct-2507 Q4_K_M (17.3 GiB, Apache-2.0) as a local reviewer candidate.
+
+### Exact next task
+1. Register Qwen3-30B-A3B (`models add-translator --format json-batch --n-cpu-moe N --context 16384`), find the
+   N that fits 16 GB, and benchmark `review --with local:…` on ep01–02 against the PLaMo draft and Claude.
+2. Rebuild the AppImage.
+
+
 ## Session 2 — 2026-12-14: milestones 2–8 finished (user: "finish milestones")
 - Claude did milestones 3, 5, 6 and 7, plus the GUI for 4 and 8. Codex did 4 (dictionary backend), 2 (ASS
   translation, memory, terms) and 8 (queue) in separate checkouts, and wrote the tests. Claude reviewed and fixed

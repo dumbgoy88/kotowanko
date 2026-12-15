@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (translation quality)
+- **Polish** (second pass): a stronger model reads whole scenes and fixes the translation's mistakes:
+  wrong meaning, idioms translated word for word, wrong subject or addressee. Choose your installed Claude
+  Code or Codex CLI (sends the lines to Anthropic/OpenAI, only after you confirm) or a local model.
+  The first draft is kept on every changed line; suspected mishearings are flagged.
+  Editor: **Polish…**. Make subtitles: "Polish English with". CLI: `kotowanko review`, `subtitle --polish`.
+  Claude Opus raised chrF from 43.1 to 47.1 and from 41.0 to 44.9 on two test episodes.
+- Idiom, proverb and slang finder from the offline dictionary; its meanings are notes for the reviewer.
+- The cast lookup also saves the show's synopsis, as context for the reviewer.
+
 ## Unreleased (milestone 2, part 2)
 - Import ASS/SSA and export translated or bilingual dialogue with source
   formatting, attachments and non-dialogue events preserved. Karaoke is opt-in.
