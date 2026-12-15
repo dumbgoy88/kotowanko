@@ -66,7 +66,16 @@ the internet. It talks to `graphql.anilist.co` and runs
 only from **Names… → Look up cast online** or `kotowanko names lookup`. The request contains only the
 show title the user confirmed, or the AniList id they picked. Responses are untrusted: names are cleaned
 and length-limited, and are only ever stored as glossary entries with `origin: "online"`. The user can
-review and switch them off, and their own entries always win.
+review and switch them off, and their own entries always win. The lookup also stores the show's synopsis
+and genres (HTML stripped, 1,200 characters at most) as context for the review pass.
+
+The review pass (`services/review.py`) is the only feature that can hand dialogue to a hosted model, and
+only when the user starts it and names Claude or Codex. It never calls an API itself: it runs the user's
+installed CLI (`claude -p --tools "" --strict-mcp-config --setting-sources "" --no-session-persistence`, or
+`codex exec --sandbox read-only --ephemeral`) in an empty temporary folder, with the lines as JSON on stdin and
+a JSON schema for the answer. The prompt marks all media text as data. Answers are validated (known ids,
+non-empty, the usual line checks) before anything is written, and every change keeps the previous English as
+`review.draft`. A local instruction model on the managed llama-server is the offline alternative.
 
 ## GUI
 `gui/main_window.py` has the pages Home, Transcribe, Models and Settings. Unfinished pages

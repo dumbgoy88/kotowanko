@@ -16,10 +16,14 @@ points here, so keep the two consistent.
 - **Never write next to or over source media.** Test media is read-only.
 - Keep models, media, `*.koto` projects and generated output out of Git (see `.gitignore`).
   Scratch work goes in `scratch/`, which is ignored.
-- No network calls from the app, except two user-started actions. The cast lookup
+- No network calls from the app, except three user-started actions. The cast lookup
   (`services/cast_lookup.py`) sends only the confirmed show title to AniList. The explicit
   installers (`models get-unidic`, `dict install`, `models get-…`) download from their listed
-  sources after showing them.
+  sources after showing them. The translation review (`services/review.py`, **Polish…** or
+  `kotowanko review --with claude|codex`) runs the user's own installed `claude`/`codex` CLI, which
+  sends the episode's lines, translations, names and show description to Anthropic/OpenAI. It runs
+  only after the user picks that reviewer (the GUI also requires a consent tick each time), with the
+  CLI's tools off, in an empty folder. `--with local:<model>` keeps everything on the machine.
   Workers run with `HF_HUB_OFFLINE=1`. Ask the user before any large download, showing the source,
   license, size and disk/RAM estimate.
 - Never present fixtures or synthetic output as recognition results.

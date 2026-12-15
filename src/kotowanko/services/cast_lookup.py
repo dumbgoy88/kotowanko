@@ -26,7 +26,7 @@ TIMEOUT = 20
 _SEARCH = """query ($search: String) { Page(perPage: 8) { media(search: $search, type: ANIME) {
   id title { romaji english native } format seasonYear episodes siteUrl } } }"""
 _CHARS = """query ($id: Int, $page: Int) { Media(id: $id, type: ANIME) {
-  id title { romaji english native } siteUrl
+  id title { romaji english native } siteUrl description(asHtml: false) genres
   characters(page: $page, perPage: 50, sort: [ROLE, RELEVANCE]) { pageInfo { hasNextPage }
     edges { role node { siteUrl name { full native first last alternative } } } } } }"""
 
@@ -45,6 +45,8 @@ class Show:
     year: int | None = None
     episodes: int | None = None
     url: str = ""
+    description: str = ""  # synopsis, plain text: context for the review pass (services/review.py)
+    genres: list = field(default_factory=list)
 
     def label(self) -> str:
         names = " / ".join(dict.fromkeys(t for t in (self.english, self.romaji, self.native) if t))
@@ -72,6 +74,22 @@ def _clean(text, limit: int = 40) -> str:
         return ""
     text = _CTRL.sub("", text).strip()
     return text if len(text) <= limit else ""
+
+
+_TAGS = re.compile(r"<[^>]*>")
+_SOURCE_NOTE = re.compile(r"\(\s*Source:[^)]*\)\s*$", re.I)
+
+
+def _synopsis(text, limit: int = 1200) -> str:
+    """Untrusted synopsis: plain text, no markup or control characters, bounded."""
+    if not isinstance(text, str):
+        return ""
+    text = _TAGS.sub(" ", text.replace("<br>", "\n"))
+    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text)
+    text = _SOURCE_NOTE.sub("", re.sub(r"[ \t]+", " ", text)).strip()
+    if len(text) > limit:
+        text = text[:limit].rsplit(" ", 1)[0] + "…"
+    return text
 
 
 def _post(query: str, variables: dict) -> dict:
@@ -114,7 +132,9 @@ def characters(show_id: int, max_pages: int = 6) -> tuple[Show, list[Character]]
         media = _post(_CHARS, {"id": int(show_id), "page": page}).get("Media") or {}
         t = media.get("title") or {}
         show = Show(int(show_id), _clean(t.get("romaji"), 200), _clean(t.get("english"), 200),
-                    _clean(t.get("native"), 200), url=_clean(media.get("siteUrl"), 200))
+                    _clean(t.get("native"), 200), url=_clean(media.get("siteUrl"), 200),
+                    description=_synopsis(media.get("description")),
+                    genres=[g for g in (_clean(x, 30) for x in media.get("genres") or []) if g][:8])
         conn = media.get("characters") or {}
         for edge in conn.get("edges") or []:
             node = edge.get("node") or {}
@@ -246,5 +266,6 @@ def import_cast(series: str, show_id: int) -> tuple[G.Glossary, Show, int]:
     show, chars = characters(show_id)
     entries = entries_from_cast(show, chars)
     g = G.apply_online(series, entries, {"source": "AniList", "id": show.id, "title": show.label(), "url": show.url,
-                                         "characters": len(chars)})
+                                         "characters": len(chars), "description": show.description,
+                                         "genres": show.genres})
     return g, show, len(entries)

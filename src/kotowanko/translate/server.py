@@ -30,6 +30,7 @@ class TranslatorModel:
     remote_model: str | None = None
     license: str = "check model card"
     label: str = ""
+    n_cpu_moe: int = 0  # MoE models bigger than VRAM: keep the expert weights of the first N layers in RAM
 
     def to_json(self) -> dict:
         d = asdict(self)
@@ -174,6 +175,8 @@ class ManagedServer:
             cmd.append("--no-prefill-assistant")
         if dev:
             cmd += ["--device", dev, "-ngl", "999"]
+            if self.model.n_cpu_moe > 0:
+                cmd += ["--n-cpu-moe", str(int(self.model.n_cpu_moe))]
         else:
             cmd += ["-ngl", "0"]
         before = vram_used_mib()

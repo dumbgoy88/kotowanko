@@ -118,6 +118,37 @@ noisier recognition. The scene note was within noise, so it is off by default (`
 byte-identical to the chat template when there is no glossary or context. On 40 lines, 3 outputs still differed:
 repeated requests gave identical text, so the differences were GPU nondeterminism from prompt-cache reuse.
 
+## Idiom hints and the review pass, 2026-12-15
+
+Same ReazonSpeech recognition of Trillion Game ep01–02 as above, translated by PLaMo with `--names use`
+(the baseline below differs slightly from earlier tables because of GPU nondeterminism and newer code). chrF
+against the embedded English track in 30 s windows. Scratch copies: `scratch/idioms/`.
+
+**Idiom hints to PLaMo (JMdict idiom/proverb/yojijukugo/slang meanings in the PFML3 glossary).** chrF 43.07 →
+43.16 (ep01) and 41.01 → 41.22 (ep02): noise. Only 3 hint lines per episode on this drama, 11 over ep01, ep02
+and the Kaze wo Nuke OVA. PLaMo copied the hint wording into the subtitle in 4 of the 11 ("goddamn idiot;
+moron", "He's to lead;", "take off your hat to me"), and helped clearly once (お祈りメール → rejection emails).
+So hints are **not** given to PLaMo; they go to the review pass. JMdict "expressions" were also tried and
+dropped: their first gloss is often the wrong sense (そういう → "which reminds me", 三番 → "toilet").
+
+**Review pass (`kotowanko review`).** The reviewer sees scenes of 60 lines with 8 lines of context either
+side, the names glossary and idiom notes, and returns only the lines it changes.
+
+| Reviewer | ep01 chrF | ep02 chrF | Lines changed ep01 / ep02 | Flagged as misheard | Time / episode |
+|---|---:|---:|---:|---:|---:|
+| none (PLaMo draft) | 43.07 | 41.01 | — | — | — |
+| Claude Opus 5.5 (CLI default) | **47.14** | **44.90** | 99 / 107 | 26 / 16 | ~55 s |
+| Claude Sonnet 5.5 | 44.28 | 42.53 | 29 / 39 | 7 / 9 | 22–36 s |
+| Codex (CLI default) | 43.68 | — | 120 | 24 | ~150 s |
+
+Opus raised chrF in 27 of 42 windows on ep01 (lower in 6) and 26 of 43 on ep02 (lower in 9). The lower
+windows read as boundary effects (a sentence re-split across subtitles moves words into the neighbouring
+window) or equally good rewording, not new errors. Typical fixes: 開廷式 "court opening ceremony" → the
+new-employee ceremony (a mishearing it flagged), やめてきた "left" → "quit", 両輪/片輪 rendered as the
+two-wheels metaphor, お祈りメール → "rejection emails", 身重 "heavily pregnant" → "too big to move".
+Without the rule "keep each line's meaning in that line", Codex moved words between neighbouring subtitles
+and scored 41.79; with it, 43.68. Opus was unaffected by the rule (46.90 → 47.14).
+
 ## Series names as ReazonSpeech hotwords, 2026-12-13
 
 Full ep01–02, ReazonSpeech, with hotwords ハル/ガク/ドラゴンバンク/キリカ/水樹 at score 1.5. Without hotwords the new decode

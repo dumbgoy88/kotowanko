@@ -121,6 +121,31 @@ tags and line breaks when editing translations. If they are missing or out
 of order, export keeps the original event and reports the line number.
 Check export details for these fallbacks even when verification succeeds.
 
+## Polish the translation (second pass)
+
+PLaMo translates a few lines at a time and can't follow instructions, so it sometimes translates idioms word
+for word, loses who is talking to whom, or misreads a line. **Polish…** (next to Translate missing) gives the
+whole episode to a stronger model that reads scenes in context and fixes only what is wrong.
+
+- **Claude** or **Codex** use your own installed `claude` / `codex` CLI and its login. The episode's Japanese
+  lines, their English, the series names and the show description are sent to Anthropic or OpenAI, so the
+  dialog asks you to confirm every time. The CLI runs with no tools in an empty folder.
+- **Local** uses an instruction model on this computer (register one with `models add-translator
+  --format json-batch`). Nothing leaves the machine.
+
+Lines you wrote, approved or that were spoken in English are never changed. Each changed line shows
+"polished by … · first draft: …" under the English box, so you can compare and undo (Ctrl+Z undoes the whole
+pass). Lines where the reviewer thinks the Japanese was misheard are flagged; press **N** to step through
+them. Running it again only sends lines that changed since.
+
+```fish
+kotowanko review episode.koto --with claude            # or --with codex, --with local:<model id>
+kotowanko review episode.koto --with claude --model opus
+```
+
+The reviewer also gets the dictionary meaning of idioms, proverbs and slang found in each line (offline
+JMdict). PLaMo doesn't: it copies such notes word for word.
+
 ## Series translation memory and terms
 
 ```fish

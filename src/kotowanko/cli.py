@@ -397,6 +397,35 @@ def cmd_second_listen(args) -> int:
     return EXIT_OK
 
 
+def cmd_review(args) -> int:
+    from dataclasses import asdict
+    from .services import review
+    if args.reviewer in review.HOSTED:
+        print(f"Sending the project's Japanese lines and translations to {review.HOSTED[args.reviewer]}.",
+              file=sys.stderr)
+    req = review.ReviewRequest(project=Path(args.project), reviewer=args.reviewer, model=args.model,
+                               force=args.force, series=args.series, parallel=args.parallel)
+    cancel, previous = _cancel_on_sigint()
+    try:
+        res = review.review_project(req, _progress_printer(args), cancel)
+    except review.Cancelled:
+        return EXIT_CANCEL
+    except review.ReviewError as exc:
+        print(f"kotowanko: {exc}", file=sys.stderr)
+        return EXIT_ERR
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    lines = [f"{res.reviewed} line(s) reviewed by {res.reviewer} in {res.requests} request(s) · {res.elapsed_s} s",
+             f"changed {res.changed}, possibly misheard {res.misheard} (flagged: N in the editor)"
+             + (f", {len(res.rejected)} suggestion(s) refused by validation" if res.rejected else "")]
+    for c in res.changes:
+        lines += [f"  {c['ja']}", f"    - {c['before']}", f"    + {c['after']}   ({c['reason']})"]
+    data = asdict(res)
+    data["project"] = str(res.project)
+    _print(args, data, "\n".join(lines))
+    return EXIT_OK
+
+
 def cmd_segments(args) -> int:
     with Project.open(args.project) as proj:
         segs = proj.segments()
@@ -447,7 +476,8 @@ def cmd_add_translator(args) -> int:
     m = TranslatorModel(id=args.id, kind="gguf" if args.gguf else "endpoint", format=args.format,
                         gguf=str(Path(args.gguf).resolve()) if args.gguf else None, runtime=args.runtime,
                         context=args.context, url=args.url, remote_model=args.remote_model,
-                        license=args.license or "check model card", label=args.label or args.id)
+                        license=args.license or "check model card", label=args.label or args.id,
+                        n_cpu_moe=args.n_cpu_moe)
     if m.gguf and not Path(m.gguf).is_file():
         raise FileNotFoundError(m.gguf)
     if m.url:
@@ -501,7 +531,7 @@ def cmd_translate(args) -> int:
     req = trsvc.TranslateRequest(project=project, target=args.target, model=args.model, style=args.style,
                                  force=args.force, sentence_units=not args.no_sentence_units,
                                  context_lines=args.context, names=args.names, series=args.series,
-                                 scene=args.scene, include_karaoke=args.include_karaoke,
+                                 scene=args.scene, include_karaoke=args.include_karaoke, idioms=not args.no_idioms,
                                  source_id=imported.source_id if imported else None)
     cancel, previous = _cancel_on_sigint()
     try:
@@ -826,6 +856,11 @@ def _run_subtitle_jobs(args, files: list[Path], languages: list[str]) -> int:
     session = None
     if any(l not in ("ja", "romaji", "hiragana", "katakana", "furigana") for l in languages):
         session = trsvc.TranslationSession(get_model(args.model))
+    polish = getattr(args, "polish", None)
+    if polish:
+        from .services import review as _review
+        if polish in _review.HOSTED:
+            print(f"Polishing sends each episode's lines to {_review.HOSTED[polish]}.", file=sys.stderr)
     cancel, previous = _cancel_on_sigint()
     results, failures = [], []
 
@@ -833,7 +868,8 @@ def _run_subtitle_jobs(args, files: list[Path], languages: list[str]) -> int:
         return pipeline.SubtitleJob(media=f, target=args.target, languages=tuple(languages), preset=args.preset,
                                     output_dir=Path(args.output_dir) if args.output_dir else None,
                                     overwrite=args.overwrite, stream_index=args.stream, recognise=recognise,
-                                    names=getattr(args, "names", "auto"))
+                                    names=getattr(args, "names", "auto"), review=getattr(args, "polish", None) or "",
+                                    review_model=getattr(args, "polish_model", None))
     try:
         recognise = "always" if args.redo_recognition else "if-needed"
         if session and len(files) > 1 and getattr(args, "names", "auto") == "auto":
@@ -872,6 +908,11 @@ def _run_subtitle_jobs(args, files: list[Path], languages: list[str]) -> int:
             results.append(r)
             if not args.json:
                 _show_subtitles(r.files, r.timings)
+                rv = r.backend.get("review")
+                if rv:
+                    print(f"  polish    {rv['reviewer']}: " + (f"failed ({rv['error']}); the unpolished subtitles were "
+                          "written" if rv.get("error") else f"changed {rv['changed']} line(s), {rv['misheard']} "
+                          "possibly misheard (flagged)"), file=sys.stderr)
     finally:
         signal.signal(signal.SIGINT, previous)
         if session:
@@ -1102,6 +1143,8 @@ def build_parser() -> argparse.ArgumentParser:
     ma.add_argument("--format", choices=["plamo", "json-batch"], default="json-batch")
     ma.add_argument("--runtime", default="llama.cpp-plamo")
     ma.add_argument("--context", type=int, default=8192)
+    ma.add_argument("--n-cpu-moe", type=int, default=0,
+                    help="MoE models larger than VRAM: keep the expert weights of the first N layers in RAM")
     ma.add_argument("--license")
     ma.add_argument("--label")
     ma.add_argument("--default", action="store_true")
@@ -1170,6 +1213,18 @@ def build_parser() -> argparse.ArgumentParser:
     sl.add_argument("project")
     sl.set_defaults(func=cmd_second_listen)
 
+    rv = sub.add_parser("review", parents=[common],
+                        help="second pass: a stronger model fixes mistranslations and literal idioms "
+                             "(claude/codex send lines to Anthropic/OpenAI through your installed CLI)")
+    rv.add_argument("project")
+    rv.add_argument("--with", dest="reviewer", required=True,
+                    help="claude | codex | local:<model id> (see `models translators`)")
+    rv.add_argument("--model", help="model for the CLI, e.g. opus or sonnet (default: the CLI's own setting)")
+    rv.add_argument("--force", action="store_true", help="review lines this reviewer already reviewed")
+    rv.add_argument("--series", help="series for names and show description (default: from the file name)")
+    rv.add_argument("--parallel", type=int, default=3, help="requests at once for claude/codex (default 3)")
+    rv.set_defaults(func=cmd_review)
+
     dz = sub.add_parser("diarize", parents=[common], help="label lines by speaker (who speaks when; heuristic)")
     dz.add_argument("project")
     dz.add_argument("--speakers", type=int, help="number of speakers if you know it")
@@ -1236,6 +1291,8 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--series", help="series this project belongs to (default: from the media file name)")
     tr.add_argument("--scene", help="optional note for the translator about the setting (PLaMo context), "
                                     "e.g. 'TV drama about two friends founding a startup'")
+    tr.add_argument("--no-idioms", action="store_true",
+                    help="do not give the translator the dictionary meaning of idioms and set phrases in a line")
     tr.add_argument("--export", action="append", choices=list(export_svc.FORMATS))
     tr.add_argument("--output", help="explicit output file (single export)")
     tr.add_argument("--output-dir")
@@ -1325,6 +1382,10 @@ def build_parser() -> argparse.ArgumentParser:
                        help="recognise again even if a project exists (edited lines are still kept)")
         a.add_argument("--names", default="auto", choices=["auto", "use", "off"],
                        help="series name glossary: auto = build from all episodes and use (default)")
+        a.add_argument("--polish", metavar="REVIEWER",
+                       help="after translating, polish with claude | codex | local:<model id> (claude/codex send "
+                            "each episode's lines to Anthropic/OpenAI through your installed CLI)")
+        a.add_argument("--polish-model", help="model for the polishing CLI, e.g. opus")
 
     su = sub.add_parser("subtitle", parents=[common],
                         help="media → recognised, translated, verified subtitle files in one step")

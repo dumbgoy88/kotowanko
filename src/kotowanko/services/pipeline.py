@@ -39,6 +39,10 @@ class SubtitleJob:
     context_lines: int = 20
     names: str = "auto"  # series name glossary: auto | use | off
     second_listen: bool = True  # catch missed speech and English after recognition
+    # polish the translation with a second-pass reviewer (services/review.py): "" off, "claude", "codex"
+    # (both send lines to a hosted service: only ever set from an explicit user choice) or "local:<model id>"
+    review: str = ""
+    review_model: str | None = None
 
 
 @dataclass
@@ -50,6 +54,7 @@ class SubtitleResult:
     lines: int = 0
     translated: int = 0
     flagged_translation: int = 0
+    polished: int = 0  # lines the reviewer changed
     timings: dict = field(default_factory=dict)
     backend: dict = field(default_factory=dict)
 
@@ -227,6 +232,21 @@ def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
         res.flagged_translation = len(tr.flagged)
         res.backend["translation"] = tr.backend
         res.timings["translate_s"] = round(time.monotonic() - t1, 1)
+        if job.review and job.target == "en":
+            from . import review as rv
+            t3 = time.monotonic()
+            if job.review.startswith("local:") and session is not None:
+                session.close()  # one model on the GPU at a time; reloads for the next episode
+            try:
+                rr = rv.review_project(rv.ReviewRequest(project=project, reviewer=job.review, model=job.review_model,
+                                                        target=job.target),
+                                       lambda f, s: progress(0.97 + 0.01 * f, f"polishing: {s}"), cancel)
+                res.polished = rr.changed
+                res.backend["review"] = {"reviewer": rr.reviewer, "changed": rr.changed, "misheard": rr.misheard,
+                                         "reviewed": rr.reviewed}
+            except rv.ReviewError as exc:  # the draft subtitles are still good: export them, report the error
+                res.backend["review"] = {"reviewer": job.review, "error": str(exc)}
+            res.timings["review_s"] = round(time.monotonic() - t3, 1)
     progress(0.98, "writing subtitles")
     with Project.open(project) as p:
         sources = p.sources()

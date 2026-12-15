@@ -93,9 +93,11 @@ class SubtitleBatchJob(QObject):
     file_failed = Signal(str, str)
     finished = Signal(bool)  # cancelled?
 
-    def __init__(self, files: list[Path], languages: tuple[str, ...], overwrite: bool):
+    def __init__(self, files: list[Path], languages: tuple[str, ...], overwrite: bool,
+                 review: str = "", review_model: str | None = None):
         super().__init__()
         self.files, self.languages, self.overwrite = files, languages, overwrite
+        self.review, self.review_model = review, review_model
         self.cancel = threading.Event()
 
     @staticmethod
@@ -121,7 +123,10 @@ class SubtitleBatchJob(QObject):
                     return
             q = Queue()
             try:
-                added = q.add(self.files, {"languages": tuple(self.languages), "overwrite": self.overwrite})
+                opts = {"languages": tuple(self.languages), "overwrite": self.overwrite}
+                if self.review:
+                    opts.update(review=self.review, review_model=self.review_model)
+                added = q.add(self.files, opts)
             except Exception as exc:
                 for f in self.files:
                     self.file_failed.emit(str(f), f"{type(exc).__name__}: {exc}")
@@ -415,6 +420,11 @@ class TranscribePage(QWidget):
         self.names_btn.setToolTip("Character and other names found in this series; the translator keeps "
                                   "their spelling consistent")
         self.names_btn.clicked.connect(self.edit_names)
+        self.polish_btn = QPushButton("Polish…")
+        self.polish_btn.setToolTip("Second pass: a stronger model reads whole scenes and fixes mistranslations, "
+                                   "literal idioms and wrong subjects. Claude/Codex send lines to their service; "
+                                   "a local model keeps everything here.")
+        self.polish_btn.clicked.connect(self.polish_translation)
         self.export_lang = QComboBox()
         self.export_lang.addItem("Japanese", "ja")
         self.export_lang.addItem("English", "en")
@@ -427,7 +437,8 @@ class TranscribePage(QWidget):
         self.export_lang.addItem("Karaoke (Japanese, ASS)", "karaoke")
         self.export_lang.addItem("Karaoke + romaji (ASS)", "karaoke+romaji")
         self.export_lang.setToolTip("Language to export")
-        for b in (self.tr_missing_btn, self.tr_line_btn, self.tr_approve_btn, self.names_btn, self.tr_unload_btn):
+        for b in (self.tr_missing_btn, self.tr_line_btn, self.tr_approve_btn, self.polish_btn, self.names_btn,
+                  self.tr_unload_btn):
             trow.addWidget(b)
         trow.addStretch(1)
         trow.addWidget(QLabel("Export"))
@@ -798,6 +809,10 @@ class TranscribePage(QWidget):
                 bits.append("⟳ stale: Japanese changed since")
             for pr in tr.get("problems") or []:
                 bits.append("⚑ " + pr)
+            rev = tr.get("review") or {}
+            if rev.get("draft") and rev.get("text") == tr.get("text") or (rev.get("draft") and tr.get("unit_text")):
+                bits.append(f"polished by {rev.get('by')}: {rev.get('reason', '')}")
+                bits.append(f"first draft: {rev['draft']}")
             self.en_label.setText(" · ".join(bits))
         self.editor.blockSignals(False)
         self.en_editor.blockSignals(False)
@@ -1054,6 +1069,26 @@ class TranscribePage(QWidget):
                                   lambda r: (f"Second listen: added {r.added} missed line(s), fixed {r.replaced} thin "
                                              f"line(s) ({r.english} English), ignored {r.skipped_noise} noise. "
                                              "They are flagged: press N to review.")), "listen")
+
+    def polish_translation(self) -> None:
+        if not self.project_path or self.running:
+            return
+        self.commit_edit(advance=False)
+        from ..services import review as RV
+        from .review_dialog import ReviewDialog
+        dlg = ReviewDialog(self)
+        if dlg.exec() != ReviewDialog.Accepted:
+            return
+        reviewer, model = dlg.choice()
+        req = RV.ReviewRequest(project=self.project_path, reviewer=reviewer, model=model, target=self.target)
+        if self.tr_session is not None and reviewer.startswith("local:"):
+            self.tr_session.close()  # one model on the GPU at a time; the translator reloads when next used
+
+        def done(r):
+            return (f"Polished with {r.reviewer}: changed {r.changed} of {r.reviewed} line(s); "
+                    f"{r.misheard} may be misheard (flagged: N). The first draft is kept on each changed line. "
+                    f"· {r.elapsed_s} s")
+        self._run_job(FunctionJob(lambda progress, cancel: RV.review_project(req, progress, cancel), done), "study")
 
     def analyze_lyrics(self) -> None:
         if not self.project_path or self.running:
@@ -1417,6 +1452,17 @@ class HomePage(QWidget):
         langs.addWidget(self.overwrite_cb)
         langs.addStretch(1)
         bl.addLayout(langs)
+        prow = QHBoxLayout()
+        prow.addWidget(QLabel("Polish English with"))
+        self.polish = QComboBox()
+        self.polish.setToolTip("After translating, a stronger model reads each episode and fixes mistranslations "
+                               "and literal idioms (see Polish… in the editor). Claude and Codex send the lines to "
+                               "Anthropic / OpenAI through your installed CLI.")
+        self._fill_polish()
+        self.polish.activated.connect(self._polish_chosen)
+        prow.addWidget(self.polish)
+        prow.addStretch(1)
+        bl.addLayout(prow)
         brow = QHBoxLayout()
         self.go_btn = QPushButton("🎬  Make subtitles…")
         self.go_btn.setObjectName("primary")
@@ -1459,6 +1505,40 @@ class HomePage(QWidget):
         self.refresh()
 
     # -- one-step subtitles -------------------------------------------------------------
+    def _fill_polish(self) -> None:
+        from ..services import review as RV
+        found = RV.available()
+        self.polish.addItem("nobody (PLaMo only)", "")
+        if found.get("claude"):
+            self.polish.addItem("Claude Opus (sends lines to Anthropic)", "claude|opus")
+        if found.get("codex"):
+            self.polish.addItem("Codex (sends lines to OpenAI)", "codex|")
+        try:
+            from ..translate.server import list_models
+            for m in list_models():
+                if m.format != "plamo":
+                    self.polish.addItem(f"local: {m.label or m.id}", f"local:{m.id}|")
+        except Exception:
+            pass
+        i = self.polish.findData(self.settings.value("oneclick_polish", "", type=str))
+        self.polish.setCurrentIndex(max(0, i))
+
+    def _polish_chosen(self, _index: int) -> None:
+        value = self.polish.currentData() or ""
+        name = value.split("|")[0]
+        from ..services import review as RV
+        if name in RV.HOSTED:
+            ok = QMessageBox.question(
+                self, "Polish with a hosted model",
+                f"From now on, every episode you make subtitles for here will have its Japanese lines, their "
+                f"English, the series names and the show description sent to {RV.HOSTED[name]}, under your own "
+                "login and quota. You can switch this back to “nobody” at any time.\n\nTurn it on?")
+            if ok != QMessageBox.Yes:
+                self.polish.setCurrentIndex(max(0, self.polish.findData(
+                    self.settings.value("oneclick_polish", "", type=str))))
+                return
+        self.settings.setValue("oneclick_polish", value)
+
     def choose_and_run(self) -> None:
         langs = tuple(c for c, cb in self.lang_boxes.items() if cb.isChecked())
         if not langs:
@@ -1472,7 +1552,8 @@ class HomePage(QWidget):
 
     def run(self, files: list[Path], langs: tuple[str, ...]) -> None:
         self.files = files
-        self.job = SubtitleBatchJob(files, langs, self.overwrite_cb.isChecked())
+        reviewer, _, review_model = (self.polish.currentData() or "").partition("|")
+        self.job = SubtitleBatchJob(files, langs, self.overwrite_cb.isChecked(), reviewer, review_model or None)
         self.thread = QThread(self)
         self.job.moveToThread(self.thread)
         self.thread.started.connect(self.job.run)

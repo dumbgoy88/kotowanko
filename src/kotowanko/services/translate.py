@@ -43,6 +43,7 @@ class TranslateRequest:
     series: str | None = None  # override the series the project belongs to
     include_karaoke: bool = False
     scene: str | None = None  # optional PLaMo context note (who/where), e.g. "drama about two founders"
+    idioms: bool = True  # give the translator the meaning of idioms/set phrases found in a line (offline JMdict)
 
 
 @dataclass
@@ -343,6 +344,9 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
         ep = session.ensure()
         translator = make_translator(model, ep, req.target, req.style, req.glossary,
                                      history_pairs=req.context_lines, context=req.scene)
+        # PLaMo copies glossary wording verbatim ("goddamn idiot; moron"), so idiom meanings only go to
+        # instruction-following translators; for PLaMo they are used by the review pass (services/review.py)
+        use_hints = req.idioms and req.target == "en" and model.format != "plamo"
         index = {s.id: i for i, s in enumerate(segs)}
         done = 0
         # group consecutive lines so each chunk carries neighbouring context
@@ -365,8 +369,9 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
                 # Both providers protect inline formatting before constructing their prompts.
                 tagged = u[0].formatting.get("ass_text")
                 body = tagged if tagged and visible_text(tagged) == text else text
-                items.append(Item(u[0].id, body, u[0].speaker,
-                                  _glossary.terms_for_line(name_entries, text) if name_entries else []))
+                terms = _glossary.terms_for_line(name_entries, text) if name_entries else []
+                items.append(Item(u[0].id, body, u[0].speaker, terms,
+                                  idiom_hints(text, terms) if use_hints else []))
             submitted = {s.id: s.text_ja for s in chunk}
             base = done
 
@@ -388,6 +393,17 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
             session.end()
         if own and session:
             session.close()
+
+
+def idiom_hints(text: str, terms: list[tuple[str, str]] = ()) -> list[tuple[str, str]]:
+    """(words in the line, meaning) for idioms and set phrases; names already in ``terms`` win."""
+    from ..japanese import idioms
+    try:
+        found = idioms.find(text)
+    except Exception:  # hints are optional: a broken dictionary must never block translation
+        return []
+    named = [a for a, _ in terms]
+    return [(h.surface, h.meaning) for h in found if not any(h.surface in n or n in h.surface for n in named)]
 
 
 def _name_glossary(proj: Project, req: TranslateRequest) -> tuple[list, str | None]:

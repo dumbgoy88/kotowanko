@@ -120,6 +120,8 @@ class Item:
     text: str
     speaker: str | None = None
     terms: list[tuple[str, str]] = field(default_factory=list)  # glossary entries that occur in this line
+    # idioms / set phrases in this line with their meaning (japanese/idioms.py): guidance, not fixed wording
+    hints: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -213,7 +215,7 @@ class PlamoTranslator(Translator):
             attempts, problems, text = 0, [], ""
             for use_hist in (True, False):  # retry once without context if validation fails
                 attempts += 1
-                raw = self._one(p.body, hist if use_hist else [], it.terms)
+                raw = self._one(p.body, hist if use_hist else [], list(it.terms) + list(it.hints))
                 text, tok_problems = restore(p, raw)
                 problems = check_line(it.text, text, self.target) + tok_problems
                 if not problems:
@@ -274,11 +276,16 @@ class JsonBatchTranslator(Translator):
         self.context_lines = context_lines
         self.json_mode = json_mode  # grammar-constrained JSON (llama-server, Ollama); dropped if refused
 
-    def system_prompt(self, extra: dict[str, str] | None = None) -> str:
+    def system_prompt(self, extra: dict[str, str] | None = None, hints: dict[str, str] | None = None) -> str:
         gl = ""
         terms = {**(extra or {}), **self.glossary}
         if terms:
             gl = "- Glossary (use these renderings):\n" + "\n".join(f"  {k} → {v}" for k, v in terms.items())
+        if hints:
+            gl += ("\n- Idioms and set phrases in these lines, with their dictionary meaning. Translate the meaning "
+                   "naturally, the way a native speaker would say it; do not copy the gloss word for word, and "
+                   "ignore a note if the words are meant literally here:\n"
+                   + "\n".join(f"  {k}: {v}" for k, v in hints.items()))
         return self.template.format(
             target_name={"en": "English"}.get(self.target, self.target),
             style=STYLES.get(self.style, self.style),
@@ -302,7 +309,8 @@ class JsonBatchTranslator(Translator):
             "context_after": after[:3],
         }
         extra = {a: b for it, _p in batch for a, b in it.terms}
-        msgs = [{"role": "system", "content": self.system_prompt(extra)},
+        hints = {a: b for it, _p in batch for a, b in it.hints}
+        msgs = [{"role": "system", "content": self.system_prompt(extra, hints)},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
         params = {"temperature": self.temperature, "max_tokens": 256 + 128 * len(batch)}
         if self.json_mode:
