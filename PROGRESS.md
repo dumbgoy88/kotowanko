@@ -9,10 +9,12 @@
   `~/.local/share/kotowanko/backups/`), then translated.
 - Approved download: Qwen3-30B-A3B-Instruct-2507 Q4_K_M (17.3 GiB, Apache-2.0) as a local reviewer candidate.
 
+- Qwen3-30B-A3B tested as a local reviewer (`--fit-memory`): no gain (chrF 43.12/40.96 vs 43.07/41.01), one
+  meaning reversed. Registered as `qwen3-30b-a3b`; the user decides whether to keep the 17.3 GiB file.
+
 ### Exact next task
-1. Register Qwen3-30B-A3B (`models add-translator --format json-batch --n-cpu-moe N --context 16384`), find the
-   N that fits 16 GB, and benchmark `review --with local:…` on ep01–02 against the PLaMo draft and Claude.
-2. Rebuild the AppImage.
+1. Polish the user's real Kaze wo Nuke project with Claude only if they say so (it sends the lines to Anthropic).
+2. A local reviewer that actually helps is still open: a larger dense model would not fit 16 GB.
 
 
 ## Session 2 — 2026-12-14: milestones 2–8 finished (user: "finish milestones")

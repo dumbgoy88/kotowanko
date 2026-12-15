@@ -477,7 +477,7 @@ def cmd_add_translator(args) -> int:
                         gguf=str(Path(args.gguf).resolve()) if args.gguf else None, runtime=args.runtime,
                         context=args.context, url=args.url, remote_model=args.remote_model,
                         license=args.license or "check model card", label=args.label or args.id,
-                        n_cpu_moe=args.n_cpu_moe)
+                        n_cpu_moe=args.n_cpu_moe, fit_memory=args.fit_memory)
     if m.gguf and not Path(m.gguf).is_file():
         raise FileNotFoundError(m.gguf)
     if m.url:
@@ -1145,6 +1145,8 @@ def build_parser() -> argparse.ArgumentParser:
     ma.add_argument("--context", type=int, default=8192)
     ma.add_argument("--n-cpu-moe", type=int, default=0,
                     help="MoE models larger than VRAM: keep the expert weights of the first N layers in RAM")
+    ma.add_argument("--fit-memory", action="store_true",
+                    help="model larger than free VRAM: put what fits on the GPU and the rest in RAM (automatic)")
     ma.add_argument("--license")
     ma.add_argument("--label")
     ma.add_argument("--default", action="store_true")

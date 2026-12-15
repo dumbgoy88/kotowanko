@@ -31,6 +31,10 @@ class TranslatorModel:
     license: str = "check model card"
     label: str = ""
     n_cpu_moe: int = 0  # MoE models bigger than VRAM: keep the expert weights of the first N layers in RAM
+    # models bigger than free VRAM: let llama-server put as much as fits on the GPU and the rest in RAM
+    # (--fit). Loaded without mmap and with large batches: prompt reading went from 51 to ~2,500 tokens/s
+    # for Qwen3-30B-A3B on a 16 GB card.
+    fit_memory: bool = False
 
     def to_json(self) -> dict:
         d = asdict(self)
@@ -173,7 +177,9 @@ class ManagedServer:
                "--no-webui", "--flash-attn", "on"]
         if self.model.format == "plamo":
             cmd.append("--no-prefill-assistant")
-        if dev:
+        if dev and self.model.fit_memory:
+            cmd += ["--device", dev, "--fit", "on", "--load-mode", "none", "-b", "2048", "-ub", "2048"]
+        elif dev:
             cmd += ["--device", dev, "-ngl", "999"]
             if self.model.n_cpu_moe > 0:
                 cmd += ["--n-cpu-moe", str(int(self.model.n_cpu_moe))]

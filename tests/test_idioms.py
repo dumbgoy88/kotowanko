@@ -142,3 +142,30 @@ def test_managed_server_cpu_moe(tmp_path, monkeypatch, device, layers, expected)
         assert cmd[cmd.index("--n-cpu-moe") + 1] == str(layers)
     else:
         assert "--n-cpu-moe" not in cmd
+
+
+@pytest.mark.parametrize("device, fit", [("Vulkan0", True), ("Vulkan0", False), (None, True)])
+def test_managed_server_fit_memory(tmp_path, monkeypatch, device, fit):
+    weights = tmp_path / "model.gguf"
+    weights.touch()
+    model = server.TranslatorModel("fake", "gguf", "json-batch", gguf=str(weights), fit_memory=fit, n_cpu_moe=4)
+    exe = tmp_path / model.runtime / "llama-server"
+    exe.parent.mkdir()
+    exe.touch(mode=0o700)
+    commands = []
+    monkeypatch.setattr(server, "runtime_root", lambda: tmp_path)
+    monkeypatch.setattr(server, "pick_device", lambda *args: (device, "fixture"))
+    monkeypatch.setattr(server, "_free_port", lambda: 12345)
+    monkeypatch.setattr(server, "vram_used_mib", lambda: None)
+    monkeypatch.setattr(server, "_spawn", lambda cmd, **kw: commands.append(cmd))
+    monkeypatch.setattr(server, "wait_ready", lambda *args, **kw: None)
+    server.ManagedServer(model).start()
+    cmd, = commands
+    if device and fit:
+        # llama-server sizes the GPU share itself; an explicit layer count would override it
+        assert cmd[cmd.index("--fit") + 1] == "on" and "-ngl" not in cmd and "--n-cpu-moe" not in cmd
+        assert cmd[cmd.index("--load-mode") + 1] == "none" and cmd[cmd.index("-ub") + 1] == "2048"
+    elif device:
+        assert "--fit" not in cmd and cmd[cmd.index("-ngl") + 1] == "999"
+    else:
+        assert "--fit" not in cmd and cmd[cmd.index("-ngl") + 1] == "0"

@@ -140,6 +140,7 @@ side, the names glossary and idiom notes, and returns only the lines it changes.
 | Claude Opus 5.5 (CLI default) | **47.14** | **44.90** | 99 / 107 | 26 / 16 | ~55 s |
 | Claude Sonnet 5.5 | 44.28 | 42.53 | 29 / 39 | 7 / 9 | 22–36 s |
 | Codex (CLI default) | 43.68 | — | 120 | 24 | ~150 s |
+| Qwen3-30B-A3B-Instruct-2507 Q4_K_M, local | 43.12 | 40.96 | 28 / 4 | 1 / 2 | 158 / 87 s |
 
 Opus raised chrF in 27 of 42 windows on ep01 (lower in 6) and 26 of 43 on ep02 (lower in 9). The lower
 windows read as boundary effects (a sentence re-split across subtitles moves words into the neighbouring
@@ -148,6 +149,13 @@ new-employee ceremony (a mishearing it flagged), やめてきた "left" → "qui
 two-wheels metaphor, お祈りメール → "rejection emails", 身重 "heavily pregnant" → "too big to move".
 Without the rule "keep each line's meaning in that line", Codex moved words between neighbouring subtitles
 and scored 41.79; with it, 43.68. Opus was unaffected by the rule (46.90 → 47.14).
+
+The local Qwen3-30B-A3B reviewer brought nothing measurable. Its changes were mostly punctuation; one reversed the
+meaning ("is there anyone who *wouldn't* help a classmate" → "would anyone actually help"), and it tried to
+change 18 and 9 context-only lines, which validation refused. It does not fit 16 GB with the desktop running:
+`--fit-memory` (llama-server `--fit on`, no mmap, 2048 batches) keeps part of it in RAM. With mmap and default
+batches it read prompts at 51 tokens/s; without mmap and with large batches at ~2,500 tokens/s, generating at
+~40 tokens/s on the RX 9070 XT.
 
 ## Series names as ReazonSpeech hotwords, 2026-12-13
 
