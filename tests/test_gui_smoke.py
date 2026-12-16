@@ -65,7 +65,7 @@ def test_open_edit_undo_export(app, tmp_path, monkeypatch):
     with Project.open(proj_path) as p:
         assert p.get_segment(ids[1]).text_ja == "生1"
     dest = tmp_path / "out.ja.srt"
-    monkeypatch.setattr("kotowanko.gui.main_window.QFileDialog.getSaveFileName",
+    monkeypatch.setattr("PySide6.QtWidgets.QFileDialog.getSaveFileName",
                         lambda *a, **k: (str(dest), ""))
     t.export("srt")
     assert [e.text for e in parse_srt(dest.read_text(encoding="utf-8"))] == ["生0", "生1", "生2"]

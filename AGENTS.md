@@ -50,9 +50,10 @@ brief must name the note(s) to read. Read only the notes for what you are changi
 | Japanese text | `src/kotowanko/japanese/AGENTS.md` | UniDic, romaji, dictionary, names |
 | Services | `src/kotowanko/services/AGENTS.md` | which service belongs where; songs; import/export |
 | GUI | `src/kotowanko/gui/AGENTS.md` | pages, dialogs, threading |
+| CLI | `src/kotowanko/cli/AGENTS.md` | commands by area, parser, exit codes |
 
-Also: `timebase.py` (integer ticks with rational time bases; **round only at export**), `cli.py` (every
-service has a CLI command; `--json`, exit codes), `formats/` (SRT/ASS/VTT/LRC/TXT writers).
+Also: `timebase.py` (integer ticks with rational time bases; **round only at export**), `formats/`
+(SRT/ASS/VTT/LRC/TXT writers).
 
 ## Commands
 ```fish

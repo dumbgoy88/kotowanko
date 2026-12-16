@@ -6,7 +6,8 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 
 ## State (2026-12-16)
 - Milestones 1–8 done except a built Flatpak (manifest written, SDK not installed). ROADMAP.md has the table.
-- Last pushed: `0e50216` (fine karaoke timing). The AppImage in `dist/` is built from it.
+- Last pushed: `0e50216` (fine karaoke timing). Since then (local): agent docs per component; `gui/main_window.py`
+  and `cli.py` split into one module per page / command area (no behaviour change).
 - Full suite: `.venv/bin/python -m pytest -q`, all passing.
 
 ## The user's machine (decisions in force)
@@ -21,7 +22,5 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 ## Open tasks
 1. Songs: confirm the karaoke timing and the (unapplied) +0.2 s line-start shift on a second song with a
    lyric sheet — the user is bringing one.
-2. Split `gui/main_window.py` (2,260 lines; `TranscribePage` alone is ~1,300) and `cli.py` (1,580) into
-   modules per page / command group, so a thread reads only its part.
-3. A local reviewer that actually helps (Qwen3-30B-A3B gave nothing; a larger dense model won't fit 16 GB).
-4. Flatpak build (needs the Freedesktop 25.08 SDK); "Try harder" on a real degraded TV capture; GUI polish.
+2. A local reviewer that actually helps (Qwen3-30B-A3B gave nothing; a larger dense model won't fit 16 GB).
+3. Flatpak build (needs the Freedesktop 25.08 SDK); "Try harder" on a real degraded TV capture; GUI polish.

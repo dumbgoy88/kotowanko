@@ -1,16 +1,20 @@
 # GUI (PySide6)
 
-`main_window.py` holds the pages (`TranscribePage` = the editor, `HomePage`, `TranslateTextPage`,
-`ModelsPage`, `SettingsPage`) and the job objects; dialogs are separate files (`review_dialog.py`,
-`lyric_video_dialog.py`, `video_dialog.py`, `names_dialog.py`); `segments_model.py` is the line list model,
-`timeline.py` the waveform, `player.py` libmpv, `words_panel.py` the dictionary panel, `idle.py` idle shutdown,
-`app.py` startup and the icon. Read only the page or dialog you are changing: `main_window.py` is large.
+One file per page: `editor_page.py` (`TranscribePage`, the Transcribe & Edit workspace: layout, line editing,
+timeline, review keys) with its actions in mixins — `editor_recognition.py`, `editor_translation.py`,
+`editor_files.py` (open, save, export, video, Anki) — then `home_page.py`, `translate_text_page.py`,
+`models_page.py`, `settings_page.py`. `main_window.py` is only the window, page stack and menu; `jobs.py` has the
+QThread jobs. Dialogs: `review_dialog.py`, `lyric_video_dialog.py`, `video_dialog.py`, `names_dialog.py`.
+Also `segments_model.py` (line list model), `timeline.py` (waveform), `player.py` (libmpv), `words_panel.py`
+(dictionary), `idle.py` (idle shutdown), `app.py` (startup, icon). Read only the files you are changing.
 
 ## Rules
 - Inference, downloads and file work never run on the GUI thread: use the `*Job` QObjects / `FunctionJob` on a
   thread and signals back. Cancel via a `threading.Event` passed to the service.
 - Behaviour lives in `services/`; the GUI only collects choices and shows results (the CLI must offer the same).
 - Every edit goes through the project's undoable edit groups; never write segments directly.
+- Editor mixins are plain classes: Qt `Signal`s stay on `TranscribePage` (a QObject); put a new editor action
+  in the mixin for its area.
 - Anything sent to Claude/Codex needs an explicit choice and the consent tick each time.
 - Shortcuts must stay IME-safe (Japanese input); Wayland is the target (mpv renders into the window there).
 

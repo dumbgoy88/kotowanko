@@ -91,8 +91,9 @@ non-empty, the usual line checks) before anything is written, and every change k
 `review.draft`. A local instruction model on the managed llama-server is the offline alternative.
 
 ## GUI
-`gui/main_window.py` has the pages Home, Transcribe, Models and Settings. Unfinished pages
-stay hidden. Recognition runs in a `QThread` that calls the same service as the CLI, and
+`gui/main_window.py` is the window and page stack; each page has its own module (`editor_page.py` with
+its action mixins, `home_page.py`, `translate_text_page.py`, `models_page.py`, `settings_page.py`). Unfinished
+pages stay hidden. Recognition runs in a `QThread` that calls the same service as the CLI, and
 the worker process is separate again. The managed llama-server is started from one long-lived
 spawner thread with PR_SET_PDEATHSIG. It dies with Kotowanko and survives between jobs. A watchdog
 unloads it after `idle_hours` unused, and the GUI's `IdleWatcher` closes the app after the same idle time.

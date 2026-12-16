@@ -1,0 +1,82 @@
+"""Commands: lyrics, lyric-video."""
+
+from __future__ import annotations
+
+import signal
+import sys
+from fractions import Fraction
+from pathlib import Path
+
+from ..media.extract import Cancelled
+from ..services import transcribe as tsvc
+from ..timebase import parse_clock
+from .common import EXIT_CANCEL, EXIT_MISSING, EXIT_OK, EXIT_USAGE, _cancel_on_sigint, _print, _progress_printer
+
+
+def cmd_lyrics(args) -> int:
+    from ..services.lyrics import analyze
+    target = Path(args.target)
+    cancel, previous = _cancel_on_sigint()
+    try:
+        if target.suffix != ".koto":
+            media = target.resolve()
+            project = Path(args.project) if args.project else tsvc.default_project_path(media)
+            tsvc.transcribe(tsvc.TranscribeRequest(
+                media=media, project=project, preset="lyrics",
+                start=parse_clock(args.start) if args.start else Fraction(0),
+                end=parse_clock(args.end) if args.end else None, stream_index=args.stream),
+                _progress_printer(args), cancel)
+        else:
+            project = target
+        res = analyze(project, None if args.no_second else "accurate", _progress_printer(args), cancel)
+    except Cancelled:
+        return EXIT_CANCEL
+    except FileNotFoundError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_MISSING
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    _print(args, res.to_json(), f"{res.lines} lyric line(s): {res.uncertain} uncertain (left unresolved, with "
+                                f"alternatives), {res.repeats} repeated passage(s) · {res.elapsed_s} s\n"
+                                f"Karaoke: kotowanko export {project} --format ass --languages karaoke")
+    return EXIT_OK
+
+
+def cmd_lyric_video(args) -> int:
+    from ..services.lyric_video import LINES, LyricVideoRequest, make_lyric_video
+    lines = tuple(x.strip() for x in args.lines.split(",") if x.strip())
+    if not lines or not set(lines) <= {*LINES, "ja"}:
+        print(f"kotowanko: --lines takes some of {', '.join(LINES)} (or ja instead of karaoke)", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        w, h = (int(x) for x in args.size.lower().split("x"))
+    except ValueError:
+        print("kotowanko: --size looks like 1920x1080", file=sys.stderr)
+        return EXIT_USAGE
+    from ..translate.hosted import HOSTED, split_id
+    if args.model and split_id(args.model):
+        print(f"Sending the lyrics to {HOSTED[split_id(args.model)[0]]} for the English.", file=sys.stderr)
+    song = Path(args.song)
+    dest = Path(args.output) if args.output else song.with_name(f"{song.stem} (lyrics).mp4")
+    req = LyricVideoRequest(song, Path(args.picture), dest, project=Path(args.project) if args.project else None,
+                            lines=lines, size=(w, h), fps=args.fps, second_hearing=not args.no_second,
+                            translator=args.model, recognise="always" if args.again else "if-needed",
+                            overwrite=args.overwrite,
+                            lyrics_text=Path(args.lyrics).read_text(encoding="utf-8") if args.lyrics else None)
+    cancel, previous = _cancel_on_sigint()
+    try:
+        res = make_lyric_video(req, _progress_printer(args), cancel)
+    except Cancelled:
+        return EXIT_CANCEL
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    if res.aligned:
+        print(f"pasted lyrics: {res.aligned['matched']:.0%} of their sounds heard, "
+              f"{res.aligned['estimated_lines']} line(s) timed by estimate (flagged)"
+              + (f", {res.aligned['fine_timed']} timed syllable by syllable" if res.aligned.get("fine_timed") else "")
+              + (f"; karaoke aligner failed: {res.aligned['fine_timing_error']}"
+                 if res.aligned.get("fine_timing_error") else ""), file=sys.stderr)
+    _print(args, res.to_json(), f"{res.dest}\n{res.lines} lyric line(s), {res.uncertain} uncertain "
+                                f"(fix them in the editor: {res.project}, then run again) · {res.elapsed_s} s\n"
+                                f"checked: {res.detail}")
+    return EXIT_OK

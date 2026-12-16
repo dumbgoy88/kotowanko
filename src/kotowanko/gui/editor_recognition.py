@@ -1,0 +1,185 @@
+"""Editor page: recognising the media, Try harder, second listen, lyrics and speakers."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QMessageBox
+
+from ..project.store import Project
+from ..services import transcribe as tsvc
+from ..timebase import parse_clock
+from .jobs import FunctionJob, TranscribeJob
+
+
+class RecognitionMixin:
+    """Methods of ``TranscribePage`` (editor_page.py); they use its widgets and state."""
+
+    def start_transcription(self, allow_fewer: bool = False) -> None:
+        if not self.info or self.running:
+            return
+        try:
+            start = parse_clock(self.start_edit.text() or "0")
+            end = parse_clock(self.end_edit.text()) if self.end_edit.text().strip() else None
+        except (ValueError, ZeroDivisionError):
+            self._error("Range times must look like 1:30, 0:01:30.250 or 90")
+            return
+        self.commit_edit(advance=False)
+        preset = self.preset_combo.currentData()
+        if preset != "lyrics" and not allow_fewer and self._is_song():
+            box = QMessageBox(QMessageBox.Question, "Kotowanko",
+                              "This file was recognised as a song (Lyrics preset). Speech presets listen to the "
+                              "whole mix and usually hear only a line or two of singing.\n\nUse the Lyrics preset?",
+                              parent=self)
+            lyr = box.addButton("Use Lyrics", QMessageBox.AcceptRole)
+            box.addButton(f"Continue with {self.preset_combo.currentText()}", QMessageBox.DestructiveRole)
+            box.addButton(QMessageBox.Cancel)
+            box.exec()
+            if box.clickedButton() is lyr:
+                self.preset_combo.setCurrentIndex(self.preset_combo.findData("lyrics"))
+                preset = "lyrics"
+            elif box.buttonRole(box.clickedButton()) != QMessageBox.DestructiveRole:
+                return
+        req = tsvc.TranscribeRequest(
+            media=self.info.path, project=self.project_path, stream_index=self.stream_combo.currentData(),
+            start=start, end=end, preset=preset, allow_fewer=allow_fewer,
+            initial_prompt=self.prompt_edit.text().strip() or None)
+        self._run_job(TranscribeJob(req), "listen")
+
+    def _script_changed(self) -> None:
+        opt = None
+        if self.project is not None:
+            try:
+                from ..services import romanize as rz
+                opt = rz.options_from(self.project)
+            except Exception:
+                opt = None
+        self.model.set_script(self.script_combo.currentData(), opt)
+        if self.current is not None:
+            row = self.model.row_of(self.current.id)
+            if row >= 0:
+                self.table.selectRow(row)
+
+    def _is_song(self) -> bool:
+        try:
+            return self.project is not None and any(r["preset"] == "lyrics" for r in self.project.runs())
+        except Exception:
+            return False
+
+    def cancel_transcription(self) -> None:
+        if self.job:
+            self.job.cancel.set()
+            self.stage_label.setText("cancelling…")
+
+    def _on_progress(self, f: float, stage: str) -> None:
+        self.progress.setValue(int(f * 1000))
+        self.stage_label.setText(f"{stage} {f * 100:.0f}%")
+
+    def _on_done(self, res: tsvc.TranscribeResult) -> None:
+        self.project = Project.open(res.project)
+        self.source_id = res.source_id
+        self.reload_segments()
+        if res.held_back:
+            QTimer.singleShot(300, lambda: self._ask_replace(res.held_back))
+            self.status.emit(f"Kept your {res.held_back['current']} lines: the new recognition heard only "
+                             f"{res.held_back['new']}.")
+            self.puppy_state.emit("warn")
+            return
+        if self.preset_combo.currentData() == "lyrics":
+            # second hearing, uncertain lines, repeats — queued right after the thread winds down
+            QTimer.singleShot(300, self.analyze_lyrics)
+        else:
+            QTimer.singleShot(300, self.second_listen)
+        b = res.backend
+        dev = b.get("device", "?")
+        note = "" if b.get("gpu") else " (CPU)"
+        self.status.emit(f"{res.segments} lines, {res.flagged} flagged · {b.get('engine')} {dev}{note} · "
+                         f"RTF {b.get('rtf')} · saved to {res.project.name}")
+        self.puppy_state.emit("wag")
+        QTimer.singleShot(4000, lambda: self.puppy_state.emit("nap"))
+
+    def _ask_replace(self, held: dict) -> None:
+        answer = QMessageBox.question(
+            self, "Kotowanko",
+            f"{self.preset_combo.currentText()} heard only {held['new']} line(s) here, where the current version has "
+            f"{held['current']}, so your lines were kept.\n\nThis usually means the preset doesn't suit this audio "
+            "(a speech preset on a song, or the wrong audio track).\n\nReplace the lines anyway? (Ctrl+Z undoes it.)",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if answer == QMessageBox.Yes:
+            self.start_transcription(allow_fewer=True)
+
+    def _on_failed(self, msg: str, cancelled: bool) -> None:
+        if self.project_path and self.project_path.exists():
+            self.project = Project.open(self.project_path)
+        self.reload_segments()
+        if cancelled:
+            self.status.emit("Cancelled; finished lines are kept.")
+            self.puppy_state.emit("nap")
+        else:
+            self.puppy_state.emit("warn")
+            self._error(msg)
+
+    def _thread_cleanup(self) -> None:
+        self.progress.hide()
+        self.stage_label.setText("")
+        self.cancel_btn.hide()
+        self.run_btn.show()
+        if self.job:
+            self.job.deleteLater()
+        if self.thread:
+            self.thread.deleteLater()
+        self.job = None
+        self.thread = None
+        self._update_enabled()
+
+    def try_harder(self) -> None:
+        if not self.current or not self.project_path or self.running:
+            return
+        self.commit_edit(advance=False)
+        from ..services.escalate import escalate
+        sid, path = self.current.id, self.project_path
+        self._run_job(FunctionJob(lambda progress, cancel: escalate(path, sid, progress=progress, cancel=cancel),
+                                  lambda r: (f"Tried {len(r.attempts)} ways: {r.candidates} distinct hearing(s) "
+                                             "added as alternatives (keys 1–9). Nothing was replaced.")), "listen")
+
+    def second_listen(self) -> None:
+        if not self.project_path or self.running or not self.info:
+            return
+        from ..services import second_listen as SL
+        if not SL.pending(self.project_path):
+            return
+        path = self.project_path
+        self._run_job(FunctionJob(lambda progress, cancel: SL.run(path, progress=progress, cancel=cancel),
+                                  lambda r: (f"Second listen: added {r.added} missed line(s), fixed {r.replaced} thin "
+                                             f"line(s) ({r.english} English), ignored {r.skipped_noise} noise. "
+                                             "They are flagged: press N to review.")), "listen")
+
+    def analyze_lyrics(self) -> None:
+        if not self.project_path or self.running:
+            return
+        from ..services.lyrics import analyze
+        path = self.project_path
+        self._run_job(FunctionJob(lambda progress, cancel: analyze(path, progress=progress, cancel=cancel),
+                                  lambda r: (f"Lyrics: {r.uncertain} of {r.lines} line(s) uncertain (flagged, left "
+                                             f"as heard; alternatives on keys 1–9), {r.repeats} repeated passage(s). "
+                                             "Export → Karaoke for timed lyrics.")), "listen")
+
+    def label_speakers(self) -> None:
+        if not self.project_path or self.running:
+            return
+        self.commit_edit(advance=False)
+        from ..services.diarize import diarize_project
+        path = self.project_path
+        self._run_job(FunctionJob(lambda progress, cancel: diarize_project(path, progress=progress, cancel=cancel),
+                                  lambda r: (f"{r.speakers} speaker(s) found; {r.labelled} line(s) labelled "
+                                             f"(heuristic, about 4 in 5 right on our test episode; Ctrl+Z undoes).")),
+                      "listen")
+
+    def _on_function_done(self, res) -> None:
+        keep = self.current.id if self.current else None
+        if self.project_path and self.project_path.exists():
+            self.project = Project.open(self.project_path)
+        self.current = None
+        self.reload_segments(keep)
+        self.status.emit(self._fn_describe(res) if getattr(self, "_fn_describe", None) else "Done.")
+        self.puppy_state.emit("wag")
+        QTimer.singleShot(4000, lambda: self.puppy_state.emit("nap"))
