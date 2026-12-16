@@ -190,6 +190,21 @@ alike; ReazonSpeech's version stays as an alternative.
 RoFormer helps ReazonSpeech, not Whisper, which now writes the lines, so it stays opt-in
 (`"lyrics": {"separator": "roformer"}`). There is no GPU onnxruntime in the environments.
 
+**yohane** (Japan7, MIT; model NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn, CC BY-NC-SA 4.0, ~1.2 GB; CPU
+PyTorch in a scratch environment), given the same Spleeter vocals and the sheet's romaji: 37 s to align the song.
+No ground truth for syllable times exists, so both timings were scored against vocal onsets (spectral-flux peaks
+of the separated vocals, mean+1.5σ, 394 onsets; random times as the baseline):
+
+| Median distance to the nearest vocal onset | Syllables | Line starts |
+|---|---:|---:|
+| Ours (kana alignment, ReazonSpeech times) | 86 ms | 140 ms |
+| Ours shifted +0.2 s | 72 ms | 41 ms |
+| yohane | **40 ms** | **40 ms** |
+| Random times | 229 ms | 149 ms |
+
+Our line starts run ~0.22 s early (ReazonSpeech token times; one song, so the shift is not applied). yohane is
+better per syllable, but it squeezed unheard sung-English lines (KNOCK ×3) into 0.4 s each.
+
 With the lyrics pasted (`services/lyric_align.py`): 96% of the lyric sounds lined up with heard ones. Line starts
 timed from ReazonSpeech's per-character times; 18 of 22 Japanese lines start within 0.5 s of the recogniser's
 own (VAD-clipped) line start, median 0.1 s. Whisper's word times were unusable as given: it stamps a
