@@ -67,6 +67,8 @@ def packs() -> list[Pack]:
         out += speech_models.packs()
     except ImportError:
         pass
+    from . import karaoke_timing
+    out.append(karaoke_timing.pack())
     return out
 
 

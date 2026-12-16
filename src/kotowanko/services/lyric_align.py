@@ -47,6 +47,8 @@ class AlignResult:
     run: str | None
     elapsed_s: float
     tried: dict = field(default_factory=dict)  # run id → matched share
+    refined: int = 0  # lines whose syllables the karaoke aligner timed (services/karaoke_timing.py)
+    fine_timing_error: str = ""
 
     def to_json(self) -> dict:
         d = dict(self.__dict__)
@@ -483,6 +485,13 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None) -
                 n = max(1, len(lines[k]))
                 timed[k] = (s, e, [s + (e - s) * c / n for c in range(len(lines[k]))], True)
             li = run_end
+        refined, fine_error = 0, ""
+        from . import karaoke_timing
+        if karaoke_timing.enabled():
+            try:
+                refined = _refine(proj, runs, source_id, lines, timed, lambda f, s: progress(0.8 + 0.15 * f, s))
+            except (RuntimeError, OSError, ValueError) as e:  # keep our own timing
+                fine_error = str(e).splitlines()[0][:300] if str(e) else type(e).__name__
         guessed = 0
         with proj.edit("Paste lyrics") as g:
             for old in proj.segments(source_id):
@@ -519,4 +528,51 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None) -
                                  seq=li, formatting=fmt, translations=translations))
     progress(1.0, "done")
     return AlignResult(Path(project), len(lines), round(share, 3), guessed, run["id"],
-                       round(time.monotonic() - t0, 2), tried)
+                       round(time.monotonic() - t0, 2), tried, refined, fine_error)
+
+
+def _vocals(proj: Project, runs: list, source_id: str) -> tuple[Path, float]:
+    """The separated vocals the song was recognised from (cached), and the time of their first sample."""
+    for r in reversed(runs):
+        a = json.loads(r["audio_json"] or "{}")
+        p = Path(a.get("path") or "")
+        if ".vocals." in p.name and p.is_file():
+            return p, float(Fraction(a.get("origin") or "0"))
+    from ..media.probe import probe
+    from .variants import extract_variant
+    r = runs[-1]
+    a = json.loads(r["audio_json"] or "{}")
+    info = probe(Path(proj.source(source_id)["path"]))
+    ex = extract_variant(info, info.stream(r["stream_index"]), Fraction(a.get("origin") or "0"), None, "vocals",
+                         channel_mode=a.get("channel_mode") or "mix")
+    return ex.path, float(ex.origin)
+
+
+def _refine(proj: Project, runs: list, source_id: str, lines: list[str], timed: list, progress: ProgressFn) -> int:
+    """Re-time the syllables of every heard line with the karaoke aligner (in place); returns lines changed.
+    Lines flagged as guesses keep their estimate: the aligner would force their sounds somewhere anyway."""
+    from . import karaoke_timing
+    audio, origin = _vocals(proj, runs, source_id)
+    units = {li: _kana(line) for li, line in enumerate(lines)}
+    todo = [li for li, (s, _e, _ct, guess) in enumerate(timed) if s is not None and not guess and units[li]]
+    if not todo:
+        return 0
+    res = karaoke_timing.refine(audio, [{"start": timed[li][0] - origin, "end": timed[li][1] - origin,
+                                         "units": [u for u, _c in units[li]]} for li in todo], progress)
+    n = 0
+    for li, r in zip(todo, res):
+        if not r:
+            continue
+        _s, e, _ct, _g = timed[li]
+        ct: list[float | None] = [None] * len(lines[li])
+        for (_u, c), t in zip(units[li], r["times"]):
+            if t is not None and ct[c] is None:
+                ct[c] = t + origin
+        known = [x for x in ct if x is not None]
+        if not known:
+            continue
+        end = max(e, r["end"] + origin, known[-1] + 0.2)
+        _fill(ct, known[0], end)
+        timed[li] = (known[0], end, ct, False)
+        n += 1
+    return n

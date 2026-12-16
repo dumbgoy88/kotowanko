@@ -699,6 +699,33 @@ def cmd_get_unidic(args) -> int:
     return EXIT_OK
 
 
+def cmd_install_pack(args) -> int:
+    from .services import installers
+    if not args.pack:
+        rows = [{"id": p.id, "title": p.title, "installed": p.installed(), "download_mib": round(p.download_mib),
+                 "disk_mib": round(p.disk_mib), "license": p.license} for p in installers.packs()]
+        _print(args, rows, "\n".join(f"{'✓' if r['installed'] else ' '} {r['id']:16} {r['title']} "
+                                     f"(~{r['disk_mib']} MiB; {r['license']})" for r in rows))
+        return EXIT_OK
+    try:
+        p = installers.get(args.pack)
+    except KeyError as e:
+        print(e.args[0], file=sys.stderr)
+        return EXIT_USAGE
+    if p.installed():
+        _print(args, {"installed": p.id}, f"{p.title} is already installed")
+        return EXIT_OK
+    if not args.yes:
+        _print(args, {"would_install": p.id, "source": p.source, "download_mib": round(p.download_mib),
+                      "disk_mib": round(p.disk_mib), "license": p.license},
+               p.describe() + "\n\nRe-run with --yes to download and install.")
+        return EXIT_USAGE
+    print(p.describe(), file=sys.stderr)
+    p.install(_progress_printer(args), None)
+    _print(args, {"installed": p.id}, f"installed {p.title}")
+    return EXIT_OK
+
+
 def _reference_ass(ref: str, stream: int | None) -> str:
     """Read an .ass/.srt file, or extract a subtitle stream from a media file (read-only)."""
     import subprocess
@@ -1205,6 +1232,11 @@ def build_parser() -> argparse.ArgumentParser:
                          help="download UniDic 3.1 for readings/romaji (shows size and license first)")
     mu.add_argument("--yes", action="store_true", help="confirm the download")
     mu.set_defaults(func=cmd_get_unidic)
+    mi = msub.add_parser("install", parents=[common],
+                         help="install an optional data pack (shows source, size and license first; no pack: list)")
+    mi.add_argument("pack", nargs="?")
+    mi.add_argument("--yes", action="store_true", help="confirm the download")
+    mi.set_defaults(func=cmd_install_pack)
     mt = msub.add_parser("translators", parents=[common], help="list configured translation models")
     mt.set_defaults(func=cmd_translators)
 
