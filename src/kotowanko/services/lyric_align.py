@@ -365,6 +365,28 @@ def _times(match: list[int | None], heard: list[tuple[str, float, float]], end_o
     return t  # type: ignore[return-value]
 
 
+def char_times(text: str, sounds: list[tuple[str, float, float]], start: float, end: float) -> list[float] | None:
+    """When each character of ``text`` is sung, from a run's heard sounds between ``start`` and ``end``."""
+    window = [h for h in sounds if start - 0.3 <= h[1] <= end + 0.3]
+    units = _kana(text)
+    if not units or not window:
+        return None
+    match, _ = align([u for u, _c in units], [h[0] for h in window])
+    if not any(m is not None for m in match):
+        return None
+    t = _times(match, window, end)
+    ct: list[float | None] = [None] * len(text)
+    for (_u, c), x in zip(units, t):
+        if ct[c] is None:
+            ct[c] = x
+    _fill(ct, start, end)
+    out, last = [], start
+    for x in ct:
+        last = min(max(x, last, start), end)
+        out.append(round(last, 3))
+    return out
+
+
 def _song_runs(proj: Project, source_id: str | None) -> list[dict]:
     runs = [r for r in proj.runs() if r["status"] == "done" and (source_id is None or r["source_id"] == source_id)]
     with_text = [r for r in runs if proj.db.execute("SELECT 1 FROM raw_segments WHERE run_id=? AND text<>'' "

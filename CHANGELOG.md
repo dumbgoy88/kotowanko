@@ -6,6 +6,8 @@
 - **Paste the real lyrics**: they are timed to the song (kana alignment against what was heard) and used as
   written; a translation in the sheet becomes the English. On a 5-minute song, 18 of 22 Japanese line starts
   landed within 0.5 s of where the recogniser heard them. Lone fillers heard over music are removed.
+- Lyrics mode: Whisper (second hearing) now writes the words, ReazonSpeech keeps the timing: 19.8% → 12.8%
+  kana error on a test song. Optional Mel-Band RoFormer separator pack (measured no better, 9× slower).
 - **Romaji at a button**: Translate Text has **→ Romaji** / **→ Hiragana**; the editor's line list can show
   the Japanese column in romaji or hiragana.
 - Recognising again no longer swaps your lines for a run that heard far fewer (a speech preset on a song kept

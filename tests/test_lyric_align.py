@@ -100,3 +100,29 @@ def test_whisper_first_word_glitch(tmp_path):
 def test_filler_heard_once_is_removed(tmp_path, monkeypatch):
     from kotowanko.services import lyrics as L
     assert L._is_filler("はい…") and not L._is_filler("はいけい")
+
+
+def test_roformer_stft_round_trip():
+    import importlib.util
+
+    import numpy as np
+    from pathlib import Path
+    path = Path(A.__file__).resolve().parent.parent / "workers" / "roformer_worker.py"
+    spec = importlib.util.spec_from_file_location("roformer_worker", path)
+    w = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(w)
+    x = np.random.default_rng(0).standard_normal(w.CHUNK).astype(np.float32)
+    win = w._window(np)
+    spec_ = w.stft(np, x, win)
+    assert spec_.shape == (1025, 801)  # what the model expects for an 8 s chunk
+    assert np.max(np.abs(w.istft(np, spec_, win, w.CHUNK) - x)) < 1e-4
+
+
+def test_separator_is_opt_in(monkeypatch):
+    from kotowanko import paths
+    from kotowanko.services import speech_models, variants
+    monkeypatch.setattr(speech_models, "installed", lambda pack: True)
+    monkeypatch.setattr(paths, "load_config", lambda: {})
+    assert variants.separator() == "spleeter"
+    monkeypatch.setattr(paths, "load_config", lambda: {"lyrics": {"separator": "roformer"}})
+    assert variants.separator() == "roformer"

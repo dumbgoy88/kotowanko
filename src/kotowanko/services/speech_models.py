@@ -27,10 +27,11 @@ class Asset:
     size: int
     sha256: str = ""
     member: str = ""  # file wanted inside a .tar.bz2 (relative path)
+    href: str = ""  # full download URL when not a sherpa-onnx release asset
 
     @property
     def url(self) -> str:
-        return f"{BASE}/{self.tag}/{self.name}"
+        return self.href or f"{BASE}/{self.tag}/{self.name}"
 
 
 PACKS: dict[str, dict] = {
@@ -65,6 +66,19 @@ PACKS: dict[str, dict] = {
                             member="sherpa-onnx-spleeter-2stems-fp16/vocals.fp16.onnx"),
             "accompaniment": Asset("source-separation-models", "sherpa-onnx-spleeter-2stems-fp16.tar.bz2", 35271738,
                                    member="sherpa-onnx-spleeter-2stems-fp16/accompaniment.fp16.onnx"),
+        },
+    },
+    "separation-hq": {
+        "title": "Vocal separation, high quality (Mel-Band RoFormer)",
+        "purpose": "Lyrics mode, optional: cleaner vocals than Spleeter, but on a test song it didn't improve "
+                   "the final lyrics and took ~9 min on the CPU (vs ~1). Turn on with \"lyrics\": "
+                   "{\"separator\": \"roformer\"} in config.json.",
+        "license": "MIT (weights: Kimberley Jensen \"Kim Vocal 2\"; ONNX conversion: audiojs/mel-roformer)",
+        "host": "huggingface.co/audiojs/mel-roformer",
+        "assets": {
+            "model": Asset("", "mel-roformer.fp16.onnx", 464050097,
+                           "adcbbb826f12453fbb86652b503242d565a9c81cdef1bca2fe0e54752eba91ef",
+                           href="https://huggingface.co/audiojs/mel-roformer/resolve/main/mel-roformer.fp16.onnx"),
         },
     },
 }
@@ -172,7 +186,7 @@ def packs():
     for pid, p in PACKS.items():
         sizes = {a.name: a.size for a in p["assets"].values()}
         mib = sum(sizes.values()) / 2**20
-        out.append(Pack(pid, p["title"], p["purpose"], "github.com/k2-fsa/sherpa-onnx releases", mib, mib,
+        out.append(Pack(pid, p["title"], p["purpose"], p.get("host", "github.com/k2-fsa/sherpa-onnx releases"), mib, mib,
                         p["license"], lambda pid=pid: installed(pid),
                         lambda progress=None, cancel=None, pid=pid: install(pid, progress, cancel)))
     return out

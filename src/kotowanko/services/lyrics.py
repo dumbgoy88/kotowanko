@@ -22,6 +22,7 @@ from . import transcribe as tsvc
 from .escalate import _map_span, _run_text
 
 ProgressFn = Callable[[float, str], None]
+SWAP_FROM = 0.3  # hearings this alike are the same line heard twice: take the second hearing's words
 UNSURE_BELOW = 0.6  # reading similarity under which two hearings count as different words
 REPEAT_AT = 0.8  # reading similarity at which two lines count as the same passage
 _FILLERS = {"はい", "うん", "あ", "ああ", "え", "えー", "おー", "おお", "ん", "ふう", "ねえ", "よ", "ほら"}
@@ -35,6 +36,7 @@ class LyricsResult:
     repeats: int
     second_run: str | None
     elapsed_s: float
+    rewritten: int = 0  # lines whose words come from the second hearing (Whisper), timing from the first
     dropped: int = 0  # filler-only lines (はい, うん…) the second hearing didn't hear: removed, Ctrl+Z restores
 
     def to_json(self) -> dict:
@@ -66,7 +68,11 @@ def _phonetic(text: str) -> str:
 
 
 def analyze(project: Path, second_preset: str | None = "accurate", progress: ProgressFn | None = None,
-            cancel: threading.Event | None = None) -> LyricsResult:
+            cancel: threading.Event | None = None, text_from_second: bool = True) -> LyricsResult:
+    """``text_from_second``: the second hearing (Whisper on the vocals) writes the words of each line where
+    the two hearings roughly agree; the first (ReazonSpeech) keeps the line boundaries and the timing.
+    Measured on a song against its lyric sheet: Whisper 12% kana error, ReazonSpeech 20%; ReazonSpeech's
+    per-character times were the reliable ones."""
     progress = progress or (lambda f, s: None)
     t0 = time.monotonic()
     with Project.open(project) as proj:
@@ -110,7 +116,12 @@ def analyze(project: Path, second_preset: str | None = "accurate", progress: Pro
             n_groups += 1
             for m in [a, *members]:
                 groups[m.id] = n_groups
-    uncertain = dropped = 0
+    uncertain = dropped = rewritten = 0
+    sounds = None
+    if second_preset is not None and text_from_second:
+        from .lyric_align import heard_sounds
+        with Project.open(project) as proj:
+            sounds = heard_sounds(proj, run["id"])
     with Project.open(project) as proj:
         with proj.edit("Lyrics analysis") as g:
             for s in segs:
@@ -128,13 +139,28 @@ def analyze(project: Path, second_preset: str | None = "accurate", progress: Pro
                 heard = hearings.get(seg.id)
                 if second_preset is not None:
                     sim = _similar(readings[seg.id], _reading(heard or ""))
+                    if sounds is not None and heard and SWAP_FROM <= sim < 1.0 and not _is_filler(heard) \
+                            and seg.review_state in ("new", "flagged") and not seg.locks:
+                        # Whisper's words, ReazonSpeech's timing; the first hearing stays as an alternative
+                        from .lyric_align import char_times
+                        first = seg.text_ja
+                        seg.text_ja = heard
+                        times = char_times(heard, sounds, float(seg.start), float(seg.end))
+                        seg.formatting = {k: v for k, v in seg.formatting.items() if k != "raw_span"}
+                        if times:
+                            seg.formatting["char_times"] = times
+                        if seg.romaji is not None and "romaji" not in seg.locks:
+                            seg.romaji_stale = True
+                        cands.append({"text": first, "engine": "first hearing (ReazonSpeech)", "lyrics": True})
+                        heard, readings[seg.id] = first, _reading(heard)
+                        rewritten += 1
                     filler = _is_filler(seg.text_ja)
                     if sim < UNSURE_BELOW or (filler and not heard):
                         uncertain += 1
                         why = ("only one recogniser heard this (possibly a backing vocal or an artefact)"
                                if not heard else f"the two recognisers heard different words (similarity {sim:.2f})")
                         flags.append({"code": "uncertain_lyric", "heuristic": True, "detail": why})
-                        if heard:
+                        if heard and all(c["text"] != heard for c in cands):
                             cands.append({"text": heard, "engine": "second hearing (vocals)", "run": second,
                                           "lyrics": True})
                         guess = _phonetic(seg.text_ja)
@@ -158,7 +184,7 @@ def analyze(project: Path, second_preset: str | None = "accurate", progress: Pro
                 g.update(seg, before)
     progress(1.0, "done")
     return LyricsResult(Path(project), len(segs) - dropped, uncertain, n_groups, second,
-                        round(time.monotonic() - t0, 1), dropped)
+                        round(time.monotonic() - t0, 1), rewritten, dropped)
 
 
 def _is_filler(text: str) -> bool:

@@ -103,6 +103,12 @@ recognised with voice detection tuned for singing. A second recogniser listens t
 - Lines they heard differently, and lines only one heard (backing vocals, artefacts), are flagged as
   uncertain and left unresolved. The other hearing and a kana-only phonetic guess are offered as alternatives.
 - Repeated passages (choruses) are linked, so you can make them consistent.
+- Where the two hearings roughly agree, the line takes Whisper's words (better on singing: 12.8% vs 19.8% kana
+  errors on a test song) with ReazonSpeech's timing; ReazonSpeech's wording stays an alternative.
+
+The **Vocal separation, high quality** pack (Mel-Band RoFormer, 464 MB, MIT) is optional and off by default:
+on the test song it didn't improve the final lyrics and took 9½ minutes instead of 1. To use it anyway, add
+`"lyrics": {"separator": "roformer"}` to `~/.config/kotowanko/config.json`.
 
 Export with **Karaoke** for ASS with per-syllable timing.
 

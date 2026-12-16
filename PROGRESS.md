@@ -30,9 +30,9 @@
   not named in the repo). Whisper beat ReazonSpeech on that song's text (12% vs 20% kana error).
 
 ### Exact next task
-1. Songs: let Whisper write the lines in the Lyrics preset (ReazonSpeech keeps the timing); try Mel-Band RoFormer
-   (Kim Vocal 2, MIT, ~913 MB) instead of Spleeter; consider yohane/MMS karaoke aligner (check weight licence).
-   All need the user's go-ahead.
+1. Songs: done — Whisper writes the lines (19.8% → 12.8%); RoFormer measured no better and 9× slower (opt-in
+   pack, installed on the user's machine: ask whether to keep it). Open: yohane/MMS karaoke aligner for
+   syllable timing (weight licence unclear, MMS base is non-commercial).
 2. Polish or translate the user's real Kaze wo Nuke project with Claude only if they say so (the user said
    "not yet").
 2. A local reviewer that actually helps is still open: a larger dense model would not fit 16 GB.

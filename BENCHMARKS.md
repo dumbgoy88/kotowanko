@@ -174,6 +174,22 @@ sheet as kana by pronunciation, so kanji/kana spelling doesn't count. Sung Engli
 | ReazonSpeech (Lyrics preset, the lines the editor shows) | 20% |
 | Whisper large-v3 (the second hearing) | 12% |
 
+**Whisper's words, ReazonSpeech's timing** (the Lyrics preset since this change): the editor lines went from
+19.8% to 12.8% kana error. The second hearing's words replace a line where the two hearings are at least 30%
+alike; ReazonSpeech's version stays as an alternative.
+
+**Mel-Band RoFormer instead of Spleeter** (Kim Vocal 2, ONNX fp16 from audiojs/mel-roformer, MIT, 464 MB, CPU):
+
+| Kana error | Spleeter | RoFormer |
+|---|---:|---:|
+| ReazonSpeech hearing | 19.8% | 15.8% |
+| Whisper hearing | 12.1% | 12.1% |
+| Editor lines | **12.8%** | 14.1% |
+| Time for the song (5:23) | ~1 min | 9½ min |
+
+RoFormer helps ReazonSpeech, not Whisper, which now writes the lines, so it stays opt-in
+(`"lyrics": {"separator": "roformer"}`). There is no GPU onnxruntime in the environments.
+
 With the lyrics pasted (`services/lyric_align.py`): 96% of the lyric sounds lined up with heard ones. Line starts
 timed from ReazonSpeech's per-character times; 18 of 22 Japanese lines start within 0.5 s of the recogniser's
 own (VAD-clipped) line start, median 0.1 s. Whisper's word times were unusable as given: it stamps a

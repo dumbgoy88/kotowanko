@@ -120,6 +120,7 @@ def extract_audio(info: MediaInfo, stream: StreamInfo, start: Fraction = Fractio
                   extra_filters: list[str] | None = None,
                   sample_rate: int = ASR_SAMPLE_RATE,
                   out_dir: Path | None = None,
+                  channels: int = 1,
                   progress: ProgressFn | None = None,
                   cancel: threading.Event | None = None) -> ExtractedAudio:
     if stream.kind != "audio":
@@ -156,6 +157,7 @@ def extract_audio(info: MediaInfo, stream: StreamInfo, start: Fraction = Fractio
     key_src = json.dumps({
         "fp": fingerprint(info.path), "stream": stream.index, "start": str(start),
         "end": str(end), "filters": filter_chain, "sr": sample_rate, "v": 3,
+        **({"channels": channels} if channels != 1 else {}),  # mono keys stay as they were (cache)
     }, sort_keys=True)
     key = hashlib.sha256(key_src.encode()).hexdigest()[:32]
     out_dir = out_dir or paths.audio_cache_dir()
@@ -166,7 +168,7 @@ def extract_audio(info: MediaInfo, stream: StreamInfo, start: Fraction = Fractio
     if not (out.is_file() and meta.is_file()):
         tmp = out.with_suffix(f".{os.getpid()}.part.wav")
         args = ["-copyts", "-ss", _decimal(start), "-i", str(info.path), "-map", f"0:{stream.index}", "-vn", "-sn", "-dn",
-                 "-af", filter_chain, "-ac", "1", "-c:a", "pcm_s16le",
+                 "-af", filter_chain, "-ac", str(channels), "-c:a", "pcm_s16le",
                  "-f", "wav", "-y", str(tmp)]
         expected = float(end - start) if end is not None else None
         try:
