@@ -113,13 +113,22 @@ blurred copy of itself (any size or shape), with the Japanese lighting up as it'
 English at the bottom. Choose which of the three to show. The song is recognised in lyrics mode and the English
 comes from your local translator. The song and the picture are only read.
 
-Sung lyrics are often misheard. **Fix lyrics in the editor** opens the song with its lyrics: correct the lines,
-then make the video again; your corrections are used (tick *Listen to the song again* only to start over).
+Sung lyrics are often misheard, so **paste the real lyrics** if you have them: they are used exactly as written
+and only their timing comes from the song. Kotowanko turns both the lyrics and what it heard into kana by
+pronunciation, lines them up, and gives every character the moment it is sung (English words are read the way
+Japanese singers say them: KNOCK → ノック). Sheets that interleave each line with romaji and a translation are
+understood: the romaji is dropped and the translation becomes that line's English. Lines it couldn't find in
+the song are flagged and timed between their neighbours. Write repeats out in full.
+
+Without pasted lyrics, **Fix lyrics in the editor** opens the song with what was heard: correct the lines, then
+make the video again; your corrections are used (tick *Listen to the song again* only to start over). Lone
+はい/うん lines that only one recogniser heard over the music are removed (Ctrl+Z restores them).
 The video is checked before it's saved: same length as the song, and the lyrics visible when sung.
 
 ```fish
 kotowanko lyric-video song.flac cover.jpg -o "song (lyrics).mp4"
 kotowanko lyric-video song.flac cover.jpg --lines karaoke,romaji --size 1280x720
+kotowanko lyric-video song.flac cover.jpg --lyrics lyrics.txt     # the real lyrics, timed to the song
 ```
 
 A 96-second song rendered in 16 s at 1080p once recognised.

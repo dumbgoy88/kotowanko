@@ -402,7 +402,8 @@ def cmd_lyric_video(args) -> int:
     req = LyricVideoRequest(song, Path(args.picture), dest, project=Path(args.project) if args.project else None,
                             lines=lines, size=(w, h), fps=args.fps, second_hearing=not args.no_second,
                             translator=args.model, recognise="always" if args.again else "if-needed",
-                            overwrite=args.overwrite)
+                            overwrite=args.overwrite,
+                            lyrics_text=Path(args.lyrics).read_text(encoding="utf-8") if args.lyrics else None)
     cancel, previous = _cancel_on_sigint()
     try:
         res = make_lyric_video(req, _progress_printer(args), cancel)
@@ -410,6 +411,9 @@ def cmd_lyric_video(args) -> int:
         return EXIT_CANCEL
     finally:
         signal.signal(signal.SIGINT, previous)
+    if res.aligned:
+        print(f"pasted lyrics: {res.aligned['matched']:.0%} of their sounds heard, "
+              f"{res.aligned['estimated_lines']} line(s) timed by estimate (flagged)", file=sys.stderr)
     _print(args, res.to_json(), f"{res.dest}\n{res.lines} lyric line(s), {res.uncertain} uncertain "
                                 f"(fix them in the editor: {res.project}, then run again) · {res.elapsed_s} s\n"
                                 f"checked: {res.detail}")
@@ -1255,6 +1259,8 @@ def build_parser() -> argparse.ArgumentParser:
     lv.add_argument("-o", "--output", help="video to write (.mp4 or .mkv; default: '<song> (lyrics).mp4')")
     lv.add_argument("--lines", default="karaoke,romaji,en",
                     help="what to show, top to bottom: karaoke (Japanese lighting up as sung) or ja, romaji, en")
+    lv.add_argument("--lyrics", help="text file with the real lyrics: used as the text, only the timing comes from "
+                                     "the song (sheets with romaji and translation lines are understood)")
     lv.add_argument("--project", help="lyrics project to use or create (default: the song's project)")
     lv.add_argument("--again", action="store_true", help="recognise again even if the project has lyrics")
     lv.add_argument("--no-second", action="store_true", help="skip the second hearing (faster, fewer flags)")

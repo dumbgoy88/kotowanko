@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QSettings, QThread, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget)
+                               QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from ..media.extract import Cancelled
 
@@ -62,6 +62,14 @@ class LyricVideoDialog(QDialog):
         self.picture = self._file_row(form, "Picture", IMAGE_FILTER)
         self.dest = self._file_row(form, "Save as", "Video (*.mp4 *.mkv)", save=True)
         lay.addLayout(form)
+        lay.addWidget(QLabel("Lyrics (optional, recommended): paste the real lyrics and they are used as they are; "
+                             "only their timing comes from the song. Sheets with romaji and translation lines "
+                             "are fine: the translation becomes the English."))
+        self.lyrics = QPlainTextEdit()
+        self.lyrics.setPlaceholderText("夢を見ていた\n空へ飛んでいく…\n\n(one sung line per line, "
+                                       "repeats written out)")
+        self.lyrics.setMaximumHeight(150)
+        lay.addWidget(self.lyrics)
         shows = QHBoxLayout()
         shows.addWidget(QLabel("Show"))
         self.show_boxes = {}
@@ -171,7 +179,8 @@ class LyricVideoDialog(QDialog):
                 return
             overwrite = True
         req = LyricVideoRequest(song, pic, dest, lines=lines, overwrite=overwrite,
-                                recognise="always" if self.again.isChecked() else "if-needed")
+                                recognise="always" if self.again.isChecked() else "if-needed",
+                                lyrics_text=self.lyrics.toPlainText().strip() or None)
         self.job = LyricVideoJob(req)
         self.thread = QThread(self)
         self.job.moveToThread(self.thread)
@@ -195,8 +204,13 @@ class LyricVideoDialog(QDialog):
 
     def _done(self, res) -> None:
         self.result = res
-        unsure = (f" {res.uncertain} of {res.lines} lines were heard differently by the two recognisers: worth a "
-                  "listen in the editor." if res.uncertain else "")
+        if res.aligned:
+            unsure = (f" Your lyrics: {res.aligned['matched']:.0%} of their sounds were found in the song"
+                      + (f"; {res.aligned['estimated_lines']} line(s) are timed by estimate (flagged in the editor)."
+                         if res.aligned["estimated_lines"] else "."))
+        else:
+            unsure = (f" {res.uncertain} of {res.lines} lines were heard differently by the two recognisers: worth "
+                      "a listen in the editor." if res.uncertain else "")
         self.status.setText(f"Saved {res.dest.name} ({res.lines} lyric lines, {res.elapsed_s} s). "
                             f"Checked: {res.detail}.{unsure}")
         for b in (self.fix_btn, self.play_btn, self.folder_btn):

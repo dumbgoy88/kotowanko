@@ -26,8 +26,14 @@
   `transcribe._store_results` (`allow_fewer`) now holds such runs back. The user's lines are recoverable with
   Ctrl+Z ×5 in that project (told the user; the project was not touched).
 
+- Pasted lyrics (`services/lyric_align.py`) and filler removal, tested on a song the user supplied (local file,
+  not named in the repo). Whisper beat ReazonSpeech on that song's text (12% vs 20% kana error).
+
 ### Exact next task
-1. Polish or translate the user's real Kaze wo Nuke project with Claude only if they say so (the user said
+1. Songs: let Whisper write the lines in the Lyrics preset (ReazonSpeech keeps the timing); try Mel-Band RoFormer
+   (Kim Vocal 2, MIT, ~913 MB) instead of Spleeter; consider yohane/MMS karaoke aligner (check weight licence).
+   All need the user's go-ahead.
+2. Polish or translate the user's real Kaze wo Nuke project with Claude only if they say so (the user said
    "not yet").
 2. A local reviewer that actually helps is still open: a larger dense model would not fit 16 GB.
 

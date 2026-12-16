@@ -35,6 +35,7 @@ class LyricsResult:
     repeats: int
     second_run: str | None
     elapsed_s: float
+    dropped: int = 0  # filler-only lines (はい, うん…) the second hearing didn't hear: removed, Ctrl+Z restores
 
     def to_json(self) -> dict:
         d = dict(self.__dict__)
@@ -109,18 +110,25 @@ def analyze(project: Path, second_preset: str | None = "accurate", progress: Pro
             n_groups += 1
             for m in [a, *members]:
                 groups[m.id] = n_groups
-    uncertain = 0
+    uncertain = dropped = 0
     with Project.open(project) as proj:
         with proj.edit("Lyrics analysis") as g:
             for s in segs:
                 seg = proj.get_segment(s.id)
                 before = seg.snapshot()
+                if second_preset is not None and not hearings.get(seg.id) and _is_filler(seg.text_ja) \
+                        and seg.review_state in ("new", "flagged") and not seg.locks:
+                    # a lone はい/うん over music, heard by one recogniser only: instruments, not lyrics
+                    seg.deleted = True
+                    g.update(seg, before)
+                    dropped += 1
+                    continue
                 flags = [f for f in seg.flags if f.get("code") not in ("uncertain_lyric", "repeat")]
                 cands = [c for c in seg.formatting.get("candidates", []) if not c.get("lyrics")]
                 heard = hearings.get(seg.id)
                 if second_preset is not None:
                     sim = _similar(readings[seg.id], _reading(heard or ""))
-                    filler = seg.text_ja.strip("、。！？!?ー〜 ") in _FILLERS
+                    filler = _is_filler(seg.text_ja)
                     if sim < UNSURE_BELOW or (filler and not heard):
                         uncertain += 1
                         why = ("only one recogniser heard this (possibly a backing vocal or an artefact)"
@@ -149,7 +157,12 @@ def analyze(project: Path, second_preset: str | None = "accurate", progress: Pro
                     seg.review_state = "flagged"
                 g.update(seg, before)
     progress(1.0, "done")
-    return LyricsResult(Path(project), len(segs), uncertain, n_groups, second, round(time.monotonic() - t0, 1))
+    return LyricsResult(Path(project), len(segs) - dropped, uncertain, n_groups, second,
+                        round(time.monotonic() - t0, 1), dropped)
+
+
+def _is_filler(text: str) -> bool:
+    return text.strip("、。！？!?ー〜…・ ") in _FILLERS
 
 
 # --- karaoke ------------------------------------------------------------------------------------
@@ -163,7 +176,10 @@ def karaoke_text(proj: Project, seg) -> str:
         return ""
     dur_cs = max(1, round(float(seg.end - seg.start) * 100))
     times = None
-    if seg.raw_segment_id:
+    pasted = seg.formatting.get("char_times")  # lyrics you pasted, timed by services/lyric_align.py
+    if pasted and len(pasted) == len(text):
+        times = [float(t) for t in pasted]
+    elif seg.raw_segment_id:
         raw = proj.raw_segment(seg.raw_segment_id)
         run = next((r for r in proj.runs() if r["id"] == raw["run_id"]), None) if raw else None
         if raw and run:
@@ -188,6 +204,6 @@ def karaoke_text(proj: Project, seg) -> str:
         ks = [max(1, b - a) for a, b in zip(marks, marks[1:])]
     out = []
     for ch, k in zip(text, ks):
-        piece = escape_text(ch)
+        piece = " " if ch.isspace() else escape_text(ch)  # escape_text strips a lone space to nothing
         out.append(f"{{\\k{k}}}{piece}" if piece else "")
     return AssRaw("".join(out))

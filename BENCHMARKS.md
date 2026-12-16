@@ -164,6 +164,22 @@ Japanese translated by Opus directly (60-line scenes, 3 requests at a time, name
 Read side by side it is more natural than PLaMo and it fixed the mishearing 航海ポイント → 後悔 ("That's the part
 you regret?!"). Codex on 12 selected lines: 13 s (13 translated: one sentence continued into a 13th subtitle).
 
+## Songs: recognition vs. pasted lyrics, 2026-12-15
+
+One 5:23 anime song from 2006 (the user's copy, vocals separated by Spleeter), scored against its published lyric
+sheet as kana by pronunciation, so kanji/kana spelling doesn't count. Sung English (KNOCK) excluded.
+
+| Hearing | Kana error vs. the lyrics |
+|---|---:|
+| ReazonSpeech (Lyrics preset, the lines the editor shows) | 20% |
+| Whisper large-v3 (the second hearing) | 12% |
+
+With the lyrics pasted (`services/lyric_align.py`): 96% of the lyric sounds lined up with heard ones. Line starts
+timed from ReazonSpeech's per-character times; 18 of 22 Japanese lines start within 0.5 s of the recogniser's
+own (VAD-clipped) line start, median 0.1 s. Whisper's word times were unusable as given: it stamps a
+segment's first word where the previous segment ended (幸 at 21.6 s, せ at 27.0 s), which put lines up to 11 s
+early until corrected. Filler removal on the Trillion Game opening: 6 of 18 lines dropped (はい ×5, あ).
+
 ## Series names as ReazonSpeech hotwords, 2026-12-13
 
 Full ep01–02, ReazonSpeech, with hotwords ハル/ガク/ドラゴンバンク/キリカ/水樹 at score 1.5. Without hotwords the new decode

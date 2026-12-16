@@ -52,6 +52,7 @@ class LyricVideoRequest:
     recognise: str = "if-needed"  # "if-needed" | "always"
     overwrite: bool = False
     stream_index: int | None = None
+    lyrics_text: str | None = None  # pasted lyrics: used as the text, only their timing comes from the song
 
 
 @dataclass
@@ -61,6 +62,7 @@ class LyricVideoResult:
     lines: int
     uncertain: int
     translated: int
+    aligned: dict | None  # pasted lyrics: share of their sounds lined up, lines with estimated timing
     recognised: bool
     verified: bool
     detail: str
@@ -112,6 +114,8 @@ def lyric_ass(proj: Project, lines: tuple[str, ...], size: tuple[int, int]) -> t
         en: list[list] = []
         for s in segs:
             tr = s.translations.get("en") or {}
+            if s.formatting.get("lang") == "en":
+                continue
             if tr.get("cont") and en:
                 en[-1][1] = max(en[-1][1], s.end)
             elif (tr.get("text") or "").strip():
@@ -119,6 +123,8 @@ def lyric_ass(proj: Project, lines: tuple[str, ...], size: tuple[int, int]) -> t
         events += [tuple(e) for e in en]
     if "romaji" in lines:
         for s in segs:
+            if s.formatting.get("lang") == "en":
+                continue  # sung in English: the lyric line itself is enough
             text = rz.segment_romaji(s, opt)
             if text.strip():
                 events.append((starts[s.id], s.end, text, styles["romaji"].name))
@@ -206,6 +212,12 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
             uncertain = sum(1 for s in p.segments() if any(f.get("code") == "uncertain_lyric" for f in s.flags))
     if cancel is not None and cancel.is_set():
         raise Cancelled()
+    aligned = None
+    if req.lyrics_text and req.lyrics_text.strip():
+        from .lyric_align import align_lyrics
+        al = align_lyrics(project, req.lyrics_text, stage(0.6, 0.62))
+        aligned = {"matched": al.matched, "estimated_lines": al.guessed}
+        uncertain = al.guessed
     # 2. English
     translated = 0
     if "en" in req.lines:
@@ -257,8 +269,8 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
         _finish(tmp, dest, ok)
         shutil.rmtree(work, ignore_errors=True)
     progress(1.0, "done")
-    return LyricVideoResult(dest.resolve(), project, n_lines, uncertain, translated, recognised, ok, detail, checks,
-                            round(time.monotonic() - t0, 1))
+    return LyricVideoResult(dest.resolve(), project, n_lines, uncertain, translated, aligned, recognised, ok, detail,
+                            checks, round(time.monotonic() - t0, 1))
 
 
 def _verify(out: Path, bg: Path, total: float, shown: list[tuple[float, float]], _duration, _streams,
