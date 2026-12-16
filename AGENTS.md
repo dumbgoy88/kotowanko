@@ -18,8 +18,9 @@ points here, so keep the two consistent.
   Scratch work goes in `scratch/`, which is ignored.
 - No network calls from the app, except three user-started actions. The cast lookup
   (`services/cast_lookup.py`) sends only the confirmed show title to AniList. The explicit
-  installers (`models get-unidic`, `dict install`, `models get-…`) download from their listed
-  sources after showing them. The translation review (`services/review.py`, **Polish…** or
+  installers (`models get-unidic`, `dict install`, `models install <pack>` or the Models page) download
+  from their listed sources after showing them. The `karaoke-timing` pack also builds a CPU PyTorch
+  environment with `uv`/`pip` (download.pytorch.org, PyPI). The translation review (`services/review.py`, **Polish…** or
   `kotowanko review --with claude|codex`) and the hosted translator (**Claude/Codex…** or
   `kotowanko translate --provider claude|codex`) run the user's own installed `claude`/`codex` CLI
   (`translate/hosted.py`), which sends the chosen lines (whole episode or selection, plus nearby

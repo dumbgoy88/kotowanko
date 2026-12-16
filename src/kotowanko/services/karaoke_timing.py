@@ -41,7 +41,8 @@ ENV_MIB = 1100
 LICENSE = "CC BY-NC-SA 4.0 (non-commercial; base model facebook/mms-300m: CC BY-NC 4.0)"
 WORKER = Path(__file__).resolve().parent.parent / "workers" / "karaoke_align_worker.py"
 READY = "kotowanko-ready"  # written last: a half-built environment never counts as installed
-PAD = 0.6  # seconds of slack around each line for the syllables to move into
+PAD = 2.0  # seconds of audio before the first line and after the last that the syllables may move into
+MAX_SHIFT = 1.5  # a line whose new start is further than this from the lyric alignment's keeps the old timing
 MIN_SCORE = -6.0  # mean log-probability of the aligned letters below which a line keeps our timing
 
 
@@ -128,9 +129,11 @@ def pack():
     mib = sum(size for size, _ in FILES.values()) / 2**20
     return Pack("karaoke-timing", "Precise karaoke timing (yohane's aligner)",
                 "Pasted lyrics: times each syllable to the singing (on a test song about twice as close to the "
-                "sung onsets). Builds its own CPU PyTorch environment. Non-commercial license.",
-                f"huggingface.co/{REPO} · PyTorch (CPU) from download.pytorch.org · transformers from PyPI", mib + 300, mib + ENV_MIB,
-                LICENSE, installed, lambda progress=None, cancel=None: install(progress, cancel))
+                "sung onsets). Builds its own CPU PyTorch environment; needs ~8 GB of free memory for a "
+                "5-minute song while it runs (~40 s). Non-commercial license.",
+                f"huggingface.co/{REPO} · PyTorch (CPU) from download.pytorch.org · transformers from PyPI",
+                mib + 300, mib + ENV_MIB, LICENSE, installed,
+                lambda progress=None, cancel=None: install(progress, cancel))
 
 
 # ---- romaji for each kana sound -----------------------------------------------------------------------------
@@ -181,5 +184,10 @@ def refine(audio: Path, lines: list[dict], progress=None, cancel: threading.Even
            "lines": [{"start": x["start"], "end": x["end"], "units": unit_romaji(x["units"])} for x in lines]}
     done = run_worker(str(python()), str(WORKER), req,
                       lambda ev: progress(float(ev.get("fraction", 0)), ev.get("stage", ""))
-                      if progress and ev.get("event") == "progress" else None, cancel)
-    return [r if r and r.get("score", -99) >= MIN_SCORE else None for r in done["lines"]]
+                      if progress and ev.get("event") == "progress" else None, cancel, nice=10)
+    out = []
+    for x, r in zip(lines, done["lines"]):
+        first = next((t for t in (r or {}).get("times", []) if t is not None), None)
+        ok = r and first is not None and r.get("score", -99) >= MIN_SCORE and abs(first - x["start"]) <= MAX_SHIFT
+        out.append(r if ok else None)
+    return out

@@ -112,6 +112,14 @@ on the test song it didn't improve the final lyrics and took 9½ minutes instead
 
 Export with **Karaoke** for ASS with per-syllable timing.
 
+**Precise karaoke timing** (optional pack, ~2.3 GB): with it installed, pasted lyrics (see Lyrics video) get
+every syllable timed by a karaoke-tuned forced aligner, NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn (the
+model behind yohane). On a test song syllables landed about twice as close to the singing. It builds its own
+CPU PyTorch environment, runs about 40 s per song and needs ~8 GB of free memory while it runs. The model is
+licensed **CC BY-NC-SA 4.0: non-commercial use only**. Install it on the Models page or with
+`kotowanko models install karaoke-timing --yes`; turn it off with `"lyrics": {"fine_timing": false}` in
+`config.json`. Lines timed by estimate (flagged, e.g. a shouted chant nobody recognised) keep their estimate.
+
 ### Lyrics video
 
 **Lyrics video…** on the Home page takes a song and a picture and makes a video: the picture fitted over a

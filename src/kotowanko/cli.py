@@ -413,7 +413,10 @@ def cmd_lyric_video(args) -> int:
         signal.signal(signal.SIGINT, previous)
     if res.aligned:
         print(f"pasted lyrics: {res.aligned['matched']:.0%} of their sounds heard, "
-              f"{res.aligned['estimated_lines']} line(s) timed by estimate (flagged)", file=sys.stderr)
+              f"{res.aligned['estimated_lines']} line(s) timed by estimate (flagged)"
+              + (f", {res.aligned['fine_timed']} timed syllable by syllable" if res.aligned.get("fine_timed") else "")
+              + (f"; karaoke aligner failed: {res.aligned['fine_timing_error']}"
+                 if res.aligned.get("fine_timing_error") else ""), file=sys.stderr)
     _print(args, res.to_json(), f"{res.dest}\n{res.lines} lyric line(s), {res.uncertain} uncertain "
                                 f"(fix them in the editor: {res.project}, then run again) · {res.elapsed_s} s\n"
                                 f"checked: {res.detail}")

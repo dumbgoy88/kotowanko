@@ -30,9 +30,10 @@
   not named in the repo). Whisper beat ReazonSpeech on that song's text (12% vs 20% kana error).
 
 ### Exact next task
-1. Songs: done — Whisper writes the lines (19.8% → 12.8%); RoFormer measured no better and 9× slower (opt-in
-   pack, installed on the user's machine: ask whether to keep it). Open: yohane/MMS karaoke aligner for
-   syllable timing (weight licence unclear, MMS base is non-commercial).
+1. Songs: done — Whisper writes the lines (19.8% → 12.8%); RoFormer opt-in (kept, user's choice); karaoke
+   aligner built in as the optional `karaoke-timing` pack (installed on the user's machine; syllables 85 → 40 ms
+   from onsets). The +0.2 s line shift was not applied (fine timing fixes line starts where installed).
+   Needs a second song with a lyric sheet to confirm on.
 2. Polish or translate the user's real Kaze wo Nuke project with Claude only if they say so (the user said
    "not yet").
 2. A local reviewer that actually helps is still open: a larger dense model would not fit 16 GB.

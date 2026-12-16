@@ -396,7 +396,7 @@ def _song_runs(proj: Project, source_id: str | None) -> list[dict]:
     return with_text
 
 
-def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None) -> AlignResult:
+def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, cancel=None) -> AlignResult:
     from ..media.probe import probe
     progress = progress or (lambda f, s: None)
     t0 = time.monotonic()
@@ -489,7 +489,8 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None) -
         from . import karaoke_timing
         if karaoke_timing.enabled():
             try:
-                refined = _refine(proj, runs, source_id, lines, timed, lambda f, s: progress(0.8 + 0.15 * f, s))
+                refined = _refine(proj, runs, source_id, lines, timed,
+                                  lambda f, s: progress(0.8 + 0.15 * f, s), cancel)
             except (RuntimeError, OSError, ValueError) as e:  # keep our own timing
                 fine_error = str(e).splitlines()[0][:300] if str(e) else type(e).__name__
         guessed = 0
@@ -548,20 +549,24 @@ def _vocals(proj: Project, runs: list, source_id: str) -> tuple[Path, float]:
     return ex.path, float(ex.origin)
 
 
-def _refine(proj: Project, runs: list, source_id: str, lines: list[str], timed: list, progress: ProgressFn) -> int:
+def _refine(proj: Project, runs: list, source_id: str, lines: list[str], timed: list, progress: ProgressFn,
+            cancel=None) -> int:
     """Re-time the syllables of every heard line with the karaoke aligner (in place); returns lines changed.
-    Lines flagged as guesses keep their estimate: the aligner would force their sounds somewhere anyway."""
+    Lines flagged as guesses keep their estimate: the aligner forces their sounds somewhere whether or not they
+    were heard (measured: unheard chants squeezed into 0.4 s)."""
     from . import karaoke_timing
     audio, origin = _vocals(proj, runs, source_id)
     units = {li: _kana(line) for li, line in enumerate(lines)}
-    todo = [li for li, (s, _e, _ct, guess) in enumerate(timed) if s is not None and not guess and units[li]]
-    if not todo:
+    # every sung line goes to the aligner, the guessed ones too: left out, their sounds (a shouted English chant)
+    # were matched to the start of the next line, pulling its first syllable a second or more early
+    todo = [li for li, (s, _e, _ct, _g) in enumerate(timed) if s is not None and units[li]]
+    if not any(not timed[li][3] for li in todo):
         return 0
     res = karaoke_timing.refine(audio, [{"start": timed[li][0] - origin, "end": timed[li][1] - origin,
-                                         "units": [u for u, _c in units[li]]} for li in todo], progress)
+                                         "units": [u for u, _c in units[li]]} for li in todo], progress, cancel)
     n = 0
     for li, r in zip(todo, res):
-        if not r:
+        if not r or timed[li][3]:
             continue
         _s, e, _ct, _g = timed[li]
         ct: list[float | None] = [None] * len(lines[li])

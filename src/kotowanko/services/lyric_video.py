@@ -215,8 +215,9 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
     aligned = None
     if req.lyrics_text and req.lyrics_text.strip():
         from .lyric_align import align_lyrics
-        al = align_lyrics(project, req.lyrics_text, stage(0.6, 0.62))
-        aligned = {"matched": al.matched, "estimated_lines": al.guessed}
+        al = align_lyrics(project, req.lyrics_text, stage(0.6, 0.64), cancel)
+        aligned = {"matched": al.matched, "estimated_lines": al.guessed, "fine_timed": al.refined,
+                   "fine_timing_error": al.fine_timing_error}
         uncertain = al.guessed
     # 2. English
     translated = 0

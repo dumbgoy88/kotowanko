@@ -70,6 +70,13 @@ class LyricVideoDialog(QDialog):
                                        "repeats written out)")
         self.lyrics.setMaximumHeight(150)
         lay.addWidget(self.lyrics)
+        from ..services import karaoke_timing
+        if not karaoke_timing.installed():
+            tip = QLabel("For syllable-accurate karaoke timing of pasted lyrics, install \"Precise karaoke timing\" "
+                         "(Models page → Data packs; ~2.3 GB, non-commercial license).")
+            tip.setWordWrap(True)
+            tip.setStyleSheet("color: palette(placeholder-text);")
+            lay.addWidget(tip)
         shows = QHBoxLayout()
         shows.addWidget(QLabel("Show"))
         self.show_boxes = {}
@@ -207,7 +214,11 @@ class LyricVideoDialog(QDialog):
         if res.aligned:
             unsure = (f" Your lyrics: {res.aligned['matched']:.0%} of their sounds were found in the song"
                       + (f"; {res.aligned['estimated_lines']} line(s) are timed by estimate (flagged in the editor)."
-                         if res.aligned["estimated_lines"] else "."))
+                         if res.aligned["estimated_lines"] else ".")
+                      + (f" {res.aligned['fine_timed']} line(s) timed syllable by syllable (karaoke aligner)."
+                         if res.aligned.get("fine_timed") else "")
+                      + (f" The karaoke aligner failed ({res.aligned['fine_timing_error']}); the lyric alignment's "
+                         "timing is used." if res.aligned.get("fine_timing_error") else ""))
         else:
             unsure = (f" {res.uncertain} of {res.lines} lines were heard differently by the two recognisers: worth "
                       "a listen in the editor." if res.uncertain else "")

@@ -12,7 +12,19 @@ GUI (PySide6)            CLI (argparse, --json, exit codes)
          workers/*.py  — run in existing venvs as isolated processes (JSON lines)
          fw_worker.py  (~/.venvs/whisper: faster-whisper/CTranslate2, Silero VAD)
          reazon_worker.py (~/.venvs/reazonspeech: sherpa-onnx ReazonSpeech k2)
+         karaoke_align_worker.py ($XDG_DATA_HOME/kotowanko/runtime/karaoke-timing: CPU torch + transformers,
+                                  optional pack; syllable timing of pasted lyrics)
 ```
+
+## Pasted lyrics
+`services/lyric_align.py` turns the lyrics and every recognition run of the song into kana and aligns
+them (Needleman–Wunsch), which decides where each line is sung; lines that barely matched are flagged
+`lyric_timing_guess` and spread between their neighbours. With the `karaoke-timing` pack,
+`services/karaoke_timing.py` then spells each kana sound in romaji and the worker force-aligns all the
+lines in one CTC pass over the separated vocals (the model hears up to 6 minutes at once). Heard lines take
+the new syllable times unless their start moved more than 1.5 s or the letters scored too low; guessed lines
+are sent too (so their sounds are not matched to a neighbour) but keep their estimate. Any failure keeps the
+kana alignment's timing.
 
 ## Time model
 - Each stored time is an integer tick count with an explicit time base (`tb_num/tb_den`).

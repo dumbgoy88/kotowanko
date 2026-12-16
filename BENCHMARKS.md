@@ -205,6 +205,24 @@ of the separated vocals, mean+1.5σ, 394 onsets; random times as the baseline):
 Our line starts run ~0.22 s early (ReazonSpeech token times; one song, so the shift is not applied). yohane is
 better per syllable, but it squeezed unheard sung-English lines (KNOCK ×3) into 0.4 s each.
 
+**Built in** (`karaoke-timing` pack, same model, our kana spelled in romaji; same song, same scoring, sung
+characters only):
+
+| How the aligner was run | Syllables | Line starts |
+|---|---:|---:|
+| Our kana alignment alone | 85 ms | 140 ms |
+| Each line in its own window (±0.3–1.0 s), model hears the window ±1.5 s | 64–66 ms | 29–47 ms |
+| Each line in its own window, model hears 30 s stretches | 60 ms | 45–70 ms |
+| All heard lines in one pass, model hears 30 s / 60 s / 120 s stretches | 60 / 60 / 45 ms | 60 / 50 / 45 ms |
+| All heard lines in one pass, model hears the whole song (**shipped**) | **40 ms** | **30 ms** |
+
+The model's output depends on long context (30 s stretches agree with the whole-song output on 90% of
+frames, best offset 0, so not a stitching error; normalising loudness over the whole song changed nothing).
+Leaving the unheard KNOCK lines out of the pass pulled the first syllable of the line after each chant
+1–1.9 s early, into the chant; sending them too (their own timing kept) fixed that at the same scores, and
+82% of line starts are within 100 ms of an onset. 38 s for the 5½-minute song on the CPU (Ryzen 9 7950X3D),
+peak memory 7.5 GB.
+
 With the lyrics pasted (`services/lyric_align.py`): 96% of the lyric sounds lined up with heard ones. Line starts
 timed from ReazonSpeech's per-character times; 18 of 22 Japanese lines start within 0.5 s of the recogniser's
 own (VAD-clipped) line start, median 0.1 s. Whisper's word times were unusable as given: it stamps a

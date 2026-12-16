@@ -8,6 +8,11 @@
   landed within 0.5 s of where the recogniser heard them. Lone fillers heard over music are removed.
 - Lyrics mode: Whisper (second hearing) now writes the words, ReazonSpeech keeps the timing: 19.8% → 12.8%
   kana error on a test song. Optional Mel-Band RoFormer separator pack (measured no better, 9× slower).
+- **Precise karaoke timing** (optional pack, `kotowanko models install karaoke-timing`): pasted lyrics get
+  each syllable timed by the karaoke aligner behind yohane, on top of our line placement. On a test song,
+  syllables landed 40 ms from the sung onsets (median) instead of 85, line starts 30 ms instead of 140.
+  ~2.3 GB (model + CPU PyTorch), non-commercial model license, ~40 s and ~8 GB of memory per song.
+- `kotowanko models install [pack]` lists and installs the data packs (shows source, size, license first).
 - **Romaji at a button**: Translate Text has **→ Romaji** / **→ Hiragana**; the editor's line list can show
   the Japanese column in romaji or hiragana.
 - Recognising again no longer swaps your lines for a run that heard far fewer (a speech preset on a song kept
