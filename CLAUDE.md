@@ -1,7 +1,9 @@
 # CLAUDE.md
 
 Read and follow [AGENTS.md](AGENTS.md): it is the shared instruction file for Claude and Codex.
-Current state and the exact next task are in [PROGRESS.md](PROGRESS.md).
+Current state and the open tasks are in [PROGRESS.md](PROGRESS.md). Component notes load from
+`src/kotowanko/<component>/CLAUDE.md` when you work there; past sessions are in `docs/history/` (read only
+when needed).
 
 Claude-specific notes:
 - Delegate repetitive testing, benchmarking and bulk verification to Codex (T3 `delegate_task`,

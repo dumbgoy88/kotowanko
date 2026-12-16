@@ -1,0 +1,30 @@
+# Services
+
+Shared by the GUI and the CLI: put new behaviour here first. Which component owns which file:
+
+| Component | Files | Note |
+|---|---|---|
+| Recognition | `transcribe`, `pipeline`, `escalate`, `second_listen`, `crosscheck`, `diarize`, `variants`, `speech_models`, `resegment` | `asr/AGENTS.md` |
+| Translation | `translate`, `review`, `glossary`, `cast_lookup` | `translate/AGENTS.md` |
+| Songs | `lyrics`, `lyric_align`, `karaoke_timing`, `lyric_video` | below |
+| Import/export | `importer`, `export`, `video` (mux, burn-in), `queue` (batch), `study` (Anki), `romanize` | below |
+| Packs | `installers` (lists every optional pack; each shows source, size, license before installing) | — |
+
+## Songs
+- `lyrics.analyze`: lyrics preset (Spleeter vocals → ReazonSpeech) plus a second hearing (Whisper); where they
+  roughly agree, Whisper's words with ReazonSpeech's timing; disagreements flagged, never forced; lone fillers
+  heard over music dropped.
+- `lyric_align`: pasted lyrics are used as written; kana alignment (Needleman–Wunsch) against every run
+  decides where each line is sung; barely-matched lines are flagged `lyric_timing_guess` and spread out.
+- `karaoke_timing` (optional pack, non-commercial model): one CTC pass over the whole song refines syllables
+  of heard lines; guessed lines are sent too (they absorb their sounds) but keep their estimate.
+- The user's test song and its lyrics never go into Git; test lyrics are invented. Timing is scored against
+  vocal onsets with `scratch/song/onset_score.py` (no ground truth exists; label it as such).
+
+## Import/export
+- Times are integer ticks; round only in the format writers (`formats/`). Exports are read back and verified.
+- Never write next to or over source media; the queue publishes atomically and resumes without duplicates.
+
+## Tests
+`test_lyric_align`, `test_karaoke_timing`, `test_lyric_video`, `test_importer`, `test_formats_out`, `test_srt`,
+`test_video`, `test_queue`, `test_study`, `test_romanize_service`, `test_cli*`.

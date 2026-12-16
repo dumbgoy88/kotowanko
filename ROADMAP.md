@@ -2,7 +2,7 @@
 
 | # | Milestone | State |
 |---|---|---|
-| 1 | Discovery and the first working workflow (open, recognize, review, correct, save, reopen, export SRT/TXT) | **done** (see PROGRESS.md) |
+| 1 | Discovery and the first working workflow (open, recognize, review, correct, save, reopen, export SRT/TXT) | **done** (see docs/history/PROGRESS-LOG.md) |
 | 2 | Local translation (llama.cpp server / OpenAI-compatible), pasted text and legacy encodings, subtitle import, readings/romaji, glossary, translation memory | **done** (including styled ASS/SSA import and export, terms and series memory) |
 | 3 | Waveform and timeline editing, drag timing, split/merge in the UI, keyboard review queue, protected fields | **done**: waveform timeline under the player (drag edges to retime, click to seek, zoom), S split / M merge, N/P review queue, right-click locks; all undoable |
 | 4 | Offline JMdict/KANJIDIC2 dictionary, optional Jisho, furigana, Anki TSV | **done**: Words panel (JMdict/KANJIDIC2/JMnedict, compounds, part-of-speech matching), explicit Jisho button, furigana export, Anki TSV |

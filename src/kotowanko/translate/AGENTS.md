@@ -1,0 +1,31 @@
+# Translation
+
+Owns: `translate/` (models, servers, prompts, validation), `services/translate.py` (sessions, history,
+memory), `services/review.py` (polish pass), `services/glossary.py` + `japanese/names.py` (series names),
+`japanese/idioms.py`, `evaluate.py` (chrF against an official track). Repo-wide rules: root `AGENTS.md`.
+
+## How it fits
+- `server.py`: translator ids → `TranslatorModel` (config `translators`); `ManagedServer` runs a loopback
+  llama-server from `$XDG_DATA_HOME/kotowanko/runtime/`; `make_translator` picks the prompt format.
+- `providers.py`: `PlamoTranslator` (PFML3 prompts with `glossary`/`context` elements, one line at a time,
+  the default model) and `JsonBatchTranslator` (ID-keyed JSON batches for instruct models and the hosted CLIs).
+- `hosted.py`: the user's `claude`/`codex` CLIs (`claude[:model]`, `codex[:model]` ids, kind `cli`): tools off,
+  empty folder, JSON schema; `CliEndpoint` makes them look like an endpoint to `JsonBatchTranslator`.
+- `protect.py`: inline tags round-trip as ⟦n⟧ placeholders; `validate.py` flags missing/moved ones (⚑).
+- `units.py`: lines are joined into sentence units across segment breaks (" / " = speaker change).
+
+## Rules and lessons
+- Hosted (Claude/Codex) only after the user picks it for that run; the GUI needs the consent tick. Never a
+  default translator, never listed by `list_models`.
+- PLaMo ignores style/honorific/glossary *instructions*; feed names via its PFML `glossary` element. Idiom
+  hints were measured useless for PLaMo (it copies glosses) — they go to the review pass as notes.
+- llama-server is spawned from one long-lived thread (`server._spawn`) with PR_SET_PDEATHSIG; spawning from
+  a job thread got it killed when the thread ended. Idle unload after `idle_hours` (watchdog, never mid-job).
+- A manual English edit must survive "Translate missing"; edited Japanese marks English stale, never rewrites.
+- Score changes with `kotowanko evaluate P --reference MEDIA` (chrF, 30 s windows) on ep01 *and* ep02;
+  differences under ~0.5 chrF are noise. One reference is never "the" answer.
+
+## Tests
+`tests/fake_llm.py` is a loopback fake server. Relevant: `test_translate_service`, `test_plamo_prompt`,
+`test_protect`, `test_hosted_translate`, `test_review`, `test_translation_memory`, `test_glossary`,
+`test_names`, `test_ass_translation`, `test_cli_translate`, `test_idioms`, `test_markdown_strip`.
