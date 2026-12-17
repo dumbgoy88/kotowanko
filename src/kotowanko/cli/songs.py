@@ -76,7 +76,14 @@ def cmd_lyric_video(args) -> int:
               + (f", {res.aligned['fine_timed']} timed syllable by syllable" if res.aligned.get("fine_timed") else "")
               + (f"; karaoke aligner failed: {res.aligned['fine_timing_error']}"
                  if res.aligned.get("fine_timing_error") else ""), file=sys.stderr)
+        for m in res.aligned.get("unlisted") or []:
+            print(f"sung but not in your lyrics: {_mmss(m['start'])}–{_mmss(m['end'])} (heard: {m['heard']}); "
+                  "add the missing lines and run again", file=sys.stderr)
     _print(args, res.to_json(), f"{res.dest}\n{res.lines} lyric line(s), {res.uncertain} uncertain "
                                 f"(fix them in the editor: {res.project}, then run again) · {res.elapsed_s} s\n"
                                 f"checked: {res.detail}")
     return EXIT_OK
+
+
+def _mmss(seconds: float) -> str:
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"

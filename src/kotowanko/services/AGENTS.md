@@ -17,7 +17,11 @@ Shared by the GUI and the CLI: put new behaviour here first. Which component own
 - `lyric_align`: pasted lyrics are used as written; kana alignment (Needleman–Wunsch) against every run
   decides where each line is sung; barely-matched lines are flagged `lyric_timing_guess` and spread out.
 - `karaoke_timing` (optional pack, non-commercial model): one CTC pass over the whole song refines syllables
-  of heard lines; guessed lines are sent too (they absorb their sounds) but keep their estimate.
+  of heard lines; guessed lines are sent too (they absorb their sounds) but keep their estimate. A line moves
+  at most 1.5 s unless the aligner is sure (score ≥ −1.2): our placement can be wrong by 10 s after a bridge.
+- Sheets from lyrics sites are messy: labels, recommendation lists, watermarks replacing lines, whole parts
+  missing. Heard singing no lyric lines up with (≥ 8 sounds, ≥ 4 s) is reported (`AlignResult.unlisted`) and
+  lines are kept out of it; never invent the missing words.
 - The user's test song and its lyrics never go into Git; test lyrics are invented. Timing is scored against
   vocal onsets with `scratch/song/onset_score.py` (no ground truth exists; label it as such).
 

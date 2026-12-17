@@ -53,15 +53,16 @@ def test_ctc_align_finds_each_letter():
 def test_guard_drops_unsure_and_far_lines(monkeypatch):
     import kotowanko.asr.runner as R
     lines = [{"start": 10.0, "end": 12.0, "units": ["ア"]}, {"start": 20.0, "end": 22.0, "units": ["カ"]},
-             {"start": 30.0, "end": 32.0, "units": ["サ"]}]
+             {"start": 30.0, "end": 32.0, "units": ["サ"]}, {"start": 40.0, "end": 42.0, "units": ["タ"]}]
     done = {"lines": [{"times": [10.2], "end": 11.9, "score": -1.0},
-                      {"times": [23.0], "end": 23.5, "score": -1.0},  # moved 3 s: keep the lyric alignment's
-                      {"times": [30.1], "end": 31.0, "score": -20.0}]}  # unsure
+                      {"times": [23.0], "end": 23.5, "score": -2.0},  # moved 3 s, not sure: keep ours
+                      {"times": [30.1], "end": 31.0, "score": -20.0},  # unsure
+                      {"times": [49.0], "end": 50.0, "score": -0.6}]}  # moved 9 s but sure (ours was in silence)
     sent = {}
     monkeypatch.setattr(R, "run_worker", lambda py, script, req, *a, **k: sent.update(req) or done)
     got = K.refine(Path("v.wav"), lines)
-    assert got[0]["times"] == [10.2] and got[1] is None and got[2] is None
-    assert [x["units"] for x in sent["lines"]] == [["a"], ["ka"], ["sa"]]
+    assert got[0]["times"] == [10.2] and got[1] is None and got[2] is None and got[3]["times"] == [49.0]
+    assert [x["units"] for x in sent["lines"]] == [["a"], ["ka"], ["sa"], ["ta"]]
 
 
 @needs_unidic

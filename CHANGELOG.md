@@ -12,6 +12,12 @@
   each syllable timed by the karaoke aligner behind yohane, on top of our line placement. On a test song,
   syllables landed 40 ms from the sung onsets (median) instead of 85, line starts 30 ms instead of 140.
   ~2.3 GB (model + CPU PyTorch), non-commercial model license, ~40 s and ~8 GB of memory per song.
+- Pasted lyrics from lyrics sites: section labels (`[Verse 1]`, `【サビ】`), the "You might also like" list and
+  site watermarks are no longer timed as sung lines. Singing that the sheet leaves out is reported with its time
+  and what was heard ("sung but not in your lyrics: 1:51–2:27"), and lines no longer stretch over it.
+- Readings: numbers written in digits are read (20世紀 → nijū seiki, 3つ → mittsu) for timing; a space now
+  separates phrases (ホラ 蓋を → "hora futa o", was "horagai o" in romaji too).
+- Precise karaoke timing fixes line starts the lyric alignment had put in silence (up to 10 s off on a test song).
 - `kotowanko models install [pack]` lists and installs the data packs (shows source, size, license first).
 - **Romaji at a button**: Translate Text has **→ Romaji** / **→ Hiragana**; the editor's line list can show
   the Japanese column in romaji or hiragana.

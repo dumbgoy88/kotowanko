@@ -223,6 +223,22 @@ Leaving the unheard KNOCK lines out of the pass pulled the first syllable of the
 82% of line starts are within 100 ms of an onset. 38 s for the 5½-minute song on the CPU (Ryzen 9 7950X3D),
 peak memory 7.5 GB.
 
+**Second song** (3½ minutes, a lyrics-site paste with section labels, a "You might also like" list, a
+watermark in place of one line, French refrains, and a 35 s sung part missing from the sheet). Same scoring:
+
+| | Syllables | Line starts (within 100 ms) |
+|---|---:|---:|
+| As shipped before | 50 ms | 40 ms (89%) |
+| Confident lines may move > 1.5 s, unlisted singing kept clear, digits and spaced phrases read | 50 ms | 40 ms (**96%**) |
+| Song 1 with the same changes (no change) | 40 ms | 30 ms (82%) |
+
+Our line placement had put two line starts in silence (an instrumental bridge, a pause) and the aligner found them
+10 s and 2.3 s later with good scores (−0.7); the 1.5 s guard threw that away. Lines it was right to refuse
+scored −1.8…−3.7, so a line scoring ≥ −1.2 may now move further. The missing part (1:51–2:27) is reported with
+what was heard there; before, a refrain line was stretched over it (shown for 23 s). A constant shift of every
+syllable does not help: best at 0 on song 1 and +0.05 s on song 2 (one 20 ms frame); +0.2 s doubles the median on both, so
+the earlier +0.2 s idea is dropped. 52 s for the whole lyrics video with the project already recognised.
+
 With the lyrics pasted (`services/lyric_align.py`): 96% of the lyric sounds lined up with heard ones. Line starts
 timed from ReazonSpeech's per-character times; 18 of 22 Japanese lines start within 0.5 s of the recogniser's
 own (VAD-clipped) line start, median 0.1 s. Whisper's word times were unusable as given: it stamps a

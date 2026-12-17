@@ -44,6 +44,10 @@ READY = "kotowanko-ready"  # written last: a half-built environment never counts
 PAD = 2.0  # seconds of audio before the first line and after the last that the syllables may move into
 MAX_SHIFT = 1.5  # a line whose new start is further than this from the lyric alignment's keeps the old timing
 MIN_SCORE = -6.0  # mean log-probability of the aligned letters below which a line keeps our timing
+# a line the aligner is this sure of may move further: the lyric alignment had put its start in silence (an
+# instrumental bridge) or in sung parts missing from the sheet (measured: right lines -0.3…-0.8, while unheard
+# chants and lines pulled into unlisted singing scored -1.8…-3.7)
+TRUSTED_SCORE = -1.2
 
 
 def model_dir() -> Path:
@@ -188,6 +192,8 @@ def refine(audio: Path, lines: list[dict], progress=None, cancel: threading.Even
     out = []
     for x, r in zip(lines, done["lines"]):
         first = next((t for t in (r or {}).get("times", []) if t is not None), None)
-        ok = r and first is not None and r.get("score", -99) >= MIN_SCORE and abs(first - x["start"]) <= MAX_SHIFT
+        score = r.get("score", -99) if r else -99
+        ok = first is not None and score >= MIN_SCORE and (abs(first - x["start"]) <= MAX_SHIFT
+                                                           or score >= TRUSTED_SCORE)
         out.append(r if ok else None)
     return out

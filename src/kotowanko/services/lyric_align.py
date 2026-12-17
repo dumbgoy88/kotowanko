@@ -31,6 +31,10 @@ GUESS_BELOW = 0.35  # share of a line's sounds that must line up, or its timing 
 FIRST_WORD_GAP = 1.5  # seconds of silence after a segment's first word that mark its time as a glitch
 MAX_SECONDS_PER_CHAR = 1.2  # a held note can be long, but not longer than this per character
 SECONDS_PER_KANA = 0.28  # sung pace, for sounds before the first or after the last anchor
+# singing the sheet leaves out (a verse missing from a lyrics site): this many heard sounds over this many seconds
+# that line up with no lyric, interrupted by at most one lyric line's sounds (the line they pull out of place)
+UNLISTED_MIN_SOUNDS = 8
+UNLISTED_MIN_SECONDS = 4.0
 
 _ROWS = {"ア": "アカサタナハマヤラワガザダバパァャヮヵ", "イ": "イキシチニヒミリギジヂビピィ",
          "ウ": "ウクスツヌフムユルグズヅブプゥュヴ", "エ": "エケセテネヘメレゲゼデベペェヶ",
@@ -49,6 +53,7 @@ class AlignResult:
     tried: dict = field(default_factory=dict)  # run id → matched share
     refined: int = 0  # lines whose syllables the karaoke aligner timed (services/karaoke_timing.py)
     fine_timing_error: str = ""
+    unlisted: list = field(default_factory=list)  # {"start", "end", "heard"}: sung, but not in the pasted lyrics
 
     def to_json(self) -> dict:
         d = dict(self.__dict__)
@@ -85,6 +90,17 @@ def _is_romaji_of(ascii_line: str, ja_line: str) -> bool:
     return bool(a and b) and difflib.SequenceMatcher(None, collapse(a), collapse(b)).ratio() >= 0.6
 
 
+def _is_section_header(line: str) -> bool:
+    """[Verse 1], [ヴァース1], 【サビ】, [歌手「曲名」 歌詞]: labels, not sung."""
+    return len(line) >= 2 and (line[0], line[-1]) in {("[", "]"), ("［", "］"), ("【", "】")}
+
+
+def _is_site_junk(line: str) -> bool:
+    """Lines lyrics sites add: Genius's "123Embed" trailer and Mojim's watermark (which replaces a sung line)."""
+    import re
+    return bool(re.fullmatch(r"\d*Embed", line)) or line.startswith("もっと沢山の歌詞は")
+
+
 def parse_lyrics(text: str) -> list[LyricLine]:
     """The sung lines of a pasted lyric sheet.
 
@@ -92,8 +108,18 @@ def parse_lyrics(text: str) -> list[LyricLine]:
     do, romaji lines are dropped and a translation line next to its Japanese line becomes that line's English.
     Lines without Japanese that stand apart (a chorus of "KNOCK KNOCK KNOCK") are sung English."""
     blocks: list[list[str]] = [[]]
+    skipping = False  # inside a lyrics site's "You might also like" list
     for raw in (text or "").splitlines():
         line = raw.strip().replace("\u3000", " ").strip()
+        header = bool(line) and _is_section_header(line)
+        if skipping and line and not header:
+            continue
+        skipping = False
+        if line.lower() == "you might also like":
+            skipping = True
+            line = ""
+        elif header or _is_site_junk(line):
+            line = ""  # a header ends a stanza like a blank line does
         if line:
             blocks[-1].append(line)
         elif blocks[-1]:
@@ -144,13 +170,22 @@ def clean_lyrics(text: str) -> list[str]:
 def _kana(text: str) -> list[tuple[str, int]]:
     """(katakana sound, character offset in ``text``) for each sound; ー becomes the vowel before it."""
     from ..japanese import morph
+    from ..japanese.numbers import counter_kana, digits_value, number_kana
     from ..japanese.romaji import to_katakana
     out: list[tuple[str, int]] = []
-    for t in morph.tokenize(text):
-        if t.pos1 == "補助記号":
+    tokens = morph.tokenize(text)
+    skip = -1
+    for ti, t in enumerate(tokens):
+        if t.pos1 == "補助記号" or ti == skip:
             continue
         surface = t.surface
-        if _has_japanese(surface):
+        if (n := digits_value(surface)) is not None:  # 20 世紀 → ニジュウ, 3つ → ミッツ
+            nxt = tokens[ti + 1] if ti + 1 < len(tokens) else None
+            both = counter_kana(n, nxt.surface) if nxt and nxt.offset == t.offset + len(surface) else None
+            if both:
+                surface, skip = surface + nxt.surface, ti + 1
+            reading = both or number_kana(n)
+        elif _has_japanese(surface):
             reading = to_katakana(t.pron or t.kana or (surface if _is_kana(surface) else ""))
         elif surface.isascii() and any(c.isalpha() for c in surface):
             # English sung the Japanese way: the dictionary would spell it out (ケー・エヌ・オー…), so read it
@@ -453,6 +488,7 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, c
             else:
                 d["last_end"] = starts[idx] + SECONDS_PER_KANA
         tb = TimeBase(run["tb_num"], run["tb_den"])
+        unlisted = _unlisted(heard, match, [li for _u, li, _c in lyric_units])
         timed: list[tuple[float, float, list[float], bool]] = []
         for li, line in enumerate(lines):
             d = per_line[li]
@@ -493,6 +529,7 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, c
                                   lambda f, s: progress(0.8 + 0.15 * f, s), cancel)
             except (RuntimeError, OSError, ValueError) as e:  # keep our own timing
                 fine_error = str(e).splitlines()[0][:300] if str(e) else type(e).__name__
+        early = _around_unlisted(timed, unlisted)
         guessed = 0
         with proj.edit("Paste lyrics") as g:
             for old in proj.segments(source_id):
@@ -509,11 +546,13 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, c
                 if pe <= ps:
                     pe = ps + tb.from_seconds_round(Fraction(1, 10))
                 flags = []
-                if guess:
+                if guess or li in early:
                     guessed += 1
                     flags.append({"code": "lyric_timing_guess", "heuristic": True,
                                   "detail": "few sounds of this line lined up with what was heard: its timing is "
-                                            "estimated from the lines around it"})
+                                            "estimated from the lines around it" if guess else
+                                            "this line starts inside singing that is not in the pasted lyrics: it "
+                                            "may start too early (add the missing lines and paste again)"})
                 fmt = {"lyrics_pasted": True, "char_times": [round(x, 3) for x in ct]}
                 translations = {}
                 if parsed[li].sung_english:
@@ -527,9 +566,67 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, c
                                  start_ticks=ps, end_ticks=pe, tb_num=tb.num, tb_den=tb.den, text_ja=line,
                                  run_id=run["id"], flags=flags, review_state="flagged" if flags else "new",
                                  seq=li, formatting=fmt, translations=translations))
+        missing = [{"start": round(a, 2), "end": round(b, 2), "heard": _heard_text(proj, run["id"], a, b)}
+                   for a, b in unlisted]
     progress(1.0, "done")
     return AlignResult(Path(project), len(lines), round(share, 3), guessed, run["id"],
-                       round(time.monotonic() - t0, 2), tried, refined, fine_error)
+                       round(time.monotonic() - t0, 2), tried, refined, fine_error, missing)
+
+
+def _around_unlisted(timed: list, unlisted: list[tuple[float, float]]) -> set[int]:
+    """Keep lines out of singing the sheet does not have (in place): a line stops being shown where such
+    singing starts, and a line that starts inside it (its first sounds pulled in) starts where it ends.
+    Returns the lines that started inside (flagged)."""
+    early: set[int] = set()
+    for li, (s, e, ct, g) in enumerate(timed):
+        for a, b in unlisted:
+            if s < a < e:
+                e = max(a, ct[-1] + 0.5)
+                ct = [min(x, e) for x in ct]
+            if a <= s < b - 1.0 and e > b:
+                kept = [x if x >= b else None for x in ct]
+                if kept[0] is None:
+                    kept[0] = b
+                _fill(kept, b, e)
+                s, ct = b, kept
+                early.add(li)
+        timed[li] = (s, e, ct, g)
+    return early
+
+
+def _unlisted(heard: list[tuple[str, float, float]], match: list[int | None],
+              unit_line: list[int]) -> list[tuple[float, float]]:
+    """Stretches of heard singing that no lyric lines up with (seconds). A stretch may contain the sounds of
+    one lyric line (pulled into it because nothing else fit); a second line's sounds end it."""
+    line_of = {m: unit_line[k] for k, m in enumerate(match) if m is not None}
+    spans: list[tuple[float, float]] = []
+    cur: list | None = None  # [start, end, sounds, lines]
+    for i, (_u, s, e) in enumerate(heard + [("", float("inf"), float("inf"))]):
+        if i < len(heard) and i not in line_of:
+            cur = [s, e, 1, set()] if cur is None else [cur[0], e, cur[2] + 1, cur[3]]
+            continue
+        if cur is not None and i < len(heard) and len(cur[3] | {line_of[i]}) < 2:
+            cur[3].add(line_of[i])
+            continue
+        if cur is not None and cur[2] >= UNLISTED_MIN_SOUNDS and cur[1] - cur[0] >= UNLISTED_MIN_SECONDS:
+            if spans and cur[0] - spans[-1][1] < 2.0:  # one stretch, split where a stray lyric sound matched
+                spans[-1] = (spans[-1][0], cur[1])
+            else:
+                spans.append((cur[0], cur[1]))
+        cur = None
+    return spans
+
+
+def _heard_text(proj: Project, run_id: str, a: float, b: float) -> str:
+    """What the recogniser wrote for the segments overlapping a..b seconds (for the user to recognise)."""
+    run = next(r for r in proj.runs() if r["id"] == run_id)
+    origin = float(Fraction(json.loads(run["audio_json"] or "{}").get("origin", "0")))
+    rows = proj.db.execute("SELECT text, start_ticks, end_ticks, tb_num, tb_den FROM raw_segments WHERE run_id=? "
+                           "ORDER BY seq", (run_id,)).fetchall()
+    parts = [(t or "").strip() for t, s, e, num, den in rows
+             if origin + float(s * Fraction(num, den)) < b and origin + float(e * Fraction(num, den)) > a]
+    text = " ".join(x for x in parts if x)
+    return text if len(text) <= 80 else text[:79] + "…"
 
 
 def _vocals(proj: Project, runs: list, source_id: str) -> tuple[Path, float]:

@@ -35,6 +35,15 @@ def test_interleaved_sheet():
                    ("しずかなよる", "A quiet night", False)]
 
 
+def test_site_paste_drops_headers_and_recommendations():
+    paste = ("[うた「テスト」 歌詞]\n\n[ヴァース1]\n夢を見た\n空へ\nYou might also like\nほかのうた (Other)\n"
+             "だれか (Someone)\nSome Song\nSomeone\n[Chorus]\nLa la la\nもっと沢山の歌詞は ※ Mojim.com\n"
+             "しずかなよる\n【サビ】\n星\n12Embed\n")
+    got = A.parse_lyrics(paste)
+    assert [x.ja for x in got] == ["夢を見た", "空へ", "La la la", "しずかなよる", "星"]
+    assert [x.sung_english for x in got] == [False, False, True, False, False]
+
+
 def test_plain_sheet_keeps_every_line():
     got = A.parse_lyrics("夢を見た\nOh baby\n\n空へ\n")
     assert [x.ja for x in got] == ["夢を見た", "Oh baby", "空へ"] and not any(x.en for x in got)
@@ -126,3 +135,34 @@ def test_separator_is_opt_in(monkeypatch):
     assert variants.separator() == "spleeter"
     monkeypatch.setattr(paths, "load_config", lambda: {"lyrics": {"separator": "roformer"}})
     assert variants.separator() == "roformer"
+
+
+def test_kana_reads_digits_and_respects_spaces():
+    # a space is a phrase break: without it UniDic joins ホラ+蓋 into 法螺貝 (horagai)
+    assert "".join(u for u, _ in A._kana("ホラ 蓋を開けたら")) == "ホラフタオアケタラ"
+    assert "".join(u for u, _ in A._kana("ホラ 20世紀の")) == "ホラニジュウセエキノ"
+    assert "".join(u for u, _ in A._kana("3つの夢")) == "ミッツノユメ"
+    assert [c for _u, c in A._kana("20世紀")][:4] == [0, 0, 1, 1]  # the digits' sounds point into "20"
+
+
+def test_singing_missing_from_the_sheet_is_reported(tmp_path):
+    chant = "ぱぴぷぺぽ" * 3
+    heard = [("ゆめのなかで", [(c, 10 + 0.4 * i, 10.4 + 0.4 * i) for i, c in enumerate("ゆめのなかで")]),
+             (chant, [(c, 14 + 0.6 * i, 14.6 + 0.6 * i) for i, c in enumerate(chant)]),
+             ("そらへとぶ", [(c, 26 + 0.5 * i, 26.5 + 0.5 * i) for i, c in enumerate("そらへとぶ")])]
+    res = A.align_lyrics(_song(tmp_path, heard), "夢の中で\n空へ飛ぶ\n")
+    assert len(res.unlisted) == 1 and res.unlisted[0]["heard"] == chant
+    assert 13.5 < res.unlisted[0]["start"] < 15 and 22 < res.unlisted[0]["end"] < 23.5
+    with Project.open(res.project) as p:
+        first, second = p.segments()
+    assert float(first.end) < 14.5 and abs(float(second.start) - 26.0) < 0.05
+
+
+def test_lines_are_kept_out_of_unlisted_singing():
+    timed = [(10.0, 30.0, [10.0, 11.0, 12.0], False),  # sung 10–12, then shown on through 15–25
+             (16.0, 28.0, [16.0, 20.0, 26.0, 27.0], False)]  # first sounds pulled into 15–25
+    early = A._around_unlisted(timed, [(15.0, 25.0)])
+    assert early == {1}
+    assert timed[0][:2] == (10.0, 15.0)
+    s, e, ct, _g = timed[1]
+    assert s == 25.0 and ct[0] == 25.0 and ct[2:] == [26.0, 27.0] and e == 28.0

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -63,17 +64,20 @@ def tokenize(text: str, overrides: dict | None = None) -> list[Token]:
     overrides = overrides or {}
     out: list[Token] = []
     offset = 0
-    for w in _tagger()(text):
-        surf = w.surface
-        pos = text.find(surf, offset)
-        if pos >= 0:
-            offset = pos + len(surf)
-        f = w.feature
-        tok = Token(surface=surf, kana=_feat(f, "kana"), pron=_feat(f, "pron"), pos1=_feat(f, "pos1"),
-                    pos2=_feat(f, "pos2"), lemma=_feat(f, "lemma"), offset=pos, cform=_feat(f, "cForm"),
-                    pos3=_feat(f, "pos3"), pos4=_feat(f, "pos4"), unk=bool(getattr(w, "is_unk", False)))
-        tok.override = overrides.get(f"{pos}:{surf}")
-        out.append(tok)
+    # MeCab skips ASCII spaces and may then join words across them (ホラ 蓋 → 法螺貝 "horagai"); a space in
+    # Japanese text marks a phrase break, so each chunk between spaces is tokenized on its own
+    for chunk in re.findall(r"[^ \t\r\n]+", text):
+        for w in _tagger()(chunk):  # nodes are read before the next parse reuses MeCab's buffers
+            surf = w.surface
+            pos = text.find(surf, offset)
+            if pos >= 0:
+                offset = pos + len(surf)
+            f = w.feature
+            tok = Token(surface=surf, kana=_feat(f, "kana"), pron=_feat(f, "pron"), pos1=_feat(f, "pos1"),
+                        pos2=_feat(f, "pos2"), lemma=_feat(f, "lemma"), offset=pos, cform=_feat(f, "cForm"),
+                        pos3=_feat(f, "pos3"), pos4=_feat(f, "pos4"), unk=bool(getattr(w, "is_unk", False)))
+            tok.override = overrides.get(f"{pos}:{surf}")
+            out.append(tok)
     return _fixups(out, overrides)
 
 

@@ -6,8 +6,7 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 
 ## State (2026-12-16)
 - Milestones 1–8 done except a built Flatpak (manifest written, SDK not installed). ROADMAP.md has the table.
-- Last pushed: `0e50216` (fine karaoke timing). Since then (local): agent docs per component; `gui/main_window.py`
-  and `cli.py` split into one module per page / command area (no behaviour change).
+- Songs checked on two real songs (numbers in BENCHMARKS.md); no constant timing shift is applied (measured).
 - Full suite: `.venv/bin/python -m pytest -q`, all passing.
 
 ## The user's machine (decisions in force)
@@ -16,11 +15,10 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
   karaoke-timing (on: refines pasted lyrics).
 - The user's Kaze wo Nuke project: second listen and translation done; **not** sent to any hosted service
   (user: "not yet"). Don't polish or translate it with Claude/Codex unless they ask.
-- The user's test song lives outside the repo, read-only; its name and lyrics never go into Git. Scratch
-  copies and scorers are in `scratch/song/` (`onset_score.py` scores timing against vocal onsets).
+- The user's test songs live outside the repo, read-only; their names and lyrics never go into Git. Scratch
+  copies and scorers are in `scratch/song/` and `scratch/song2/` (`score.py vocals.wav x.koto`, `diag.py`
+  prints the aligner's proposal per line, `shift.py` tries constant shifts).
 
 ## Open tasks
-1. Songs: confirm the karaoke timing and the (unapplied) +0.2 s line-start shift on a second song with a
-   lyric sheet — the user is bringing one.
-2. A local reviewer that actually helps (Qwen3-30B-A3B gave nothing; a larger dense model won't fit 16 GB).
-3. Flatpak build (needs the Freedesktop 25.08 SDK); "Try harder" on a real degraded TV capture; GUI polish.
+1. A local reviewer that actually helps (Qwen3-30B-A3B gave nothing; a larger dense model won't fit 16 GB).
+2. Flatpak build (needs the Freedesktop 25.08 SDK); "Try harder" on a real degraded TV capture; GUI polish.

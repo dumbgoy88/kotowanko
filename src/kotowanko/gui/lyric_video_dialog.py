@@ -218,7 +218,11 @@ class LyricVideoDialog(QDialog):
                       + (f" {res.aligned['fine_timed']} line(s) timed syllable by syllable (karaoke aligner)."
                          if res.aligned.get("fine_timed") else "")
                       + (f" The karaoke aligner failed ({res.aligned['fine_timing_error']}); the lyric alignment's "
-                         "timing is used." if res.aligned.get("fine_timing_error") else ""))
+                         "timing is used." if res.aligned.get("fine_timing_error") else "")
+                      + "".join(f" Sung at {int(m['start']) // 60}:{int(m['start']) % 60:02d}–"
+                                f"{int(m['end']) // 60}:{int(m['end']) % 60:02d} but not in your lyrics (heard: "
+                                f"{m['heard']}): add the missing lines and run again."
+                                for m in res.aligned.get("unlisted") or []))
         else:
             unsure = (f" {res.uncertain} of {res.lines} lines were heard differently by the two recognisers: worth "
                       "a listen in the editor." if res.uncertain else "")
