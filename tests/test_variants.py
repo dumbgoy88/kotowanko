@@ -78,3 +78,40 @@ def test_worker_request_timeline_and_cache(tmp_path, monkeypatch, variant):
         kind = variant.removeprefix("denoise-")
         assert request == {"mode": "denoise", "audio": str(tmp_path / "16000.wav"), "kind": kind,
                            "model": str(models[kind]), "out": str(result.path.with_suffix(".tmp.wav"))}
+
+
+def test_reazon_preset_separates_voices_when_the_pack_is_there(monkeypatch, tmp_path):
+    """One-step subtitles: music removed before voice detection when possible, plain audio otherwise."""
+    from kotowanko.asr import presets
+    from kotowanko.services import speech_models as SM
+    from kotowanko.services import transcribe as T
+    from kotowanko.services import variants as V
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake_variant(info, stream, start, end, variant, **k):
+        seen["variant"] = variant
+        raise Stop
+
+    def fake_plain(info, stream, start, end, **k):
+        seen["variant"] = None
+        raise Stop
+
+    monkeypatch.setattr(V, "extract_variant", fake_variant)
+    monkeypatch.setattr(T, "extract_audio", fake_plain)
+    monkeypatch.setattr(T.engines, "find_model", lambda *a, **k: type("M", (), {"engine": "reazonspeech-k2", "id": "m"})())
+    monkeypatch.setattr(T.engines, "engine", lambda *a, **k: type("E", (), {"available": True, "id": "x"})())
+    stream = type("S", (), {"kind": "audio", "time_base": T.TimeBase(1, 1000), "index": 1})()
+    info = type("I", (), {"default_audio": lambda self: stream, "stream": lambda self, i: stream})()
+    monkeypatch.setattr(T, "probe", lambda p: info)
+    assert presets.PRESETS["reazon"].settings["prefer_vocals"]
+    for installed, asked, want in ((True, None, "vocals"), (False, None, None), (True, "plain", None)):
+        monkeypatch.setattr(SM, "installed", lambda pack, installed=installed: installed)
+        seen.clear()
+        try:
+            T.transcribe(T.TranscribeRequest(media=tmp_path / "x.mkv", preset="reazon", audio_variant=asked))
+        except Stop:
+            pass
+        assert seen["variant"] == want, (installed, asked)

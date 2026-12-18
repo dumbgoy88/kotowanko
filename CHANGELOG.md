@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **Anime subtitles miss far less dialogue**: one-step subtitles (ReazonSpeech) now separate the voices from the
+  music first when the vocal separation pack is installed (35 MB, Models page → Data packs). On eight anime
+  episodes, dialogue left without a subtitle fell from up to 39% to 21% (typically half), and the on-screen
+  score rose on 7 of 8. Adds ~1 minute an episode.
 - **Lyrics video**: a song and a picture → a video with karaoke Japanese, romaji and English. Home page:
   **Lyrics video…**; CLI: `kotowanko lyric-video song.flac cover.jpg`. Lyrics fixed in the editor are reused.
 - **Paste the real lyrics**: they are timed to the song (kana alignment against what was heard) and used as

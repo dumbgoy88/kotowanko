@@ -59,7 +59,8 @@ PACKS: dict[str, dict] = {
     },
     "separation": {
         "title": "Vocal separation (Spleeter 2 stems)",
-        "purpose": "Lyrics mode: isolates the singing voice before recognition.",
+        "purpose": "Separates voices from music before recognition: lyrics mode, and one-step subtitles "
+                   "(ReazonSpeech), where it halved the dialogue missed under music on anime (~1 min an episode).",
         "license": "Spleeter (Deezer): MIT",
         "assets": {
             "vocals": Asset("source-separation-models", "sherpa-onnx-spleeter-2stems-fp16.tar.bz2", 35271738,

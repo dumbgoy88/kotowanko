@@ -4,6 +4,45 @@ Everything below is a **local measurement** on this machine: a Ryzen 9 7950X3D w
 with all recognition engines running on the CPU. No CER is reported because no human reference
 transcript exists yet, and agreement between models is not treated as accuracy.
 
+## Anime: music before voice detection, 2026-12-18
+
+Eight anime episodes from the user's library (comedy, wordplay-heavy comedy, slice of life, drama; Japanese
+audio, stereo), each with one to three independent English **subtitle** tracks as references (fansubs and
+official subs; never a dub). Six were used while deciding, two were held out until the end. Recognition, then
+PLaMo-3-translate-8B with current defaults.
+
+New score, **on-screen chrF**: every 0.25 s where a reference shows dialogue, chrF of what we show at that moment
+against what each reference shows, best reference taken. Unlike 30 s windows it sees English on the wrong
+subtitle and lines with no subtitle. Scale: one fansub scored against another on the same episode got 31.3.
+"Blank" is the share of reference dialogue time where we show nothing; in every case checked it was speech the
+recogniser never heard (no Japanese line at all), not a translation gap. Script: `scratch/tq/onscreen.py`.
+
+| Episode (genre) | Whisper "accurate" (editor) | ReazonSpeech (one-step, before) | **Vocals first, VAD 0.3** |
+|---|---|---|---|
+| A rakugo comedy | **30.4** (4% blank) | 27.6 (14%) | 29.2 (8%) |
+| B wordplay-heavy talk | 37.0 (4%) | 37.4 (6%) | **37.5** (3%)¹ |
+| C satire | 22.6 (7%) | 22.6 (20%) | **25.5** (7%) |
+| D deadpan comedy | 25.1 (11%) | 25.3 (16%) | **27.3** (11%) |
+| E drama | 33.0 (5%) | **36.5** (4%) | 36.3 (3%)¹ |
+| F romcom | 22.1 (10%) | 22.1 (**39%**) | **29.7** (21%) |
+| Mean of the six | 28.4 | 28.6 | **30.9** |
+| G comedy (held out) | — | 27.3 (23%) | **30.4** (12%) |
+| H romcom (held out) | — | 33.8 (19%) | **39.1** (8%) |
+
+¹ VAD threshold 0.4 on vocals (0.3 was only run on A, C, D, F: +0.4 on average, fewer blanks on all four).
+
+ReazonSpeech only hears what the Silero voice detector marks as speech, and over background music it marked
+~6 of 23½ minutes on F (none of a 33 s exchange, even at threshold 0.25). Separating the voices with Spleeter
+first (~45–60 s an episode on the CPU) halved the missed dialogue and raised the score on 7 of 8 episodes.
+Whisper misses less because its detector merges speech into 30 s chunks it then transcribes whole, but it is
+6× slower and scored lower. Shipped: the `reazon` preset separates first when the separation pack (35 MB) is
+installed; the real command reproduced H exactly (39.1, 8% blank).
+
+Also measured, not shipped: joining subtitle pieces into a sentence only where the first piece cannot end a
+sentence (a recognised segment can hold several speakers, and the joined English then lands a line off):
+28.4 → 28.1 (Whisper) and 28.6 → 28.6 (ReazonSpeech); translating every piece alone: 28.0. Second listen on
+three episodes: +0.2/+1.6/+0.8, blanks 11→10, 10→10, 7→6%: it mostly lengthens existing lines.
+
 ## Recognition presets, 2026-12-13
 
 Input: Trillion Game episode 1 (AAC stereo, 44.1 kHz), range 03:00–05:00 (120 s). Each preset

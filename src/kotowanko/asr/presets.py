@@ -53,7 +53,13 @@ PRESETS: dict[str, Preset] = {
         "reazonspeech-k2", "reazon:k2-v2",
         {"language": "ja", "decoding_method": "modified_beam_search", "max_active_paths": 8,
          "vad_parameters": {"threshold": 0.4, "min_silence_duration_ms": 400, "speech_pad_ms": 200,
-                            "max_speech_duration_s": 20}}),
+                            "max_speech_duration_s": 20},
+         # with the separation pack: voices are separated from the music first, and the voice detector,
+         # no longer fooled by music, may be more sensitive. On anime the plain voice detector missed up to
+         # 39% of the dialogue time (an anime romcom episode); BENCHMARKS.md "Anime: music before voice detection".
+         "prefer_vocals": True,
+         "vocals_vad_parameters": {"threshold": 0.3, "min_silence_duration_ms": 400, "speech_pad_ms": 200,
+                                   "max_speech_duration_s": 20}}),
     "forensic": Preset("forensic", "Forensic", "Independent models, variants and evidence comparison",
                        "", "", available=False, missing="candidate reconciliation (milestone 5)"),
     "lyrics": Preset(

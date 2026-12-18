@@ -57,7 +57,7 @@ def test_escalate_votes_rerun_and_undo(project, monkeypatch):
             target.formatting["candidates"] = [other]
             edit.update(target, before)
 
-    hearings = {None: "前鳥後", "denoise-gtcrn": "前犬後", "vocals": "前 犬　後"}
+    hearings = {"plain": "前鳥後", "denoise-gtcrn": "前犬後", "vocals": "前 犬　後"}
     requests = []
 
     def transcribe(req, progress, cancel):
@@ -71,7 +71,7 @@ def test_escalate_votes_rerun_and_undo(project, monkeypatch):
     monkeypatch.setattr(escalate.P, "PRESETS", {"fake": SimpleNamespace(available=True, label="Fake")})
     monkeypatch.setattr(escalate, "available", lambda variant: True)
     result = escalate.escalate(project, target.id, ("voice-band", "denoise-gtcrn", "vocals"), ("fake",))
-    assert [r.audio_variant for r in requests] == [None, "voice-band", "denoise-gtcrn", "vocals"]
+    assert [r.audio_variant for r in requests] == ["plain", "voice-band", "denoise-gtcrn", "vocals"]
     assert all(r.candidate_only and not r.vad_clip and r.start < 1 and r.end > 4 for r in requests)
     assert result.candidates == 2 and "synthetic failure" in result.attempts[1]["error"]
     with Project.open(project) as p:
@@ -83,7 +83,7 @@ def test_escalate_votes_rerun_and_undo(project, monkeypatch):
         assert all(c["escalated"] for c in first[1:])
         assert [s.text_ja for s in p.segments()] == list("前猫後")
 
-    hearings[None] = hearings["vocals"] = "前魚後"
+    hearings["plain"] = hearings["vocals"] = "前魚後"
     escalate.escalate(project, target.id, ("vocals",), ("fake",))
     with Project.open(project) as p:
         kept, new = p.get_segment(target.id).formatting["candidates"]

@@ -115,7 +115,7 @@ def escalate(project: Path, segment_id: str, variants: tuple[str, ...] | None = 
                 r = tsvc.transcribe(tsvc.TranscribeRequest(
                     media=media, project=Path(project), start=Fraction(ws).limit_denominator(1000),
                     end=Fraction(we).limit_denominator(1000), preset=preset, candidate_only=True,
-                    audio_variant=variant, vad_clip=False), sub, cancel)
+                    audio_variant=variant or "plain", vad_clip=False), sub, cancel)  # None: the original audio
             except Exception as exc:  # one failing variant must not stop the others
                 res.attempts.append({"engine": label, "variant": variant, "error": f"{type(exc).__name__}: {exc}"})
                 n += 1

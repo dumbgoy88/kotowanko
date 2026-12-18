@@ -45,7 +45,9 @@ class TranscribeRequest:
     # A re-run that hears far fewer lines than the ones it would replace (a speech preset on a song, a wrong
     # audio track) keeps the current lines unless this is set; the result says so (``held_back``).
     allow_fewer: bool = False
-    audio_variant: str | None = None  # services/variants.py: voice-band, denoise-gtcrn, denoise-dpdfnet, vocals
+    # services/variants.py: voice-band, denoise-gtcrn, denoise-dpdfnet, vocals; "plain" = none, even where the
+    # preset would separate the voices first (prefer_vocals)
+    audio_variant: str | None = None
 
 
 @dataclass
@@ -123,10 +125,19 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
 
     progress(0.0, "extracting audio")
     variant = req.audio_variant or preset.settings.get("audio_variant")
+    music_removed = False
+    if variant is None and preset.settings.get("prefer_vocals"):
+        from . import speech_models
+        # Spleeter only (~1 min an episode): RoFormer, if chosen for lyrics, takes ~9 min
+        music_removed = speech_models.installed("separation")  # without the pack: plain audio, as before
+        variant = "vocals" if music_removed else None
+    if variant == "plain":
+        variant = None
     if variant:
         from .variants import extract_variant
         audio = extract_variant(info, stream, start, end, variant, channel_mode=req.channel_mode,
-                                progress=lambda f, s: progress(0.05 * f, s), cancel=cancel)
+                                progress=lambda f, s: progress(0.05 * f, s), cancel=cancel,
+                                separator_kind="spleeter" if music_removed else None)
     else:
         audio = extract_audio(info, stream, start, end, channel_mode=req.channel_mode,
                               progress=lambda f, s: progress(0.05 * f, s), cancel=cancel)
@@ -138,12 +149,17 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
         with proj.tx():
             source_id = proj.add_source(media, fingerprint(media), probe_json(info))
         settings = dict(preset.settings)
+        vocals_vad = settings.pop("vocals_vad_parameters", None)
+        settings.pop("prefer_vocals", None)
+        if music_removed:
+            settings["audio_variant"] = "vocals"
+            settings["vad_parameters"] = vocals_vad or settings.get("vad_parameters", {})
         settings["language"] = req.language
         if req.initial_prompt:
             settings["initial_prompt"] = req.initial_prompt
         if req.hotwords:
             settings["hotwords"] = req.hotwords
-        if req.audio_variant:
+        if req.audio_variant and req.audio_variant != "plain":
             settings["audio_variant"] = req.audio_variant  # the preset's own variant is already in settings
         settings["subtitle_split"] = req.subtitle_split
         settings["vad_clip"] = req.vad_clip

@@ -11,7 +11,8 @@ Owns: `asr/` (engine/model discovery, `runner.py`, `presets.py`, heuristic `flag
   nothing here downloads. `runner.run_worker` starts a worker with the request on stdin, JSON events back.
 - Presets: one-step subtitles use ReazonSpeech (`presets.SUBTITLE_PRESET`: better starts, 6× faster); the
   editor's "accurate" is Whisper large-v3 (its word confidence drives the review flags). Lyrics preset:
-  vocals first (`audio_variant: vocals`).
+  vocals first (`audio_variant: vocals`). `reazon` separates voices first too when the Spleeter pack is
+  installed (`prefer_vocals`, VAD 0.3 on vocals; never RoFormer); `audio_variant="plain"` turns it off.
 - A run stores its settings and the exact audio it heard (`runs.audio_json`, a cache path); raw segments are
   immutable, editable lines are derived (`project/` note).
 
@@ -22,6 +23,9 @@ Owns: `asr/` (engine/model discovery, `runner.py`, `presets.py`, heuristic `flag
 - Re-recognising must not swap the user's lines for a run that heard far fewer: `_store_results` holds such
   runs back (`HOLD_MIN_LINES`, `HOLD_RATIO`, `allow_fewer`); the GUI asks.
 - Flags are heuristics: mark them `heuristic: true`, never present them as accuracy.
+- Silero VAD over background music misses whole exchanges (39% of dialogue time on one anime episode);
+  judge recognition changes by what a viewer sees: on-screen chrF and "blank" share against English subtitle
+  tracks (never a dub), on several episodes plus held-out ones (`scratch/tq/`, BENCHMARKS.md).
 - Hotwords (series names) bias ReazonSpeech via modified beam search; measured in BENCHMARKS.md.
 
 ## Tests

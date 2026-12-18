@@ -4,9 +4,13 @@ Current state only; keep this file short. Replace what changed, don't append a d
 to [docs/history/PROGRESS-LOG.md](docs/history/PROGRESS-LOG.md) (newest first), lessons that still apply go to
 the component's note (see the component table in [AGENTS.md](AGENTS.md)), numbers go to BENCHMARKS.md.
 
-## State (2026-12-16)
+## State (2026-12-18)
 - Milestones 1–8 done except a built Flatpak (manifest written, SDK not installed). ROADMAP.md has the table.
 - Songs checked on two real songs (numbers in BENCHMARKS.md); no constant timing shift is applied (measured).
+- Episode translation quality (the user's priority): judged on 8 anime episodes from the user's library with
+  English subtitle tracks (never the dub), on-screen chrF + blank share (`scratch/tq/`: `manifest.tsv` lists
+  the files, not in Git; `onscreen.py`, `blanks.py`, `side.py`). Biggest loss found: dialogue never recognised
+  under music; vocals-first ReazonSpeech shipped (BENCHMARKS.md "Anime: music before voice detection").
 - Full suite: `.venv/bin/python -m pytest -q`, all passing.
 
 ## The user's machine (decisions in force)
@@ -20,5 +24,13 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
   prints the aligner's proposal per line, `shift.py` tries constant shifts).
 
 ## Open tasks
-1. A local reviewer that actually helps (Qwen3-30B-A3B gave nothing; a larger dense model won't fit 16 GB).
-2. Flatpak build (needs the Freedesktop 25.08 SDK); "Try harder" on a real degraded TV capture; GUI polish.
+1. Wordplay notes for the viewer (user's idea). Dictionary prototype `scratch/tq/wordplay.py`: pun call-outs
+   (ダジャレ… → homophone, 私服/至福), twisted idioms (目に入れても…), half-idiom nicknames (人畜さん); 4 notes on 6
+   episodes, all right, ~3 of 8 wordplay moments in the densest episode. The rest (invented puns like
+   スパイ/酸っぱい, kanji-shape jokes, coinages) needs a model reading the scene: no capable local one is
+   installed (the user deleted Qwen3-30B; Cydonia-24B / Rocinante-16B are roleplay tunes, untested).
+2. Put the on-screen score into `kotowanko evaluate`; reconsider the editor default (Whisper "accurate" scored
+   28.4 vs 30.9 for vocals-first ReazonSpeech, but its word confidence drives review flags) — ask the user.
+3. Still-missed dialogue (21% on one romcom even with vocals first); character names heard as ordinary words (a surname split into 3 nouns).
+4. A local reviewer that actually helps (Qwen3-30B-A3B gave nothing; a larger dense model won't fit 16 GB).
+5. Flatpak build (needs the Freedesktop 25.08 SDK); "Try harder" on a real degraded TV capture; GUI polish.

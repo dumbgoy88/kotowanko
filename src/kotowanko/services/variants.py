@@ -56,7 +56,9 @@ def _samples(path) -> int:
 
 
 def extract_variant(info: MediaInfo, stream: StreamInfo, start: Fraction, end: Fraction | None, variant: str,
-                    channel_mode: str = "mix", progress=None, cancel: threading.Event | None = None) -> ExtractedAudio:
+                    channel_mode: str = "mix", progress=None, cancel: threading.Event | None = None,
+                    separator_kind: str | None = None) -> ExtractedAudio:
+    """``separator_kind`` forces "spleeter" or "roformer" for "vocals" (default: ``separator()``)."""
     if variant not in VARIANTS:
         raise ValueError(f"unknown audio variant {variant!r} (choose from {', '.join(VARIANTS)})")
     if variant == "voice-band":
@@ -64,7 +66,7 @@ def extract_variant(info: MediaInfo, stream: StreamInfo, start: Fraction, end: F
                              progress=progress, cancel=cancel)
     from . import speech_models
     from .diarize import WORKER, tools_python
-    sep_kind = separator() if variant == "vocals" else ""
+    sep_kind = (separator_kind or separator()) if variant == "vocals" else ""
     models = speech_models.model_paths("separation-hq" if sep_kind == "roformer" else MODEL_PACK[variant])
     base = extract_audio(info, stream, start, end, channel_mode=channel_mode, progress=progress, cancel=cancel)
     tag = f"{variant}|{sep_kind}|v1" if sep_kind == "roformer" else f"{variant}|v1"  # Spleeter keys unchanged
