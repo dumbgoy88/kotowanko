@@ -46,6 +46,8 @@ def _text_for(seg: Segment, language: str, project: Project | None = None) -> st
         return rz.kana_text(seg.text_ja, language, seg.reading_overrides)
     tr = seg.translations.get(language) or {}
     text = tr.get("text", "") if isinstance(tr, dict) else str(tr)
+    if not text and seg.formatting.get("theme_song"):
+        return "♪"  # opening/ending: the lyrics were not translated (see theme_songs)
     return visible_text(text) if seg.formatting.get("ass_kind") else text
 
 @dataclass

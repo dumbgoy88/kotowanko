@@ -32,6 +32,7 @@ _BRACKETS = re.compile(r"\[[^\]]*\]|\([^)]*\)|【[^】]*】|（[^）]*）")
 _EPISODE = re.compile(r"(?:\s+[-–—]\s*\d{1,4}(?:v\d)?\b.*$)|(?:\bS\d{1,2}\s*E\d{1,4}\b.*$)|(?:第\s*\d+\s*[話回].*$)"
                       r"|(?:(?:^|\s+)(?:Ep?|Episode)\.?\s*\d{1,4}\b.*$)|(?:\s+#\d{1,4}\b.*$)", re.I)
 
+_NUMBER_TITLE = re.compile(r"\s+\d{1,4}(?:v\d)?\s+[-–—]\s+\D.*$")
 _VOLUME = re.compile(r"\s+(?:DVD|BD|Blu-?ray|Vol(?:ume)?|Disc|Disk)\.?\s*\d{1,3}\s*$", re.I)
 
 
@@ -40,6 +41,7 @@ def series_from_filename(path: str | Path) -> str:
     p = Path(path)
     stem = _BRACKETS.sub(" ", p.stem)
     stem = re.sub(r"[._]+", " ", stem)
+    stem = _NUMBER_TITLE.sub("", stem)  # "Show 03 - Episode Title"
     stem = _EPISODE.sub("", stem)
     stem = _VOLUME.sub("", stem)  # "Show DVD05", "Show Vol.2": every disc is the same series
     stem = re.sub(r"\s+\d{1,4}\s*$", "", stem)  # "Show 03"

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from ..formats.ass import styled_translation, visible_text
+from ..japanese.spelling import with_usual_kanji
 from ..media.extract import Cancelled
 from ..project.store import Project, Segment, now
 from ..translate.protect import protect, restore
@@ -46,6 +47,7 @@ class TranslateRequest:
     include_karaoke: bool = False
     scene: str | None = None  # optional PLaMo context note (who/where), e.g. "drama about two founders"
     idioms: bool = True  # give the translator the meaning of idioms/set phrases found in a line (offline JMdict)
+    usual_kanji: bool = True  # local translator reads はんにん as 犯人 (japanese/spelling.py; subtitles unchanged)
 
 
 @dataclass
@@ -296,7 +298,8 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
     try:
         segs = proj.segments(req.source_id)
         if not req.include_karaoke:
-            segs = [s for s in segs if s.formatting.get("ass_kind") != "karaoke"]
+            # karaoke lines, and opening/ending songs found by theme_songs (misheard lyrics, ♪ on export)
+            segs = [s for s in segs if s.formatting.get("ass_kind") != "karaoke" and not s.formatting.get("theme_song")]
         wanted = set(req.segment_ids) if req.segment_ids is not None else None
         todo: list[Segment] = []
         series = req.series or _glossary.series_of_project(proj)
@@ -394,8 +397,13 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
                 text = "".join(s.text_ja for s in u)
                 # Both providers protect inline formatting before constructing their prompts.
                 tagged = u[0].formatting.get("ass_text")
-                body = tagged if tagged and visible_text(tagged) == text else text
                 terms = _glossary.terms_for_line(name_entries, text) if name_entries else []
+                if tagged and visible_text(tagged) == text:
+                    body = tagged
+                elif req.usual_kanji and not hosted:
+                    body = with_usual_kanji(text, tuple(src for src, _ in terms))
+                else:
+                    body = text
                 items.append(Item(u[0].id, body, u[0].speaker, terms,
                                   idiom_hints(text, terms) if use_hints else []))
             return items, history, following, {u[0].id: u for u in units}, {s.id: s.text_ja for s in chunk}

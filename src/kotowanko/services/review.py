@@ -270,7 +270,8 @@ def review_project(req: ReviewRequest, progress: ProgressFn | None = None,
     name = req.reviewer if not req.model else f"{req.reviewer} ({req.model})"
     proj = Project.open(req.project)
     try:
-        segs = [s for s in proj.segments() if s.formatting.get("ass_kind") != "karaoke"]
+        segs = [s for s in proj.segments() if s.formatting.get("ass_kind") != "karaoke"
+                and not s.formatting.get("theme_song")]
         units = _units(segs, req.target)
         wanted = set(req.segment_ids) if req.segment_ids is not None else None
         for u in units:

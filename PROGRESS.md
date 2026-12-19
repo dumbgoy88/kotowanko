@@ -4,13 +4,16 @@ Current state only; keep this file short. Replace what changed, don't append a d
 to [docs/history/PROGRESS-LOG.md](docs/history/PROGRESS-LOG.md) (newest first), lessons that still apply go to
 the component's note (see the component table in [AGENTS.md](AGENTS.md)), numbers go to BENCHMARKS.md.
 
-## State (2026-12-18)
+## State (2026-12-19)
 - Milestones 1–8 done except a built Flatpak (manifest written, SDK not installed). ROADMAP.md has the table.
 - Songs checked on two real songs (numbers in BENCHMARKS.md); no constant timing shift is applied (measured).
 - Episode translation quality (the user's priority): judged on 8 anime episodes from the user's library with
   English subtitle tracks (never the dub), on-screen chrF + blank share (`scratch/tq/`: `manifest.tsv` lists
   the files, not in Git; `onscreen.py`, `blanks.py`, `side.py`). Biggest loss found: dialogue never recognised
   under music; vocals-first ReazonSpeech shipped (BENCHMARKS.md "Anime: music before voice detection").
+- Opening/ending songs found from audio shared with sibling episodes (♪, not translated); hiragana nouns get
+  their usual kanji in the local translator's input (BENCHMARKS.md "Anime: opening/ending songs and kana nouns").
+  First real use on a children's anime DVD series (user's library; files copied to MKV outside the repo).
 - Full suite: `.venv/bin/python -m pytest -q`, all passing.
 
 ## The user's machine (decisions in force)
@@ -32,5 +35,7 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 2. Put the on-screen score into `kotowanko evaluate`; reconsider the editor default (Whisper "accurate" scored
    28.4 vs 30.9 for vocals-first ReazonSpeech, but its word confidence drives review flags) — ask the user.
 3. Still-missed dialogue (21% on one romcom even with vocals first); character names heard as ordinary words (a surname split into 3 nouns).
+   Misheard words still become confident English (お面 for 汚名 → "mask"); a spoken pun is lost (ドア/ドアホ).
+   Idea: paste a series' opening/ending lyrics once and reuse them in every episode (now that songs are found).
 4. A local reviewer that actually helps (Qwen3-30B-A3B gave nothing; a larger dense model won't fit 16 GB).
 5. Flatpak build (needs the Freedesktop 25.08 SDK); "Try harder" on a real degraded TV capture; GUI polish.

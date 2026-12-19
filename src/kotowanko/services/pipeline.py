@@ -9,6 +9,7 @@ you corrected or approved are kept, and only missing/stale translations run.
 from __future__ import annotations
 
 import json
+import subprocess
 import threading
 import time
 from dataclasses import dataclass, field, replace
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Callable
 
 from ..asr import presets
+from ..media.probe import MediaError
 from ..project.store import Project
 from . import export as export_svc
 from . import glossary
@@ -39,6 +41,7 @@ class SubtitleJob:
     context_lines: int = 20
     names: str = "auto"  # series name glossary: auto | use | off
     second_listen: bool = True  # catch missed speech and English after recognition
+    theme_songs: bool = True  # opening/ending (audio shared with sibling episodes): ♪, not translated
     # polish the translation with a second-pass reviewer (services/review.py): "" off, "claude", "codex"
     # (both send lines to a hosted service: only ever set from an explicit user choice) or "local:<model id>"
     review: str = ""
@@ -222,6 +225,17 @@ def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
                                                                           f"second listen: {s}"), cancel=cancel)
             res.timings["second_listen_s"] = round(time.monotonic() - t2, 1)
             res.backend["second_listen"] = {k: getattr(sl, k) for k in ("added", "replaced", "english", "skipped_noise")}
+    if needs_translation and job.theme_songs:
+        from . import theme_songs
+        t4 = time.monotonic()
+        progress(0.70, "finding the opening and ending")
+        try:
+            th = theme_songs.mark(_project_path(job), media)
+            res.backend["theme_songs"] = {"spans": th.spans, "lines": th.marked, "compared": len(th.compared),
+                                          **({"skipped": th.reason} if th.reason else {})}
+        except (OSError, subprocess.CalledProcessError, MediaError) as exc:  # subtitles still work without it
+            res.backend["theme_songs"] = {"error": str(exc)[:200]}
+        res.timings["theme_songs_s"] = round(time.monotonic() - t4, 1)
     if needs_translation:
         t1 = time.monotonic()
         tr = trsvc.translate_project(trsvc.TranslateRequest(project=project, target=job.target,

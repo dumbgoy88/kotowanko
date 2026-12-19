@@ -22,6 +22,8 @@ from .fake_llm import fake_llm
     ("/v/Frieren/Season 2/Episode 03.mkv", "Frieren"),
     ("/v/Show/12.mkv", "Show"),
     ("Show DVD05 ep1.mkv", "Show"),
+    ("Show 03 - The Long Road, Part 1.mkv", "Show"),
+    ("[Group] Show - 03 - The Long Road.mkv", "Show"),
     ("Show Vol.2 - 05.mkv", "Show"),
     ("Show Disc 3 Episode 12.mkv", "Show"),
 ])

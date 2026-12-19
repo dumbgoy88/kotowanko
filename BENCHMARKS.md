@@ -4,6 +4,44 @@ Everything below is a **local measurement** on this machine: a Ryzen 9 7950X3D w
 with all recognition engines running on the CPU. No CER is reported because no human reference
 transcript exists yet, and agreement between models is not treated as accuracy.
 
+## Anime: opening/ending songs and kana nouns, 2026-12-19
+
+**Opening and ending found by audio shared with sibling episodes** (`services/theme_songs.py`). Each episode's
+audio fingerprint (Philips method, numpy, ~10 s an episode) compared with up to 4 sibling episodes; audio
+shared with at least 2 of them for 20 s or more is the opening/ending. Checked against the English subtitle
+tracks of the same eight episodes (A–H as above), whose song lines are styled apart from dialogue:
+
+| Episode | Found | Reference dialogue inside | Reference song lines inside |
+|---|---|---|---|
+| A | 0:00–1:28, 22:10–23:39 | 0 of 1085 s | 338 of 338 s |
+| B | 1:18–2:47, 23:54–25:23 | 0 of 1110 s | 191 of 222 s |
+| C | 2:09–3:37, 22:11–23:40 | 0 of 990 s | 148 of 148 s |
+| D | 0:40–2:09, 22:11–23:40 | 0 of 891 s | 763 of 764 s |
+| E | 22:21–23:40 | 0 of 1018 s | (no song lines) |
+| F | 0:40–2:10 | 0 of 688 s | 333 of 632 s (ending differs) |
+| G | 2:31–4:01 | 0 of 854 s | (no song lines) |
+| H | 2:08–3:37, 22:10–23:40 | 0 of 868 s | 488 of 490 s |
+
+No dialogue was marked. On a children's anime DVD (four episodes per disc, no reference) both songs were found
+in all four episodes, within ~1 s of the disc's chapter marks; chromaprint's `fpcalc` started the ending 11 s
+early (over a spoken line), so the fingerprint is our own. Before this, each misheard lyric line became a
+confident English line. Marked lines keep the Japanese as heard and show ♪ in translated tracks.
+Episode B's series was missed at first: "Show 03 - Title, Part 1" kept the title in the series name (fixed).
+
+**Usual kanji for hiragana nouns, translator input only** (`japanese/spelling.py`). The recogniser writes many
+nouns in hiragana on a children's show; PLaMo read もしこのなかのだれかがはんにんだとしたら as "if someone in here
+killed Han?". Hint on (はんにん → 犯人 only when JMdict calls it common and not usually kana), on-screen chrF:
+
+| | A | B | C | D | E | F | G | H | Mean |
+|---|---|---|---|---|---|---|---|---|---|
+| Off | 29.7 | 38.4 | 26.1 | 28.0 | 36.9 | 29.0 | 30.7 | 39.4 | 32.3 |
+| On | 29.7 | 38.4 | 26.1 | 28.2 | 36.8 | 29.3 | 30.9 | 39.4 | 32.4 |
+
+It touches 2–7% of lines on these shows (their recognised text is mostly kanji already): neutral. On the
+children's episode it touched 32 lines; by my judgement (no reference) 5 better ("culprit" for "killed Han"
+twice, "carpentry tools", "jewel box", "went through so much trouble" for "I'm gonna work hard"), 2 worse
+(split sentences that shifted), the rest the same. Shipped on, local translators only.
+
 ## Anime: music before voice detection, 2026-12-18
 
 Eight anime episodes from the user's library (comedy, wordplay-heavy comedy, slice of life, drama; Japanese

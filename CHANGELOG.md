@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **Opening and ending songs** are found by comparing the episode's audio with its sibling episodes (same
+  series, same folder) and are no longer "translated" from misheard lyrics: they show ♪ in the English and keep
+  the Japanese as heard. Needs 2 other episodes next to it; on eight anime episodes it never caught dialogue.
+- **Kana-written words**: the local translator now sees はんにん as 犯人 (common nouns only, from the offline
+  dictionary); "killed Han" became "the culprit". The subtitles keep the Japanese as heard.
+- Names in the series glossary match however the recogniser spells them (ねこたろう for a name set as ネコ太郎,
+  ごろう for ゴロー). Disc and volume numbers ("DVD05", "Vol.2") and episode titles ("Show 03 - Title") no
+  longer split one series into several glossaries.
+- The export summary no longer counts the second half of a sentence as an untranslated line.
 - **Anime subtitles miss far less dialogue**: one-step subtitles (ReazonSpeech) now separate the voices from the
   music first when the vocal separation pack is installed (35 MB, Models page → Data packs). On eight anime
   episodes, dialogue left without a subtitle fell from up to 39% to 21% (typically half), and the on-screen
