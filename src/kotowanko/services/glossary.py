@@ -15,6 +15,7 @@ Otherwise the entry has no English yet and stays disabled until someone fills it
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import unicodedata
@@ -31,6 +32,8 @@ _BRACKETS = re.compile(r"\[[^\]]*\]|\([^)]*\)|【[^】]*】|（[^）]*）")
 _EPISODE = re.compile(r"(?:\s+[-–—]\s*\d{1,4}(?:v\d)?\b.*$)|(?:\bS\d{1,2}\s*E\d{1,4}\b.*$)|(?:第\s*\d+\s*[話回].*$)"
                       r"|(?:(?:^|\s+)(?:Ep?|Episode)\.?\s*\d{1,4}\b.*$)|(?:\s+#\d{1,4}\b.*$)", re.I)
 
+_VOLUME = re.compile(r"\s+(?:DVD|BD|Blu-?ray|Vol(?:ume)?|Disc|Disk)\.?\s*\d{1,3}\s*$", re.I)
+
 
 def series_from_filename(path: str | Path) -> str:
     """``[Group] Trillion Game - 01 (1080p).mkv`` → ``Trillion Game``; falls back to the folder."""
@@ -38,6 +41,7 @@ def series_from_filename(path: str | Path) -> str:
     stem = _BRACKETS.sub(" ", p.stem)
     stem = re.sub(r"[._]+", " ", stem)
     stem = _EPISODE.sub("", stem)
+    stem = _VOLUME.sub("", stem)  # "Show DVD05", "Show Vol.2": every disc is the same series
     stem = re.sub(r"\s+\d{1,4}\s*$", "", stem)  # "Show 03"
     stem = re.sub(r"\s+", " ", stem).strip(" -–—")
     if stem and not re.fullmatch(r"(?:(?:ep?|episode|#)\s*)?\d+", stem, re.I):
@@ -306,6 +310,7 @@ def set_entry(series: str, source: str, target: str, kind: str = "person") -> En
         g.entries.insert(0, e)
     e.target, e.kind, e.origin, e.enabled = target, kind, "user", True
     e.confidence, e.reason = "user", "set by you"
+    e.reading = e.reading or _reading(source)
     g.updated = now()
     save(g)
     return e
@@ -338,7 +343,8 @@ def terms_for_line(entries: list[Entry], line: str, tokens=None) -> list[tuple[s
     """Enabled entries that occur in ``line`` at token boundaries; longer names win over their parts."""
     from ..japanese import morph
 
-    hits = [e for e in entries if e.source and e.source in line]
+    folded = fold_kana(line)
+    hits = [e for e in entries if e.source and any(sp in folded for sp in _spellings(e))]
     if not hits:
         return []
     if tokens is None:
@@ -352,18 +358,73 @@ def terms_for_line(entries: list[Entry], line: str, tokens=None) -> list[tuple[s
     ends = {t.offset + len(t.surface) for t in tokens if t.offset >= 0}
     for e in sorted(hits, key=lambda e: -len(e.source)):
         spans = []
-        pos = line.find(e.source)
-        while pos >= 0:
-            if e.kind == "term" or (pos in starts and pos + len(e.source) in ends):  # 学 inside 大学 is not an occurrence
-                spans.append((pos, pos + len(e.source)))
-            pos = line.find(e.source, pos + 1)
+        for sp in _spellings(e):
+            pos = folded.find(sp)
+            while pos >= 0:
+                end = pos + len(sp)
+                if ((e.kind == "term" or (pos in starts and end in ends))  # 学 inside 大学 is not an occurrence
+                        and (line[pos:end] == e.source or _variant_ok(line, end, sp))):
+                    spans.append((pos, end))
+                pos = folded.find(sp, pos + 1)
         if not spans:
             continue
         if all(any(a >= ta and b <= tb for ta, tb in taken) for a, b in spans):
             continue  # every occurrence is inside a longer name already given
         taken.extend(spans)
-        out.append((e.source, e.target))
+        a, b = min(spans)
+        out.append((line[a:b], e.target))  # as written in this line: ねこたろう → Nekotaro
     return out
+
+
+_O_U_ROW = set("オコゴソゾトドノホボポモヨョロヲウクグスズツヅヌフブプムユュルゥォ")
+_E_ROW = set("エケゲセゼテデネヘベペメレェ")
+
+
+def fold_kana(text: str) -> str:
+    """Spelling-insensitive form, one character per character (offsets stay valid): hiragana → katakana,
+    and a long-vowel bar written as the vowel (ゴロー = ごろう, センセー = せんせい)."""
+    from ..japanese.romaji import to_katakana
+
+    k = to_katakana(text)
+    out = []
+    for i, c in enumerate(k):
+        if c == "ー" and i and k[i - 1] in _O_U_ROW:
+            c = "ウ"
+        elif c == "ー" and i and k[i - 1] in _E_ROW:
+            c = "イ"
+        out.append(c)
+    return "".join(out)
+
+
+def _variant_ok(line: str, end: int, spelling: str) -> bool:
+    """A name written differently from the entry (かな for カナ) counts only when it is long enough to be
+    unlikely as an ordinary word, or an honorific follows: the particle かな is not the name カナ."""
+    from ..japanese.romaji import HONORIFICS
+
+    return len(spelling) >= 4 or any(line.startswith(h, end) for h in HONORIFICS)
+
+
+def _spellings(e: Entry) -> set[str]:
+    """How a name may be written in recognised text. The reading counts only for names someone confirmed
+    (yours or looked up): an automatic kanji reading is a guess and could match an unrelated word."""
+    found = {fold_kana(e.source)}
+    if e.origin in ("user", "online"):
+        found.add(fold_kana(e.reading or _reading(e.source)))  # entries saved before readings were kept
+    return {x for x in found if x}
+
+
+@functools.lru_cache(maxsize=512)
+def _reading(source: str) -> str:
+    """Katakana reading of a name you typed (ネコ太郎 → ネコタロウ); empty when the analyser is missing."""
+    from ..japanese import morph
+
+    try:
+        tokens = morph.tokenize(source)
+    except morph.MorphUnavailable:
+        return ""
+    if not tokens or any(not t.kana for t in tokens):
+        return ""
+    return "".join(t.kana for t in tokens)
 
 
 @dataclass(frozen=True)

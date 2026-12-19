@@ -230,7 +230,9 @@ def export(project: Project, fmt: str, dest: Path, language: str = "ja", source_
     if language not in ("ja", "romaji", "hiragana", "katakana", "furigana", "karaoke"):
         stale = sum(1 for s in segs if (s.translations.get(language) or {}).get("stale"))
         failed = sum(1 for s in segs if (s.translations.get(language) or {}).get("problems"))
+        # a "cont" piece has no English of its own: its sentence's English is on the line before
         missing = sum(1 for s in segs if s.formatting.get("ass_kind") != "karaoke"
+                      and not (s.translations.get(language) or {}).get("cont")
                       and s.text_ja.strip() and not _text_for(s, language, project).strip())
         for n, what in ((stale, "stale"), (failed, "flagged"), (missing, "untranslated")):
             if n:

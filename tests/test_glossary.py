@@ -21,6 +21,9 @@ from .fake_llm import fake_llm
     ("葬送のフリーレン 第3話.mkv", "葬送のフリーレン"),
     ("/v/Frieren/Season 2/Episode 03.mkv", "Frieren"),
     ("/v/Show/12.mkv", "Show"),
+    ("Show DVD05 ep1.mkv", "Show"),
+    ("Show Vol.2 - 05.mkv", "Show"),
+    ("Show Disc 3 Episode 12.mkv", "Show"),
 ])
 def test_series_filename(filename, series):
     assert g.series_from_filename(filename) == series
@@ -169,3 +172,20 @@ def test_subtitle_recognition_order(mode, fake_llm, monkeypatch, tmp_path):
 def test_tied_evidence_falls_back_to_kana_reading():
     episode("one", ["Halu", "Haru"])
     assert g.build("Show").get("ハル").target == "Haru"
+
+
+@needs_unidic
+def test_names_match_in_any_kana_spelling():
+    names = [g.Entry("ネコ太郎", "Nekotaro", reading=g._reading("ネコ太郎"), origin="user", enabled=True),
+             g.Entry("ゴロー", "Goro", origin="user", enabled=True),
+             g.Entry("カナ", "Kana", origin="user", enabled=True)]
+    assert g.terms_for_line(names, "ねこたろうがはんにんなわけない") == [("ねこたろう", "Nekotaro")]
+    assert g.terms_for_line(names, "ごろうくんありがとう") == [("ごろう", "Goro")]
+    assert g.terms_for_line(names, "かなちゃんもいっしょ") == [("かな", "Kana")]
+    assert g.terms_for_line(names, "なにかなくしたのかな") == []  # the particle, not the name
+
+
+def test_fold_kana_keeps_offsets():
+    assert g.fold_kana("ゴロー") == g.fold_kana("ごろう") == "ゴロウ"
+    assert g.fold_kana("せんせー") == g.fold_kana("センセイ")
+    assert len(g.fold_kana("ねこたろう!")) == len("ねこたろう!")

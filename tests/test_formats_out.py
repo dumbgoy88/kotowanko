@@ -109,3 +109,19 @@ def test_lrc_verify_rejects_changed_lyrics(tmp_path):
 def test_lrc_untrusted_text_stays_one_lyric():
     data = lrc.write_lrc([(F(1), F(2), "猫\r[00:01.50]犬")])
     assert lrc.parse_lrc(data) == [(100, "猫 [00:01.50]犬"), (200, "")]
+
+
+def test_sentence_continuation_is_not_reported_untranslated(tmp_path):
+    src = tmp_path / "Show.ja.srt"
+    src.write_text("1\n00:00:01,000 --> 00:00:02,000\n猫が\n\n2\n00:00:02,000 --> 00:00:03,000\n寝てる\n\n"
+                   "3\n00:00:04,000 --> 00:00:05,000\n犬\n", encoding="utf-8")
+    with Project.open(import_file(src).project) as p:
+        first, second, third = p.segments()
+        with p.edit("Translate") as edit:
+            for seg, tr in ((first, {"text": "The cat is asleep"}), (second, {"text": "", "cont": True}),
+                            (third, {"text": ""})):
+                before = seg.snapshot()
+                seg.translations = {"en": tr}
+                edit.update(seg, before)
+        result = export.export(p, "srt", tmp_path / "out.srt", "en")
+    assert "1 untranslated line(s)" in result.detail  # the third line only
