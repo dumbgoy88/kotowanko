@@ -114,14 +114,18 @@ def audio(tmp_path, monkeypatch):
     fake = SimpleNamespace(spans=[], whisper=[], reazon=[], requests=[])
 
     def vad(audio, settings, cancel=None):
-        assert audio is track and settings == sl.SENSITIVE_VAD
+        fake.vad.append((audio, settings))
         return [(int(a * track.sample_rate), int(b * track.sample_rate)) for a, b in fake.spans]
 
     def worker(python, engine, request, emit, cancel):
         fake.requests.append((engine, request))
+        clips = request.get("clip_timestamps")
         for event in {"faster-whisper": fake.whisper, "reazonspeech-k2": fake.reazon}[engine]:
-            emit(event)
+            # Whisper hears only the clips it is given
+            if clips is None or any(a <= event["start"] < b for a, b in zip(clips[::2], clips[1::2])):
+                emit(event)
 
+    fake.vad = []
     monkeypatch.setattr(sl, "source_audio", lambda p, sid, cancel=None: (p.sources()[0], track))
     monkeypatch.setattr(transcribe, "run_vad", vad)
     monkeypatch.setattr(sl, "run_worker", worker)
@@ -146,8 +150,34 @@ def test_find_targets(project, audio):
     audio.spans = [(0, 1.25), (1, 2), (2, 3), (3, 4), (4, 8), (8, 8.25), (9, 10)]
     with Project.open(path) as p:
         gaps, lines, _ = sl.find_targets(p)
-    assert gaps == [(1, 2.25), (10, 11)]
+    assert gaps == [(1, 2), (10, 11)]  # the parts no line covers (3.9–4 is too short)
     assert [s.id for s in lines] == [thin.id, kata.id]
+    assert [settings for _audio, settings in audio.vad] == [sl.SENSITIVE_VAD]
+
+
+def test_sentence_beside_a_line_is_a_gap(project, audio):
+    # the detector hears one stretch: a line, then a sentence nobody recognised
+    path = project(_line(2000, 4000, "聞こえますか"))
+    audio.spans = [(1, 5.5)]
+    with Project.open(path) as p:
+        gaps, _, _ = sl.find_targets(p)
+    assert gaps == [(4, 6.5)]
+
+
+def test_vocals_first_recognition_is_heard_on_the_vocals(project, audio, tmp_path, monkeypatch):
+    path = project(_line(2000, 4000, "聞こえますか"))
+    with Project.open(path) as p:
+        _recognition(p, audio_variant="vocals")
+    vocals = SimpleNamespace(sample_rate=16000, origin=1, path=tmp_path / "vocals", stream_index=1)
+    from kotowanko.media import probe
+    from kotowanko.services import variants
+    monkeypatch.setattr(variants, "available", lambda v: True)
+    monkeypatch.setattr(variants, "extract_variant", lambda *a, **k: vocals if a[4] == "vocals" else None)
+    monkeypatch.setattr(probe, "probe", lambda path: SimpleNamespace(stream=lambda i: i))
+    with Project.open(path) as p:
+        _, _, (_, heard) = sl.find_targets(p)
+    assert heard is vocals
+    assert audio.vad == [(vocals, sl.VOCALS_VAD)]
 
 
 def _flagged(line):
@@ -168,13 +198,15 @@ def test_gap_evidence_and_pending(project, audio):
     assert sl.pending(path)
     result = sl.run(path)
     assert (result.gaps, result.added, result.english, result.skipped_noise) == (4, 2, 1, 2)
-    assert "both" in result.details[0]["why"]
+    assert "ReazonSpeech" in result.details[0]["why"]
+    # ReazonSpeech heard real words at 1–2: Whisper is asked only about the other gaps
+    (_, rz), (_, fw) = audio.requests
+    assert len(rz["spans"]) == 4 and fw["clip_timestamps"] == [1.8, 3.2, 3.8, 5.2, 5.8, 7.2]
     assert not sl.pending(path)
     with Project.open(path) as p:
         ja, en, original = p.segments()
         assert (ja.start, ja.end, ja.text_ja) == (1, 2, "まって")
-        alt, = ja.formatting["candidates"]
-        assert alt["text"] == "まって！" and "Whisper" in alt["engine"]
+        assert ja.formatting["candidates"] == []
         assert (en.start, en.end, en.text_ja, en.formatting["lang"]) == (5, 6, "We go!", "en")
         _flagged(ja)
         _flagged(en)
@@ -330,3 +362,22 @@ def test_save_project_commits_before_checkpoint(project, tmp_path, monkeypatch):
     finally:
         page.shutdown()
         page.close()
+
+
+def test_gap_repeating_a_neighbour_is_not_added(project, audio):
+    # the line's own timing came out short: the gap re-hears its sentence
+    path = project(_line(2000, 3000, "おそくなってごめんね"))
+    audio.spans = [(0, 4)]
+    audio.reazon = [dict(event="segment", start=2.1, end=3.6, text="おそくなってごめん"),
+                    dict(event="segment", start=0.1, end=0.9, text="みんなでさがそう")]
+    result = sl.run(path)
+    assert (result.added, result.skipped_duplicate) == (1, 1)
+    with Project.open(path) as p:
+        assert [s.text_ja for s in p.segments()] == ["みんなでさがそう", "おそくなってごめんね"]
+
+
+def test_short_unheard_gaps_skip_whisper(project, audio):
+    path = project(_line(5000, 6000, "聞こえますか"))
+    audio.spans = [(0, 0.9)]  # ReazonSpeech heard nothing in 0.9 s: no English sentence fits
+    assert sl.run(path).added == 0
+    assert [engine for engine, _ in audio.requests] == ["reazonspeech-k2"]

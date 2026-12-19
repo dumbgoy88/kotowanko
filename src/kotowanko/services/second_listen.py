@@ -2,20 +2,21 @@
 
 Audio-only; no subtitle track is used. Two kinds of target:
 
-- **gaps**: speech a more sensitive voice detector hears where there is no line (short shouts over
-  engine noise slipped past the normal detector on the Kaze wo Nuke! OVA);
+- **gaps**: parts of the speech a more sensitive voice detector hears that no line covers (short shouts over
+  engine noise slipped past the normal detector on the Kaze wo Nuke! OVA). When recognition heard separated
+  vocals (anime), so does this pass, with a still more sensitive detector: on the full mix the detector
+  hears little under the music, and whole sentences went missing;
 - **thin lines**: lines with far too little text for how long someone speaks (a 5.6 s English
   sentence came out of ReazonSpeech as 「ワン」).
 
-Each target is heard again by Whisper large-v3 with per-segment language detection, and gaps also
-by ReazonSpeech. Evidence rules (heuristic, measured on that OVA):
+Gaps are heard again by ReazonSpeech; Whisper large-v3 (per-segment language detection) hears the thin
+lines and the gaps ReazonSpeech heard no real words in. Evidence rules (heuristic, measured on that OVA):
 
 - Whisper output is ignored when it is one of its stock hallucinations ("Thanks for watching",
   「ご視聴ありがとうございました」…), in a language other than Japanese/English, or unsure
   (no-speech probability ≥ 0.6, average log-probability < -1.0);
-- a gap becomes a line when both recognisers heard Japanese that sounds alike, or ReazonSpeech heard
-  a real word (not just うん/うわ), or Whisper confidently heard English while ReazonSpeech heard
-  almost nothing;
+- a gap becomes a line when ReazonSpeech heard a real word (not just うん/うわ), or Whisper confidently
+  heard English while ReazonSpeech heard almost nothing; not when it only re-hears a line within 2 s;
 - a thin line is replaced when Whisper confidently heard clearly more; the old text stays as an
   alternative.
 
@@ -39,16 +40,23 @@ from ..asr import engines
 from ..asr.runner import run_worker
 from ..project.store import Project, Segment, new_id
 from .diarize import source_audio
-from .lyrics import _reading, _similar
+from .lyrics import _reading
 
 ProgressFn = Callable[[float, str], None]
 
 SENSITIVE_VAD = {"threshold": 0.25, "min_silence_duration_ms": 200, "speech_pad_ms": 150,
                  "min_speech_duration_ms": 200, "max_speech_duration_s": 20}
+# On separated vocals (anime: recognition heard the vocals) the detector must be far more sensitive: at 0.25 it
+# still missed whole sentences in high-pitched cartoon voices that ReazonSpeech heard perfectly well.
+VOCALS_VAD = dict(SENSITIVE_VAD, threshold=0.15)
+MIN_GAP = 0.5  # seconds of detected speech no line covers
+WHISPER_GAP = 1.0  # shorter gaps ReazonSpeech heard nothing real in are not a spoken English sentence
+DUPLICATE = 0.6  # share of a heard gap already in a neighbouring line (that line's timing was just short)
 HALLUCINATIONS = ("thanks for watching", "thank you for watching", "we'll be right back", "subscribe",
                   "ご視聴ありがとうございました", "ご清聴ありがとうございました", "チャンネル登録", "字幕",
                   "subtitles by", "thank you.", "bye.", "おやすみなさい")
-FILLERS = {"うん", "うわ", "はい", "あ", "あっ", "え", "ええ", "おお", "おっ", "ん", "わ", "ああ", "うー", "ふう"}
+FILLERS = {"うん", "うわ", "はい", "あ", "あっ", "え", "ええ", "おお", "おっ", "ん", "わ", "ああ", "うー", "ふう",
+           "ピッ", "ピピッ"}  # ReazonSpeech's word for a beep or a click: 24 times "Beep!" over 8 episodes
 MAX_NO_SPEECH = 0.6
 MIN_LOGPROB = -1.0
 _FOREIGN = re.compile(r"[가-힯Ѐ-ӿ฀-๿؀-ۿ]")  # Hangul, Cyrillic, Thai, Arabic
@@ -80,6 +88,7 @@ class SecondListenResult:
     skipped_noise: int
     elapsed_s: float
     details: list = field(default_factory=list)
+    skipped_duplicate: int = 0
 
     def to_json(self) -> dict:
         d = dict(self.__dict__)
@@ -204,17 +213,78 @@ def _protected(seg: Segment) -> bool:
     return seg.review_state not in ("new", "flagged") or bool(seg.locks) or bool(seg.formatting.get("lang"))
 
 
-def find_targets(proj: Project, source_id: str | None = None, cancel=None) -> tuple[list, list, object]:
-    from .transcribe import run_vad
+def _recognitions(proj: Project, source_id: str | None = None) -> list:
+    return [r for r in proj.runs() if r["status"] == "done"
+            and (source_id is None or r["source_id"] == source_id)
+            and not json.loads(r["settings_json"] or "{}").get("candidate_only")]
+
+
+def listening_audio(proj: Project, source_id: str | None = None, cancel=None):
+    """The audio the recognition heard: the separated vocals when it was vocals-first. Under anime music
+    the voice detector hears little on the full mix (on one episode, 517 s of speech against 861 s on
+    the vocals), so gaps were found almost nowhere. Returns (source, audio, vocals?)."""
     src, audio = source_audio(proj, source_id, cancel=cancel)
+    runs = _recognitions(proj, src["id"])
+    if not runs or json.loads(runs[-1]["settings_json"] or "{}").get("audio_variant") != "vocals":
+        return src, audio, False
+    from ..media.probe import probe
+    from .variants import available, extract_variant
+    if not available("vocals"):
+        return src, audio, False
+    info = probe(Path(src["path"]))
+    vocals = extract_variant(info, info.stream(audio.stream_index), Fraction(0), None, "vocals",
+                             separator_kind="spleeter", cancel=cancel)  # cached by the recognition
+    return src, vocals, True
+
+
+def _uncovered(a: float, b: float, lines: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Parts of [a, b] no line covers."""
+    parts = [(a, b)]
+    for s, e in lines:
+        nxt = []
+        for x, y in parts:
+            if e <= x or s >= y:
+                nxt.append((x, y))
+                continue
+            if s > x:
+                nxt.append((x, s))
+            if e < y:
+                nxt.append((e, y))
+        parts = nxt
+    return parts
+
+
+def _real(text: str) -> bool:
+    """ReazonSpeech heard a real word, not just a filler."""
+    return bool(text) and text.strip("、。！？!?") not in FILLERS and len(text) >= 2
+
+
+def _repeats_neighbour(text: str, a: float, b: float, segs: list) -> bool:
+    """The gap only re-hears a line within 2 s (whose timing came out short), so adding it would show the
+    sentence twice."""
+    import difflib
+    heard = _reading(text)
+    if not heard:
+        return False
+    for s in segs:
+        if float(s.end) >= a - 2.0 and float(s.start) <= b + 2.0 and s.text_ja.strip():
+            m = difflib.SequenceMatcher(None, heard, _reading(s.text_ja), autojunk=False)
+            if sum(k.size for k in m.get_matching_blocks()) / len(heard) >= DUPLICATE:
+                return True
+    return False
+
+
+def find_targets(proj: Project, source_id: str | None = None, cancel=None) -> tuple[list, list, object]:
+    """Gaps are the parts of detected speech no line covers (≥ MIN_GAP), not only detected stretches that
+    are mostly uncovered: a sentence right after a line used to hide inside that line's stretch."""
+    from .transcribe import run_vad
+    src, audio, vocals = listening_audio(proj, source_id, cancel=cancel)
     sr, o = audio.sample_rate, float(audio.origin)
     segs = [s for s in proj.segments(src["id"]) if not s.formatting.get("untimed")]
-    spans = [(o + a / sr, o + b / sr) for a, b in run_vad(audio, SENSITIVE_VAD, cancel=cancel)]
-    gaps = []
-    for a, b in spans:
-        cov = sum(max(0.0, min(b, float(s.end)) - max(a, float(s.start))) for s in segs)
-        if (b - a) - cov > 0.4 and cov / (b - a) < 0.35:
-            gaps.append((a, b))
+    lines = [(float(s.start), float(s.end)) for s in segs]
+    spans = [(o + a / sr, o + b / sr) for a, b in run_vad(audio, VOCALS_VAD if vocals else SENSITIVE_VAD,
+                                                          cancel=cancel)]
+    gaps = [(x, y) for a, b in spans for x, y in _uncovered(a, b, lines) if y - x >= MIN_GAP]
     thin_lines = [s for s in segs if (thin(s) or katakana_heavy(s)) and not _protected(s)]
     return gaps, thin_lines, (src, audio)
 
@@ -222,15 +292,13 @@ def find_targets(proj: Project, source_id: str | None = None, cancel=None) -> tu
 def pending(project: Path) -> bool:
     """True when the latest finished recognition has not had its second listen yet."""
     with Project.open(project) as proj:
-        runs = [r for r in proj.runs() if r["status"] == "done"
-                and not json.loads(r["settings_json"] or "{}").get("candidate_only")]
+        runs = _recognitions(proj)
         return bool(runs) and proj.get_meta("second_listen_run") != runs[-1]["id"]
 
 
 def _mark_done(project: Path) -> None:
     with Project.open(project) as proj:
-        runs = [r for r in proj.runs() if r["status"] == "done"
-                and not json.loads(r["settings_json"] or "{}").get("candidate_only")]
+        runs = _recognitions(proj)
         if runs:
             proj.set_meta("second_listen_run", runs[-1]["id"])
 
@@ -250,38 +318,6 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
         res.elapsed_s = round(time.monotonic() - t0, 1)
         progress(1.0, "nothing missed")
         return res
-    targets = [(a, b) for a, b in gaps] + [(a, b) for a, b, _ in thin_spans]
-    fw = engines.engine("faster-whisper")
-    model = engines.find_model("fw:large-v3")
-    heard_w: list[tuple[float, float, str, float | None, float | None]] = []
-    if fw.available:
-        windows = sorted((max(0.0, a - o - 0.2), b - o + 0.2) for a, b in targets)
-        merged: list[list[float]] = []
-        for a, b in windows:  # faster-whisper skips overlapping clips: merge them first
-            if merged and a <= merged[-1][1]:
-                merged[-1][1] = max(merged[-1][1], b)
-            else:
-                merged.append([a, b])
-        clips = [round(x, 2) for a, b in merged for x in (a, b)]
-        run_worker(fw.python, fw.worker, {
-            "mode": "transcribe", "audio": str(audio.path), "model": model.path, "language": None,
-            "multilingual": True, "clip_timestamps": clips, "vad": False, "beam_size": 5,
-            "word_timestamps": True},
-            lambda ev: (ev.get("event") == "segment" and _add_words(ev, o, heard_w)
-                        or ev.get("event") == "progress" and progress(0.05 + 0.6 * ev.get("fraction", 0),
-                                                                      "listening again (Whisper)")),
-            cancel)
-    heard_r: list[tuple[float, str]] = []
-    rz = engines.engine("reazonspeech-k2")
-    if gaps and rz.available:
-        rmodel = engines.find_model("reazon:k2-v2")
-        run_worker(rz.python, rz.worker, {"audio": str(audio.path), "model": rmodel.files,
-                                          "spans": [[int(max(0.0, a - o - 0.2) * sr), int((b - o + 0.2) * sr)]
-                                                    for a, b in gaps]},
-                   lambda ev: ev.get("event") == "segment" and heard_r.append((o + ev["start"], _clean(ev["text"]))),
-                   cancel)
-    progress(0.9, "deciding")
-
     # every heard segment belongs to exactly one target (the one it overlaps most), so text never
     # lands on two neighbouring lines
     spans = [(a, b) for a, b in gaps] + [(a, b) for a, b, _ in thin_spans]
@@ -301,34 +337,68 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
             best = k if d <= 0.3 else None
         return best
 
+    # ReazonSpeech first (fast): Whisper then hears only the thin lines and the gaps ReazonSpeech found no
+    # real words in (English, or nothing). It takes seconds per clip on the CPU, and on one anime episode
+    # with 115 gaps hearing them all took 7 minutes for nothing but alternatives.
+    heard_r: list[tuple[float, str]] = []
+    rz = engines.engine("reazonspeech-k2")
+    if gaps and rz.available:
+        progress(0.05, "listening again (ReazonSpeech)")
+        rmodel = engines.find_model("reazon:k2-v2")
+        run_worker(rz.python, rz.worker, {"audio": str(audio.path), "model": rmodel.files,
+                                          "spans": [[int(max(0.0, a - o - 0.2) * sr), int((b - o + 0.2) * sr)]
+                                                    for a, b in gaps]},
+                   lambda ev: ev.get("event") == "segment" and heard_r.append((o + ev["start"], _clean(ev["text"]))),
+                   cancel)
+    by_target_r: dict[int, list] = {}
+    for r in heard_r:
+        k = owner(r[0], r[0] + 0.5)
+        if k is not None:
+            by_target_r.setdefault(k, []).append(r)
+    rtexts = ["".join(r[1] for r in by_target_r.get(k, []) if r[1]).strip() for k in range(len(gaps))]
+    targets = [(a, b) for k, (a, b) in enumerate(gaps) if not _real(rtexts[k]) and b - a >= WHISPER_GAP]
+    targets += [(a, b) for a, b, _ in thin_spans]
+    fw = engines.engine("faster-whisper")
+    model = engines.find_model("fw:large-v3")
+    heard_w: list[tuple[float, float, str, float | None, float | None]] = []
+    if fw.available and targets:
+        windows = sorted((max(0.0, a - o - 0.2), b - o + 0.2) for a, b in targets)
+        merged: list[list[float]] = []
+        for a, b in windows:  # faster-whisper skips overlapping clips: merge them first
+            if merged and a <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b])
+        clips = [round(x, 2) for a, b in merged for x in (a, b)]
+        run_worker(fw.python, fw.worker, {
+            "mode": "transcribe", "audio": str(audio.path), "model": model.path, "language": None,
+            "multilingual": True, "clip_timestamps": clips, "vad": False, "beam_size": 5,
+            "word_timestamps": True},
+            lambda ev: (ev.get("event") == "segment" and _add_words(ev, o, heard_w)
+                        or ev.get("event") == "progress" and progress(0.1 + 0.8 * ev.get("fraction", 0),
+                                                                      "listening again (Whisper)")),
+            cancel)
+    progress(0.9, "deciding")
+
     by_target_w: dict[int, list] = {}
     for w in heard_w:
         mid = (w[0] + w[1]) / 2
         k = owner(mid, mid + 0.01)
         if k is not None:
             by_target_w.setdefault(k, []).append(w)
-    by_target_r: dict[int, list] = {}
-    for r in heard_r:
-        k = owner(r[0], r[0] + 0.5)
-        if k is not None:
-            by_target_r.setdefault(k, []).append(r)
 
     with Project.open(project) as proj:
         with proj.edit("Second listen") as g:
             tb = None
             for k, (a, b) in enumerate(gaps):
                 ws = [w for w in by_target_w.get(k, []) if _usable_word(w)]
-                rs = [r[1] for r in by_target_r.get(k, []) if r[1]]
                 if ws and not whisper_usable(_join(ws), None, None):
                     ws = []
                 wtext = _join(ws)
-                rtext = "".join(rs).strip()
-                r_real = bool(rtext) and rtext.strip("、。！？!?") not in FILLERS and len(rtext) >= 2
+                rtext = rtexts[k]
+                r_real = _real(rtext)
                 text, lang, why, alts = None, None, "", []
-                if wtext and not is_english(wtext) and r_real and _similar(_reading(wtext), _reading(rtext)) >= 0.5:
-                    text, why = rtext, "both recognisers heard it"
-                    alts = [{"text": wtext, "engine": "Whisper (second listen)"}]
-                elif r_real:
+                if r_real:
                     text, why = rtext, "ReazonSpeech heard it on a second, more sensitive listen"
                     if wtext:
                         alts = [{"text": wtext, "engine": "Whisper (second listen)"}]
@@ -336,6 +406,9 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
                     text, lang, why = wtext, "en", "Whisper heard English; the Japanese recogniser heard almost nothing"
                 if not text:
                     res.skipped_noise += 1
+                    continue
+                if not lang and _repeats_neighbour(text, a, b, proj.segments(src["id"])):
+                    res.skipped_duplicate += 1
                     continue
                 if tb is None:
                     ref = next((s for s in proj.segments(src["id"])), None)

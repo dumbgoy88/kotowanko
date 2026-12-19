@@ -53,15 +53,18 @@ against automation, or to split or merge it. Every change is a normal edit, so C
 After recognition, Kotowanko listens again to two kinds of place, using the audio only:
 
 - **Missed stretches.** A more sensitive voice detector finds speech that has no line, such as short shouts
-  over engine noise.
+  over engine noise or a sentence right after another line. When recognition separated the voices from the
+  music (anime), this pass listens to the voices too.
 - **Thin lines.** Lines with far too little text for their length, or written mostly in katakana. The
   Japanese recogniser writes English this way: a 5.6 s English sentence came out as 「ワン」.
 
-Whisper (with per-segment language detection) and ReazonSpeech hear these again, under these rules:
+ReazonSpeech hears the missed stretches again; Whisper (with per-segment language detection) hears the thin
+lines and the stretches ReazonSpeech heard no words in. The rules:
 
 - Whisper's stock hallucinations ("Thanks for watching", 「ご視聴ありがとうございました」), other languages and
   unsure output are ignored.
-- A missed stretch becomes a line when the recognisers agree, or when ReazonSpeech heard a real word.
+- A missed stretch becomes a line when ReazonSpeech heard a real word (not just うん or a beep), unless it only
+  repeats a line next to it.
 - English is accepted only as a confident sentence of common English words.
 - Recovered lines are flagged for review (press **N**). The original text stays available as alternative 1.
 - Lines you edited are never touched, and English lines pass through translation unchanged.

@@ -4,6 +4,33 @@ Everything below is a **local measurement** on this machine: a Ryzen 9 7950X3D w
 with all recognition engines running on the CPU. No CER is reported because no human reference
 transcript exists yet, and agreement between models is not treated as accuracy.
 
+## Anime: second listen on the vocals, 2026-12-19
+
+Report from the children's DVD episode: "missed a bunch of sentences". Cause: second listen ran its sensitive
+voice detector on the full mix, where music hides voices (on that episode 517 s of speech on the mix, 861 s on
+the separated vocals), and it skipped any detected stretch that was 35% covered by a line, so a sentence right
+after a line was never heard. It added 8 lines there. Every stretch the first pass detected did get a line.
+
+Change (`services/second_listen.py`): when recognition was vocals-first, second listen hears the vocals with a
+more sensitive detector (threshold 0.15); every uncovered part ≥ 0.5 s is a gap; ReazonSpeech hears gaps first
+and Whisper only the gaps with no real words (≥ 1 s) and thin lines; a gap that re-hears a line within 2 s is
+dropped. Same eight episodes (A–H), recognition unchanged, measured after opening/ending marking.
+
+Seconds where a reference subtitle shows dialogue and we show nothing:
+
+| | A | B | C | D | E | F | G | H | Total |
+|---|---|---|---|---|---|---|---|---|---|
+| No second listen | 82.8 | 34.0 | 72.5 | 111.5 | 34.8 | 139.5 | 108.2 | 74.2 | 657.5 |
+| Old second listen | 80.2 | 32.0 | 66.5 | 105.2 | 31.5 | 137.0 | 96.0 | 68.0 | 616.4 |
+| New | 58.2 | 24.5 | 43.2 | 88.8 | 28.0 | 106.8 | 68.8 | 51.8 | 469.9 |
+
+Lines added outside the songs: old 42 (38 while a reference shows dialogue), new 406 (372, 92%). Most of the
+other 34: gasps and sighs the fansubs leave out, an ending that differs between episodes, and "ピッ" (a beep,
+24 times, 18 of them over speech): now treated as a filler. On-screen chrF mean 32.35 → 32.6 (old) → 32.7 (new),
+30 s window 40.4 → 40.7 → 41.2; lower than the old pass on D (28.6 → 28.4) and E (36.8 → 36.3). The recovered
+lines are short and often misheard (いただ, すてきた), so the score barely moves; the viewer sees a line where
+there was nothing. 157–228 s an episode (old 111–190 s); Whisper on every gap took 555 s and decided nothing.
+
 ## Anime: opening/ending songs and kana nouns, 2026-12-19
 
 **Opening and ending found by audio shared with sibling episodes** (`services/theme_songs.py`). Each episode's

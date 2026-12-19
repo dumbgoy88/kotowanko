@@ -14,6 +14,8 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 - Opening/ending songs found from audio shared with sibling episodes (♪, not translated); hiragana nouns get
   their usual kanji in the local translator's input (BENCHMARKS.md "Anime: opening/ending songs and kana nouns").
   First real use on a children's anime DVD series (user's library; files copied to MKV outside the repo).
+- Second listen hears the vocals when recognition did and every uncovered stretch (the user found missed
+  sentences on the children's DVD; BENCHMARKS.md "Anime: second listen on the vocals").
 - Full suite: `.venv/bin/python -m pytest -q`, all passing.
 
 ## The user's machine (decisions in force)
@@ -34,7 +36,7 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
    installed (the user deleted Qwen3-30B; Cydonia-24B / Rocinante-16B are roleplay tunes, untested).
 2. Put the on-screen score into `kotowanko evaluate`; reconsider the editor default (Whisper "accurate" scored
    28.4 vs 30.9 for vocals-first ReazonSpeech, but its word confidence drives review flags) — ask the user.
-3. Still-missed dialogue (21% on one romcom even with vocals first); character names heard as ordinary words (a surname split into 3 nouns).
+3. Still-missed dialogue (16% on one romcom after the second-listen fix); character names heard as ordinary words (a surname split into 3 nouns).
    Misheard words still become confident English (お面 for 汚名 → "mask"); a spoken pun is lost (ドア/ドアホ).
    Idea: paste a series' opening/ending lyrics once and reuse them in every episode (now that songs are found).
 4. A local reviewer that actually helps (Qwen3-30B-A3B gave nothing; a larger dense model won't fit 16 GB).

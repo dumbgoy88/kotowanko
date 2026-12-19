@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **Second listen finds missed sentences in anime**: it now listens to the separated vocals when recognition did,
+  and checks every stretch of speech no line covers, including a sentence right after a line. On eight anime
+  episodes, dialogue left without a subtitle fell by a quarter (616 → 470 s in total); 92% of the recovered
+  lines fall where the reference subtitles show dialogue. A beep heard as 「ピッ」 is no longer a line.
 - **Opening and ending songs** are found by comparing the episode's audio with its sibling episodes (same
   series, same folder) and are no longer "translated" from misheard lyrics: they show ♪ in the English and keep
   the Japanese as heard. Needs 2 other episodes next to it; on eight anime episodes it never caught dialogue.
