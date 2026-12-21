@@ -187,6 +187,26 @@ def test_names_match_in_any_kana_spelling():
     assert g.terms_for_line(names, "なにかなくしたのかな") == []  # the particle, not the name
 
 
+@needs_unidic
+def test_hiragana_name_inside_a_hiragana_run():
+    names = [g.Entry("ミケ", "Mittens", origin="user", enabled=True), g.Entry("カナ", "Kana", origin="user", enabled=True)]
+    # the analyser cuts ぜんぶみけちゃんが apart; in katakana the name is its own token
+    assert g.terms_for_line(names, "これぜんぶみけちゃんがやったのよ") == [("みけ", "Mittens")]
+    assert g.terms_for_line(names, "おさかなちゃん") == []  # a word that contains the sound
+
+
+@needs_unidic
+def test_enforce_names_puts_back_romanised_names():
+    # localised name: the romanised reading is replaced and an honorific dropped
+    assert g.enforce_names("Thanks, Goro-kun!", [("ごろう", "Rocky")]) == "Thanks, Rocky!"
+    assert g.enforce_names("Rocky-chan is late.", [("ゴロー", "Rocky")]) == "Rocky is late."
+    assert g.enforce_names("Thanks, Gorou-kun!", [("大将", "Rocky")]) == "Thanks, Gorou-kun!"  # not its reading
+    # a name kept as its reading keeps honorifics; an unrelated name is left alone
+    assert g.enforce_names("Nekotaro-kun, hi", [("ネコタロウ", "Nekotaro")]) == "Nekotaro-kun, hi"
+    assert g.enforce_names("Thanks, Mika!", [("ごろう", "Rocky")]) == "Thanks, Mika!"
+    assert g.enforce_names("Thanks, Taisho-kun!", [("大将", "Chief")]) == "Thanks, Chief!"
+
+
 def test_fold_kana_keeps_offsets():
     assert g.fold_kana("ゴロー") == g.fold_kana("ごろう") == "ゴロウ"
     assert g.fold_kana("せんせー") == g.fold_kana("センセイ")

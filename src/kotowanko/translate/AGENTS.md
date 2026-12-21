@@ -17,7 +17,9 @@ memory), `services/review.py` (polish pass), `services/glossary.py` + `japanese/
 ## Rules and lessons
 - Hosted (Claude/Codex) only after the user picks it for that run; the GUI needs the consent tick. Never a
   default translator, never listed by `list_models`.
-- PLaMo ignores style/honorific/glossary *instructions*; feed names via its PFML `glossary` element. Idiom
+- PLaMo ignores style/honorific/glossary *instructions*; feed names via its PFML `glossary` element.
+  It still writes the romanised reading now and then, so `glossary.enforce_names` puts the glossary
+  English back (and drops honorifics after a localised name) before a line is saved. Idiom
   hints were measured useless for PLaMo (it copies glosses) — they go to the review pass as notes.
 - llama-server is spawned from one long-lived thread (`server._spawn`) with PR_SET_PDEATHSIG; spawning from
   a job thread got it killed when the thread ended. Idle unload after `idle_hours` (watchdog, never mid-job).

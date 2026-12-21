@@ -364,7 +364,8 @@ def terms_for_line(entries: list[Entry], line: str, tokens=None) -> list[tuple[s
             pos = folded.find(sp)
             while pos >= 0:
                 end = pos + len(sp)
-                if ((e.kind == "term" or (pos in starts and end in ends))  # 学 inside 大学 is not an occurrence
+                if ((e.kind == "term" or (pos in starts and end in ends)  # 学 inside 大学 is not an occurrence
+                     or _kana_boundary(line, pos, end))
                         and (line[pos:end] == e.source or _variant_ok(line, end, sp))):
                     spans.append((pos, end))
                 pos = folded.find(sp, pos + 1)
@@ -396,6 +397,56 @@ def fold_kana(text: str) -> str:
             c = "イ"
         out.append(c)
     return "".join(out)
+
+
+def _kana_boundary(line: str, pos: int, end: int) -> bool:
+    """A name written in hiragana inside a hiragana run (ぜんぶろこちゃんが) is cut apart by the analyser
+    (ろ|こち|ゃん…); written in katakana (ぜんぶロコちゃんが) the same line splits at the name. Only for a
+    name followed by an honorific that comes out as one token not glued to a prefix, so a word that merely
+    contains the sound (おさかなちゃん → かな) is not one."""
+    from ..japanese import morph
+    from ..japanese.romaji import HONORIFICS, to_katakana
+
+    piece = line[pos:end]
+    if not piece or not all("\u3041" <= c <= "\u309f" for c in piece):
+        return False
+    if not any(line.startswith(h, end) for h in HONORIFICS):
+        return False
+    try:
+        tokens = morph.tokenize(line[:pos] + to_katakana(piece) + line[end:])
+    except morph.MorphUnavailable:
+        return False
+    for i, t in enumerate(tokens):
+        if t.offset == pos and t.offset + len(t.surface) == end:
+            return not (i and tokens[i - 1].pos1 == "接頭辞")  # お|さ|カナ: glued to a prefix, a word (さかな)
+    return False
+
+
+_EN_HONORIFIC = r"(?:-(?:san|kun|chan|sama|senpai|sensei|dono|tan))"
+
+
+def enforce_names(english: str, terms: list[tuple[str, str]]) -> str:
+    """Put a glossary name back where the translator wrote its romanised reading instead (たいしょう with
+    Boss given → "Taisho-kun" → "Boss"). A name localised into English (the entry is not the reading: ロコ →
+    Laura) also loses an attached Japanese honorific, as in localised releases ("Laura-chan" → "Laura").
+    A name kept as its reading (ネコタロウ → Nekotaro) keeps honorifics. Heuristic: a romanised word is replaced
+    only when it spells the reading closely (similarity ≥ 0.8)."""
+    from ..japanese import names as N
+    from ..japanese.romaji import to_katakana
+
+    for source, target in terms:
+        if not target or not english:
+            continue
+        reading = to_katakana(source) if N.is_kana_name(source) else _reading(source)
+        romaji = N.romanize_name(fold_kana(reading)) if reading else ""
+        localised = not romaji or N.similarity(romaji, target) < 0.67
+        if romaji and localised and not re.search(rf"\b{re.escape(target)}\b", english, re.I):
+            m = N.best_mention(romaji, english, threshold=0.8)
+            if m and m.lower() != target.lower():
+                english = re.sub(rf"\b{re.escape(m)}\b", target, english)
+        if localised:
+            english = re.sub(rf"\b({re.escape(target)}){_EN_HONORIFIC}\b", r"\1", english, flags=re.I)
+    return english
 
 
 def _variant_ok(line: str, end: int, spelling: str) -> bool:
