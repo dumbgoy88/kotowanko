@@ -314,6 +314,17 @@ A guess contradicted by previous translations can stay disabled. Correct a
 misheard name in Japanese first. For a spelling change, fix the glossary and
 use `--force` to refresh machine translations.
 
+The translator sometimes writes a name's romanised reading although the glossary
+gives other English. After translation, the reading is replaced by the glossary
+English. A localised name, where the English is not the reading, also loses an
+attached Japanese honorific. To drop honorifics after every glossary name, for
+example to match a release that never uses them, set it per series:
+
+```fish
+kotowanko names honorifics drop --series "Show"
+kotowanko translate Show.koto --force
+```
+
 **Optional anime cast search** uses AniList. The GUI asks you to confirm the
 title. The CLI sends `--title` or the inferred series immediately. Replace
 `ID` below with a search result to fetch that cast.

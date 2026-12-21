@@ -296,6 +296,11 @@ def build_parser() -> argparse.ArgumentParser:
         x.add_argument("source")
         x.add_argument("--input", help="a project or media file of the series")
         x.add_argument("--series")
+    nh = nsub.add_parser("honorifics", parents=[common],
+                         help="keep or drop Japanese honorifics after glossary names in English (saved per series)")
+    nh.add_argument("mode", nargs="?", choices=["keep", "drop"], help="omit to show the current setting")
+    nh.add_argument("--input", help="a project or media file of the series")
+    nh.add_argument("--series")
     nse = nsub.add_parser("series", parents=[common], help="show or set which series a project belongs to")
     nse.add_argument("project")
     nse.add_argument("name", nargs="?")

@@ -111,7 +111,7 @@ class Glossary:
     entries: list[Entry] = field(default_factory=list)
     updated: str = ""
     projects: list = field(default_factory=list)
-    options: dict = field(default_factory=dict)  # romanize_kanji: bool
+    options: dict = field(default_factory=dict)  # romanize_kanji: bool; honorifics: "keep" | "drop"
     online: dict = field(default_factory=dict)  # last cast lookup: source, id, title, url, fetched
 
     def get(self, source: str) -> Entry | None:
@@ -425,12 +425,13 @@ def _kana_boundary(line: str, pos: int, end: int) -> bool:
 _EN_HONORIFIC = r"(?:-(?:san|kun|chan|sama|senpai|sensei|dono|tan))"
 
 
-def enforce_names(english: str, terms: list[tuple[str, str]]) -> str:
+def enforce_names(english: str, terms: list[tuple[str, str]], drop_honorifics: bool = False) -> str:
     """Put a glossary name back where the translator wrote its romanised reading instead (たいしょう with
     Boss given → "Taisho-kun" → "Boss"). A name localised into English (the entry is not the reading: ロコ →
     Laura) also loses an attached Japanese honorific, as in localised releases ("Laura-chan" → "Laura").
-    A name kept as its reading (ネコタロウ → Nekotaro) keeps honorifics. Heuristic: a romanised word is replaced
-    only when it spells the reading closely (similarity ≥ 0.8)."""
+    A name kept as its reading (ネコタロウ → Nekotaro) keeps honorifics unless ``drop_honorifics`` (the series
+    option ``honorifics: drop``). Heuristic: a romanised word is replaced only when it spells the reading
+    closely (similarity ≥ 0.8)."""
     from ..japanese import names as N
     from ..japanese.romaji import to_katakana
 
@@ -444,7 +445,7 @@ def enforce_names(english: str, terms: list[tuple[str, str]]) -> str:
             m = N.best_mention(romaji, english, threshold=0.8)
             if m and m.lower() != target.lower():
                 english = re.sub(rf"\b{re.escape(m)}\b", target, english)
-        if localised:
+        if localised or drop_honorifics:
             english = re.sub(rf"\b({re.escape(target)}){_EN_HONORIFIC}\b", r"\1", english, flags=re.I)
     return english
 

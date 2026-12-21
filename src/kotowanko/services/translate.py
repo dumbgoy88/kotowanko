@@ -359,7 +359,8 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
                                    {}, round(time.monotonic() - t0, 2), reused=reused, changed_during=len(changed))
         model = session.model if session else get_model(req.model)
         session = session or TranslationSession(model)
-        name_entries, _ = _name_glossary(proj, req)
+        name_entries, name_series = _name_glossary(proj, req)
+        drop_honorifics = bool(name_entries) and _glossary.load(name_series).options.get("honorifics") == "drop"
         hosted = model.kind == "cli"
         progress(0.0, f"sending lines to {model.label or model.id}" if hosted else "loading translation model")
         session.begin()
@@ -412,7 +413,7 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
 
         if hosted:
             done = _translate_parallel(proj, req, model, translator, [(c, prepare(c)) for c in chunks],
-                                       len(todo), progress, cancel, flagged, changed, unit_terms)
+                                       len(todo), progress, cancel, flagged, changed, unit_terms, drop_honorifics)
         for chunk in chunks if not hosted else []:
             items, history, following, by_unit, submitted = prepare(chunk)
             base = done
@@ -423,9 +424,11 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
             try:
                 results = translator.translate(items, history, following, sub, cancel)
             except Cancelled as exc:
-                _save(proj, req, model, _spread(getattr(exc, "partial", []), by_unit, unit_terms), submitted, flagged, changed)
+                _save(proj, req, model, _spread(getattr(exc, "partial", []), by_unit, unit_terms, drop_honorifics),
+                      submitted, flagged, changed)
                 raise
-            done += _save(proj, req, model, _spread(results, by_unit, unit_terms), submitted, flagged, changed)
+            done += _save(proj, req, model, _spread(results, by_unit, unit_terms, drop_honorifics), submitted,
+                          flagged, changed)
         progress(1.0, "done")
         return TranslateResult(req.project, req.target, model.id, done + reused, skipped_p, skipped_c, flagged,
                                session.backend, round(time.monotonic() - t0, 2), reused=reused, changed_during=len(changed))
@@ -438,7 +441,7 @@ def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
 
 
 def _translate_parallel(proj, req, model, translator, jobs, total, progress, cancel, flagged, changed,
-                        unit_terms=None) -> int:
+                        unit_terms=None, drop_honorifics=False) -> int:
     """Hosted translators: every request is a slow CLI run, so send up to MAX_PARALLEL chunks at once.
     Each chunk's context is the Japanese around it (plus English that is not being redone); finished
     chunks are saved as they come back, and a failure or cancel still keeps the chunks that finished."""
@@ -457,7 +460,8 @@ def _translate_parallel(proj, req, model, translator, jobs, total, progress, can
                 results, error = [], error or exc
                 for f in futures:
                     f.cancel()
-            done += _save(proj, req, model, _spread(results, by_unit, unit_terms), submitted, flagged, changed)
+            done += _save(proj, req, model, _spread(results, by_unit, unit_terms, drop_honorifics), submitted,
+                          flagged, changed)
             progress(min(1.0, done / max(1, total)), f"translating with {model.label or model.id}")
     if error is not None:
         raise error
@@ -504,14 +508,15 @@ class _PieceResult:
     kept: bool = False  # the line already is in the target language (English heard in the audio)
 
 
-def _spread(results, by_unit: dict[str, list[Segment]], unit_terms: dict | None = None) -> list[_PieceResult]:
+def _spread(results, by_unit: dict[str, list[Segment]], unit_terms: dict | None = None,
+            drop_honorifics: bool = False) -> list[_PieceResult]:
     """Distribute each unit translation over its pieces (by duration), after putting back glossary names the
     translator romanised instead (PLaMo ignores the glossary now and then: ネコ → "Neko" for Kitty)."""
     out: list[_PieceResult] = []
     for r in results:
         terms = (unit_terms or {}).get(r.id)
         if terms and r.text:
-            r.text = _glossary.enforce_names(r.text, terms)
+            r.text = _glossary.enforce_names(r.text, terms, drop_honorifics)
         unit = by_unit.get(r.id, [])
         if len(unit) <= 1:
             out.append(_PieceResult(r.id, r.text, r.problems, r.attempts))

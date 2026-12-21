@@ -144,6 +144,9 @@ def test_names_cli(capsys):
         run(action, "ハル", "--series", "Drama", code=3)
     assert run("series", first, "New")["series"] == "New"
     assert run("series", first)["series"] == "New"
+    assert run("honorifics", "--series", "Drama")["honorifics"] == "keep"
+    assert run("honorifics", "drop", "--series", "Drama")["honorifics"] == "drop"
+    assert g.load("Drama").options["honorifics"] == "drop"
 
 
 @pytest.mark.parametrize("mode", ["auto", "use", "off"])
@@ -205,6 +208,9 @@ def test_enforce_names_puts_back_romanised_names():
     assert g.enforce_names("Nekotaro-kun, hi", [("ネコタロウ", "Nekotaro")]) == "Nekotaro-kun, hi"
     assert g.enforce_names("Thanks, Mika!", [("ごろう", "Rocky")]) == "Thanks, Mika!"
     assert g.enforce_names("Thanks, Taisho-kun!", [("大将", "Chief")]) == "Thanks, Chief!"
+    # series option honorifics: drop — also after names kept as their reading, never after other names
+    assert g.enforce_names("Nekotaro-kun and Mika-chan", [("ネコタロウ", "Nekotaro")], drop_honorifics=True) \
+        == "Nekotaro and Mika-chan"
 
 
 def test_fold_kana_keeps_offsets():

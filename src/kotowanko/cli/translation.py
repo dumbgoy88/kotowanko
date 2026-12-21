@@ -348,6 +348,13 @@ def cmd_names(args) -> int:
         _print(args, g.to_json(), f"{series}: imported {n} name(s) from {show.label()} ({show.url})\n" +
                "\n".join(_entry_line(e) for e in online))
         return EXIT_OK
+    if act == "honorifics":
+        g = G.set_option(series, "honorifics", args.mode) if args.mode else G.load(series)
+        mode = g.options.get("honorifics") or "keep"
+        _print(args, {"series": series, "honorifics": mode},
+               f"{series}: honorifics after glossary names are {'dropped' if mode == 'drop' else 'kept'}"
+               + ("" if mode == "drop" else " (localised names still drop them)"))
+        return EXIT_OK
     if act == "list":
         g = G.load(series)
         _print(args, g.to_json(), f"{series} ({G.glossary_path(series)})\n" +
