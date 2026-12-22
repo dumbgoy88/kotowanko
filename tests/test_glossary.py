@@ -250,3 +250,21 @@ def test_copies_of_one_episode_count_once(tmp_path):
     haru = built.get("ハル")
     assert (haru.count, haru.episodes, haru.target) == (2, 1, "Haru")
     assert built.get("300") is None and built.get("クフフ") is None
+
+
+@needs_unidic
+def test_misheard_cast_names_are_suggested(capsys):
+    g.save(g.Glossary("Cast", [
+        g.Entry("黒鉄", "Kurogane", origin="online", enabled=True, reading="クロガネ"),
+        g.Entry("ミナミ", "Minami", origin="online", enabled=True, reading="ミナミ"),
+        g.Entry("クロカネ", "Kurokane", origin="auto", count=9),  # heard with the wrong sound
+        g.Entry("ミナト", "Minato", origin="auto", count=3),  # sounds like Minami, but is it?
+        g.Entry("ネ", "Ne", origin="auto", count=5),  # too short
+        g.Entry("山田", "Yamada", origin="auto", count=4),  # nothing like the cast
+    ]))
+    found = g.suggest_cast_names("Cast")
+    assert [(s.source, s.target, s.cast) for s in found] == [("クロカネ", "Kurogane", "黒鉄"), ("ミナト", "Minami", "ミナミ")]
+    assert cli.main(["names", "suggest", "--series", "Cast", "--accept", "クロカネ"]) == 0
+    e = g.load("Cast").get("クロカネ")
+    assert (e.origin, e.target, e.enabled) == ("user", "Kurogane", True)
+    assert [s.source for s in g.suggest_cast_names("Cast")] == ["ミナト"]

@@ -58,6 +58,10 @@ class NamesDialog(QDialog):
         online = buttons.addButton("Look up cast online…", QDialogButtonBox.ActionRole)
         online.setToolTip("Asks AniList (anime only) for the official cast. Sends only the title you confirm.")
         online.clicked.connect(self.lookup_online)
+        misheard = buttons.addButton("Misheard names…", QDialogButtonBox.ActionRole)
+        misheard.setToolTip("Names recognition wrote differently from the looked-up cast (クロカネ for クロガネ). "
+                            "You choose which to fix; a sound-alike guess, often right but not always.")
+        misheard.clicked.connect(self.misheard_names)
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
         self._loading = False
@@ -115,6 +119,39 @@ class NamesDialog(QDialog):
         QMessageBox.information(self, "Kotowanko", f"Added {n} names from {show.label()}.\n\nNames that are also "
                                 "ordinary words (like 桜, cherry blossom) are off until you switch them on. "
                                 "Your own entries were kept.")
+
+    def misheard_names(self) -> None:
+        from PySide6.QtWidgets import QListWidget, QListWidgetItem
+        found = G.suggest_cast_names(self.series)
+        if not found:
+            QMessageBox.information(self, "Kotowanko", "No name in the list sounds like a cast name it isn't. "
+                                    "Look up the cast online first if you haven't.")
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Misheard names")
+        lay = QVBoxLayout(dlg)
+        note = QLabel("These names sound like the cast but were written differently. Ticked ones become your "
+                      "entries: the translator then writes the cast name for them. The Japanese stays as heard.")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        lst = QListWidget()
+        for sg in found:
+            item = QListWidgetItem(f"{sg.source}  →  {sg.target}   (sounds like {sg.cast}; seen {sg.count}×)")
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Unchecked)
+            lst.addItem(item)
+        lay.addWidget(lst, 1)
+        box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        box.accepted.connect(dlg.accept)
+        box.rejected.connect(dlg.reject)
+        lay.addWidget(box)
+        dlg.resize(560, 380)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        for i, sg in enumerate(found):
+            if lst.item(i).checkState() == Qt.Checked:
+                G.set_entry(self.series, sg.source, sg.target)
+        self._fill(G.load(self.series))
 
     def _fill(self, g: G.Glossary) -> None:
         self._loading = True

@@ -348,6 +348,22 @@ def cmd_names(args) -> int:
         _print(args, g.to_json(), f"{series}: imported {n} name(s) from {show.label()} ({show.url})\n" +
                "\n".join(_entry_line(e) for e in online))
         return EXIT_OK
+    if act == "suggest":
+        found = G.suggest_cast_names(series)
+        accept = args.accept
+        if accept is not None:
+            chosen = [sg for sg in found if not accept or sg.source in accept]
+            for sg in chosen:
+                G.set_entry(series, sg.source, sg.target)
+            _print(args, [sg.__dict__ for sg in chosen], "\n".join(f"  {sg.source} → {sg.target}" for sg in chosen)
+                   or "nothing to accept")
+            return EXIT_OK
+        _print(args, [sg.__dict__ for sg in found],
+               "\n".join(f"  {sg.source} → {sg.target}   (sounds like {sg.cast}, {sg.score:.2f}; seen {sg.count}×)"
+                         for sg in found) + ("\n\nAccept with: kotowanko names suggest --series "
+                                             f"{json.dumps(series, ensure_ascii=False)} --accept SOURCE…" if found
+                                             else "no suggestions (look up the cast first: `kotowanko names lookup`)"))
+        return EXIT_OK
     if act == "honorifics":
         g = G.set_option(series, "honorifics", args.mode) if args.mode else G.load(series)
         mode = g.options.get("honorifics") or "keep"
