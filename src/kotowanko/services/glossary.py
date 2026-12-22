@@ -98,6 +98,7 @@ class Entry:
     examples: list = field(default_factory=list)
     ref: str = ""  # where an online entry came from (URL)
     role: str = ""  # online: MAIN / SUPPORTING / BACKGROUND
+    gender: str = ""  # online: as the cast list gives it (Female, Male…); for pronouns in the review pass only
 
     @classmethod
     def from_json(cls, d: dict) -> "Entry":
@@ -166,6 +167,28 @@ def series_projects(series: str, extra: list[Path] | None = None) -> list[Path]:
     return list(found.values())
 
 
+def distinct_episodes(projects: list[Path]) -> list[Path]:
+    """One project per episode: several projects of the same media file (re-runs, tests, copies) would
+    count every name once per copy (84 sightings of a misheard name were 21 sightings × 4 projects).
+    The most recently changed translated project of each file stands for it (its English is evidence)."""
+    newest: dict[str, tuple[tuple, Path]] = {}
+    for path in projects:
+        key = str(path)
+        try:
+            with Project.open(path) as proj:
+                src = proj.sources()
+                if src and any(r["status"] == "done" for r in proj.runs()):  # recognised media, not pasted text
+                    key = src[0]["fingerprint"] or key
+                translated = any(_segment_english(s, "en") for s in proj.segments())
+            rank = (translated, Path(path).stat().st_mtime)
+        except Exception:
+            continue
+        if key not in newest or rank > newest[key][0]:
+            newest[key] = (rank, Path(path))
+    order = {str(p): i for i, p in enumerate(projects)}
+    return sorted((p for _m, p in newest.values()), key=lambda p: order.get(str(p), 0))
+
+
 def _segment_english(seg, target: str) -> str:
     tr = seg.translations.get(target) if isinstance(seg.translations, dict) else None
     if not isinstance(tr, dict):
@@ -190,7 +213,7 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
     missing = [p for p in old.projects if not Path(p).exists()]
     projects = series_projects(series, [*(projects or []), *remembered])
     per_episode: list[tuple[list[str], list[tuple[str, str]]]] = []
-    for path in projects:
+    for path in distinct_episodes(projects):
         with Project.open(path) as proj:
             segs = proj.segments()
             per_episode.append(([s.text_ja for s in segs], [(s.text_ja, _segment_english(s, target)) for s in segs]))
@@ -215,9 +238,10 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
         if e.source in found:
             e.count, e.episodes = found[e.source].count, episodes[e.source]
     for s, c in found.items():
-        if s in user:
+        if s in user or N.not_a_name(s):
             continue
         conf, reason = N.classify(c, episodes[s])
+        hold = N.suggest_only(c, episodes[s])
         if c.kind == "place" and not c.honorific and not c.unknown:
             continue  # well-known places (日本, フランス): the translator already knows them
         if use_names and c.kind == "person" and any("一" <= ch <= "鿿" for ch in s):
@@ -245,8 +269,6 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
         if not target_text and romaji and c.kind == "person" and N.is_kana_name(s):
             # kanji readings are guesses (岳: Gaku or Takeshi), so only kana-written names are romanised
             target_text, why_target = romaji, "romanised reading"
-        if not target_text and s.isascii():
-            target_text, why_target = s, "written in Latin letters"
         guess_blocked = False
         if not target_text and romanize_kanji and romaji and c.kind == "person":
             target_text = romaji
@@ -257,9 +279,10 @@ def build(series: str, projects: list[Path] | None = None, target: str = "en", s
                 why_target = "romanised reading (guess)"
         if conf == "low" and not english:
             continue  # one-off noise; keeps the list reviewable
-        enabled = bool(target_text) and conf in ("high", "medium") and not guess_blocked
+        enabled = bool(target_text) and conf in ("high", "medium") and not guess_blocked and not hold
         entries.append(Entry(source=s, target=target_text, kind=c.kind, reading=c.reading, confidence=conf,
-                             reason=reason + (f"; English: {why_target}" if why_target else "; no English yet"),
+                             reason=reason + (f"; English: {why_target}" if why_target else "; no English yet")
+                             + (f"; off until you check it ({hold})" if hold and target_text else ""),
                              enabled=enabled, origin="auto", count=c.count, episodes=episodes[s],
                              english=dict(english.most_common(5)), examples=c.examples[:2]))
     # names learned from episodes whose projects were deleted are kept as they were

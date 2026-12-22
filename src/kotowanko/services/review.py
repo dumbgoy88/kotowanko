@@ -60,7 +60,7 @@ Do not rewrite lines that are already correct and natural just to make them diff
 Rules:
 - Keep each subtitle concise, about as long as the draft unless a fix needs more.
 - Use the names exactly as listed under "names". Keep Japanese honorifics (-san, -kun, -chan, -sama, senpai) \
-as the draft does.
+as the draft does. A name's "gender", when given, decides he/she/his/her for that character.
 - "notes" on a line give dictionary meanings of idioms or slang found in it: translate the meaning naturally, \
 never copy the note's wording, and ignore it if the words are meant literally there.
 - Lines with "fixed": true were written or approved by a person: use them as context, never return them.
@@ -229,7 +229,8 @@ def _names(series: str | None) -> list[dict]:
     if not series:
         return []
     try:
-        return [{"ja": e.source, "en": e.target} for e in _glossary.load(series).enabled() if e.source and e.target]
+        return [{"ja": e.source, "en": e.target, **({"gender": e.gender} if e.gender else {})}
+                for e in _glossary.load(series).enabled() if e.source and e.target]
     except Exception:
         return []
 

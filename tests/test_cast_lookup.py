@@ -50,6 +50,31 @@ def test_entries_from_cast():
     assert all(e.origin == "online" and e.ref for e in es.values())
 
 
+def test_cast_importer_cases():
+    # invented names with the shapes that went wrong on real cast lists
+    cast = [
+        char("MAIN", "Hinata Sakuragawa", "桜川ヒナカ", "Hinaka", "Sakuragawa", ["Hinarin"]),  # final カ is no particle
+        CL.Character("MAIN", "Kayo Kurosaki", "黒崎かよ", "Kayo", "Kurosaki", [], "", "Female"),  # nor is かよ
+        char("MAIN", "Watashi", "わたし", "Watashi", ""),  # the heroine is called "I"
+        char("SUPPORTING", "Mikadono Taro", "帝野太郎", "Taro", "Mikadono"),  # 帝 alone is not the family name
+        char("SUPPORTING", "Tanaka-sensei", "田中先生", "Tanaka-sensei", ""),
+        char("SUPPORTING", "Kenta Hoshino", "星野健太", "Kenta", "Hoshino", ["Hoshiken", "Kamisama", "Okashi-chan"]),
+    ]
+    es = {e.source: e for e in CL.entries_from_cast(CL.Show(1, url="https://anilist.co/anime/1"), cast)}
+    assert es["桜川ヒナカ"].enabled and es["桜川"].target == "Sakuragawa" and es["ヒナカ"].target == "Hinaka"
+    assert es["黒崎かよ"].enabled and es["黒崎"].target == "Kurosaki"
+    assert not es["わたし"].enabled
+    assert "帝" not in es and es["帝野太郎"].target == "Mikadono Taro"
+    assert es["田中"].target == "Tanaka" and "田中先生" not in es
+    assert es["ホシケン"].target == "Hoshiken" and es["ホシケン"].role == ""  # a nickname: never a hotword
+    assert es["ヒナリン"].target == "Hinarin"
+    assert "カミサマ" not in es and "オカシ" not in es  # a title, an ordinary word
+    assert es["黒崎"].gender == "Female" and es["桜川"].gender == ""
+    G.apply_online("Gendered", list(es.values()), {"source": "AniList"})
+    from kotowanko.services import review
+    assert {"ja": "黒崎", "en": "Kurosaki", "gender": "Female"} in review._names("Gendered")
+
+
 def test_import_keeps_user_entries_and_survives_rebuild(monkeypatch, tmp_path):
     G.set_entry("Show", "ガク", "Gakkun")
     monkeypatch.setattr(CL, "characters", lambda show_id, max_pages=6: (CL.Show(show_id, "Show"), CAST))

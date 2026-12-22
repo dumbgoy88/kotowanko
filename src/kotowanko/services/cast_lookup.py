@@ -28,7 +28,7 @@ _SEARCH = """query ($search: String) { Page(perPage: 8) { media(search: $search,
 _CHARS = """query ($id: Int, $page: Int) { Media(id: $id, type: ANIME) {
   id title { romaji english native } siteUrl description(asHtml: false) genres
   characters(page: $page, perPage: 50, sort: [ROLE, RELEVANCE]) { pageInfo { hasNextPage }
-    edges { role node { siteUrl name { full native first last alternative } } } } } }"""
+    edges { role node { siteUrl gender name { full native first last alternative } } } } } }"""
 
 
 class LookupError_(RuntimeError):
@@ -63,6 +63,7 @@ class Character:
     last: str = ""
     alternative: list = field(default_factory=list)
     url: str = ""
+    gender: str = ""
 
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f<>|{}\\]")
@@ -142,7 +143,7 @@ def characters(show_id: int, max_pages: int = 6) -> tuple[Show, list[Character]]
             chars.append(Character(_clean(edge.get("role")), _clean(n.get("full")), _clean(n.get("native")),
                                    _clean(n.get("first")), _clean(n.get("last")),
                                    [a for a in (_clean(x, 60) for x in n.get("alternative") or []) if a],
-                                   _clean(node.get("siteUrl"), 200)))
+                                   _clean(node.get("siteUrl"), 200), _clean(node.get("gender"), 20)))
         if not (conn.get("pageInfo") or {}).get("hasNextPage"):
             break
     return show, chars
@@ -177,25 +178,52 @@ def _reading(text: str) -> str:
 
 
 def _split_native(native: str, last: str) -> tuple[str, str] | None:
-    """黒龍キリカ + "Kokuryuu" → (黒龍, キリカ): the prefix whose reading spells the family name."""
+    """黒龍キリカ + "Kokuryuu" → (黒龍, キリカ): the prefix whose reading spells the family name.
+
+    Not before a suffix the analyser attaches to the prefix unless the prefix spells the name exactly:
+    帝野太郎 + "Mikadono" split as 帝 (ミカド, close to Mikadono) / 野太郎 and gave a whole family a
+    wrong given name; 帝|野 is one name with a suffix, 佐々木|暦 (exact) is a real split."""
+    from ..japanese import morph
     from ..japanese.names import romanize_name, similarity
     from ..japanese.romaji import romaji_to_katakana
     want = romaji_to_katakana(last) if last else None
     if not want or len(native) < 2:
         return None
     target = romanize_name(want)
+    from ..japanese.romaji import is_kana, to_katakana
+    try:
+        toks = morph.tokenize(native)
+    except morph.MorphUnavailable:
+        toks = []
+    suffix_at = {t.offset for t in toks if t.pos1 == "接尾辞" and t.offset >= 0}
+    # at a word boundary, the readings the words have in the whole name: 下 is シタ in 縁ノ下ハナ, モト alone
+    in_context, acc = {}, ""
+    for t in toks:
+        r = t.kana or (t.surface if is_kana(t.surface) else "")
+        if t.offset < 0 or acc is None or not r:
+            acc = None
+            continue
+        acc += to_katakana(r)
+        in_context[t.offset + len(t.surface)] = acc
     best, best_score = None, 0.85
     for k in range(1, len(native)):
         if native[k] in "々ゝゞヽヾー":  # never split before an iteration mark or long-vowel sign
             continue
-        r = _reading(native[:k])
-        score = similarity(romanize_name(r), target) if r else 0.0
+        # either reading may be the name's: 縁ノ下 needs the context (シタ), others the word alone
+        score = max((similarity(romanize_name(r), target) for r in (in_context.get(k), _reading(native[:k])) if r),
+                    default=0.0)
+        if k in suffix_at and score < 0.95:
+            continue
         if score > best_score:  # best match wins; on a tie the shorter prefix stays
             best, best_score = (native[:k], native[k:]), score
     return best
 
 
 _KANJI = re.compile(r"[㐀-鿿々]")
+
+
+def is_hiragana(text: str) -> bool:
+    return bool(text) and all("ぁ" <= ch <= "ゖ" or ch == "ー" for ch in text)
 
 
 def _common_word(surface: str) -> bool:
@@ -207,9 +235,10 @@ def _common_word(surface: str) -> bool:
     toks = morph.tokenize(surface)
     if any("-" in (t.lemma or "") for t in toks):  # UniDic loanword lemmas: トレーナー-trainer
         return True
-    if len(toks) == 1:  # the whole name is one ordinary dictionary word: 桜, 黒龍
+    if len(toks) == 1:  # the whole name is one ordinary dictionary word: 桜, 黒龍, わたし (a heroine's "name")
         t = toks[0]
-        return not t.unk and t.pos2 != "固有名詞" and bool(_KANJI.search(surface))
+        return not t.unk and t.pos2 != "固有名詞" and (bool(_KANJI.search(surface)) or is_hiragana(surface)
+                                                       or t.pos1 == "代名詞")
     return False  # names built from several pieces (桐姫, 斜森) are names
 
 
@@ -218,14 +247,54 @@ def _description(native: str) -> bool:
     from ..japanese import morph
     from ..japanese.names import TITLES
     toks = morph.tokenize(native.replace(" ", ""))
-    if any(t.pos1 == "助詞" for t in toks):
+    # a particle joining two words (代理店|の|男); not a name's last kana read as one (桜川ヒナ|カ, 黒崎か|よ)
+    # or a kanji 乃 (綾乃): those dropped main characters
+    if any(t.pos1 == "助詞" and is_hiragana(t.surface) and i + 1 < len(toks) and toks[i + 1].pos1 == "名詞"
+           for i, t in enumerate(toks)):
         return True
     return len(toks) > 1 and (toks[-1].surface in TITLES or toks[-1].surface in ("店長", "男", "女", "さん"))
+
+
+_HONORIFIC_SUFFIX = ("先生", "先輩", "さん", "くん", "ちゃん", "さま", "様")
+_LATIN_HONORIFIC = re.compile(r"[- ](?:sensei|senpai|san|kun|chan|sama)$", re.I)
+
+
+def _without_honorific(c: Character) -> Character:
+    """田中先生 / "Tanaka-sensei": the cast lists the name with its honorific; dialogue says 田中先生 or 田中."""
+    for h in _HONORIFIC_SUFFIX:
+        if c.native.endswith(h) and len(c.native) - len(h) >= 2:
+            strip = lambda x: _LATIN_HONORIFIC.sub("", x or "")  # noqa: E731
+            return Character(c.role, strip(c.full), c.native[:-len(h)], strip(c.first), strip(c.last),
+                             c.alternative, c.url, c.gender)
+    return c
+
+
+def _nickname_kana(alt: str) -> str:
+    """A Latin nickname as speech recognition would write it (Hoshiken → ホシケン), or "" when it is an
+    English word, an ordinary Japanese word (Okashi-chan → オカシ: お菓子) or too short to trust."""
+    from ..japanese import morph
+    from ..japanese.romaji import romaji_to_katakana
+    word = _LATIN_HONORIFIC.sub("", alt.strip())
+    if not re.fullmatch(r"[A-Za-z]+", word):
+        return ""
+    from ..japanese.romaji import to_hiragana
+    kana = romaji_to_katakana(word) or ""
+    if len(kana) < 3 or kana.endswith(("サマ", "サン", "クン", "チャン", "センセイ", "センパイ")):
+        return ""  # Kamisama: a title, not a name
+    try:
+        toks = morph.tokenize(to_hiragana(kana))
+    except morph.MorphUnavailable:
+        return ""
+    if len(toks) == 1 and not toks[0].unk and toks[0].pos2 != "固有名詞":
+        return ""  # one ordinary word in hiragana: おかし
+    return kana
 
 
 def entries_from_cast(show: Show, chars: list[Character]) -> list[G.Entry]:
     from ..japanese.romaji import is_kana, romaji_to_katakana
     out: dict[str, G.Entry] = {}
+
+    gender = ""
 
     def add(source: str, target: str, why: str, url: str, role: str = "") -> None:
         source, target = source.replace(" ", "").replace("・", "").strip(), target.strip()
@@ -236,14 +305,16 @@ def entries_from_cast(show: Show, chars: list[Character]) -> list[G.Entry]:
                               reason=f"AniList: {why}" + ("; also an ordinary word, so off until you switch it on"
                                                           if risky else ""),
                               enabled=not risky, origin="online", ref=url or show.url, role=role,
-                              reading=source if is_kana(source) else "")
+                              reading=source if is_kana(source) else "", gender=gender)
 
     for c in chars:
+        c = _without_honorific(c)
         if not c.native or re.search(r"[A-Za-z]", c.native) or _description(c.native):
             continue  # "BXTV社長", "広告代理店の男", "神社長": role descriptions, not names
         if c.role not in ("MAIN", "SUPPORTING") and not (c.first and c.last):
             continue  # background extras are listed by description ("Idol", "Trainer")
         role = {"MAIN": "main character", "SUPPORTING": "supporting character"}.get(c.role, "character")
+        gender = c.gender
         first, last = _spell(c.first) if c.first else "", _spell(c.last) if c.last else ""
         full = " ".join(x for x in (last, first) if x) or _spell(c.full)  # Japanese order, as the dialogue says it
         add(c.native, full, f"{c.full} ({role})", c.url, c.role)
@@ -259,6 +330,9 @@ def entries_from_cast(show: Show, chars: list[Character]) -> list[G.Entry]:
             m = _ALT.match(alt)
             if m and not m.group("native").isascii():
                 add(m.group("native"), _spell(m.group("latin")), f"nickname of {c.full}", c.url, c.role)
+            elif kana := _nickname_kana(alt):
+                # never a recognition hotword (no role): only the full cast names were measured as hotwords
+                add(kana, _spell(_LATIN_HONORIFIC.sub("", alt.strip())), f"nickname of {c.full}", c.url)
     return list(out.values())
 
 

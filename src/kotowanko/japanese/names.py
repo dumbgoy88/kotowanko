@@ -181,6 +181,34 @@ def count_at_boundaries(line: str, term: str, tokens: list[Token] | None = None)
     return n
 
 
+_LAUGH = re.compile(r"[ハヒフヘホはひふへほ]{2}")
+
+
+def not_a_name(surface: str) -> bool:
+    """Never a name worth a glossary entry: numbers and Latin letters (the translator copies them), a syllable
+    cut off by a small tsu (エリッ, ニャッ: a word broken off or an exclamation) and laughter (クフフ, ハハッ)."""
+    if not surface or surface.isascii():
+        return True
+    if surface[-1] in "っッ":
+        return True
+    return is_kana(surface) and bool(_LAUGH.search(surface))
+
+
+def suggest_only(c: Candidate, episodes: int = 1) -> str:
+    """Why an entry is listed but not switched on automatically ("" = no reason). Measured on 224 enabled
+    entries from eight anime episodes, judged by hand: repeated unknown words were names 4 times in 50
+    (mostly misheard words), two-kana "dictionary names" once in 14 (ゴー, ブン, ゾノ), and ordinary kanji
+    words used with an honorific (黒金くん for a lead called Kurogane) were mishearings 6 times in 10."""
+    if c.unknown and not c.proper and not c.honorific:
+        return "only evidence: an unknown word"
+    if is_kana(c.surface) and len(c.surface) <= 2 and c.proper and not c.unknown and not c.honorific:
+        return "two kana, rarely a name on their own"
+    kanji_common = bool(_HAS_KANJI.search(c.surface)) and not c.proper and not c.unknown
+    if kanji_common and episodes < 2:
+        return "an ordinary word; needs a second episode"
+    return ""
+
+
 def classify(c: Candidate, episodes: int = 1) -> tuple[str, str]:
     """(confidence, reason) — a labelled heuristic, not a fact."""
     kanji_common = bool(_HAS_KANJI.search(c.surface)) and not c.proper and not c.unknown
@@ -261,6 +289,7 @@ def english_mentions(text: str) -> list[str]:
     out = []
     for m in _EN_WORD.finditer(text or ""):
         w = _EN_HONORIFIC.sub("", m.group(0).replace("’", "'"))
+        w = re.sub(r"'s\b", "", w)  # "Sakuragawa's Hinaka": the possessive is not part of the name
         out.append(w)
         if " " in w:
             out.extend(w.split(" "))

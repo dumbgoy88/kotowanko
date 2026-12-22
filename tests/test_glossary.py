@@ -217,3 +217,36 @@ def test_fold_kana_keeps_offsets():
     assert g.fold_kana("ゴロー") == g.fold_kana("ごろう") == "ゴロウ"
     assert g.fold_kana("せんせー") == g.fold_kana("センセイ")
     assert len(g.fold_kana("ねこたろう!")) == len("ねこたろう!")
+
+
+def _recognised(tmp_path, name, media, lines, translated=True):
+    """A project of ``media`` with a finished recognition run and the given lines."""
+    from kotowanko.project.store import Segment, new_id
+    from kotowanko.timebase import TimeBase
+    path = tmp_path / f"{name}.koto"
+    with Project.create(path) as p:
+        sid = p.add_source(media, "q1:" + media.name, {"kind": "video"})
+        g.set_series(p, "Copies")
+        rid = p.start_run(source_id=sid, stream_index=1, range_start_ticks=0, range_end_ticks=None,
+                          tb=TimeBase(1, 1000), engine="fake", model="fake", preset="fake", settings={}, audio={})
+        p.finish_run(rid, "done")
+        for i, text in enumerate(lines):
+            tr = {"en": {"text": "Haru!", "state": "machine"}} if translated else {}
+            p.insert_segment(Segment(new_id(), sid, 1, i * 1000, i * 1000 + 900, 1, 1000, text,
+                                     run_id=rid, translations=tr))
+    return path
+
+
+@needs_unidic
+def test_copies_of_one_episode_count_once(tmp_path):
+    media = tmp_path / "Copies - 01.mkv"
+    media.write_bytes(b"video")
+    lines = ["ハルくん！", "ハルくん、待って", "300", "クフフ"]
+    first = _recognised(tmp_path, "a", media, lines)
+    second = _recognised(tmp_path, "b", media, lines, translated=False)
+    os.utime(first, (1, 1))  # the untranslated copy is newer; the translated one still stands for the episode
+    assert g.distinct_episodes([first, second]) == [first]
+    built = g.build("Copies", [first, second], save_result=False)
+    haru = built.get("ハル")
+    assert (haru.count, haru.episodes, haru.target) == (2, 1, "Haru")
+    assert built.get("300") is None and built.get("クフフ") is None

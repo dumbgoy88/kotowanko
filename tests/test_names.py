@@ -83,3 +83,26 @@ def test_english_spelling_evidence():
     bank = names.romanize_name("ドラゴンバンク")
     assert names.best_mention(bank, "Welcome to Dragon Bank.") == "Dragon Bank"
     assert names.best_mention("Haru", "Good morning!") is None
+
+
+@pytest.mark.parametrize("surface, expected", [
+    ("300", True), ("are", True), ("ABC", True), ("エリッ", True), ("ニャッ", True), ("クフフ", True),
+    ("ハハ", True), ("クロガネ", False), ("ククル", False), ("森田", False), ("ヒロ", False),
+])
+def test_not_a_name(surface, expected):
+    assert names.not_a_name(surface) is expected
+
+
+def test_suggest_only():
+    assert names.suggest_only(names.Candidate("ラヨーグルト", unknown=5, count=5))
+    assert not names.suggest_only(names.Candidate("キグ", unknown=5, honorific=1, count=5))
+    assert names.suggest_only(names.Candidate("ゴー", proper=5, count=5))
+    assert not names.suggest_only(names.Candidate("ミオ", honorific=2, count=2))
+    common = names.Candidate("荒野", honorific=21, count=21)
+    assert names.suggest_only(common, episodes=1) and not names.suggest_only(common, episodes=2)
+    assert not names.suggest_only(names.Candidate("森田", proper=3, honorific=3, count=3))
+
+
+def test_possessive_is_not_part_of_the_name():
+    assert "Sakuragawa" in names.english_mentions("I'm Sakuragawa's Hinaka.")
+    assert names.best_mention("Sakuragawa", "Sakuragawa's Hinaka") == "Sakuragawa"
