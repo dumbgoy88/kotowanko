@@ -1,5 +1,6 @@
 """Synthetic second-listen events, real project edits, and offline integration checks."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -534,3 +535,22 @@ def test_voiced_span_finds_the_voice_in_a_window(tmp_path):
     a, b = sl.voiced_span(pcm, sr, 3.0, 10.0, floor)
     assert a == pytest.approx(6.0, abs=0.11) and b == pytest.approx(8.0, abs=0.11)
     assert sl.voiced_span(pcm, sr, 3.0, 5.5, floor) is None
+
+
+def test_pipeline_recheck_is_optional_and_never_fails_the_subtitles(project, audio, tmp_path, monkeypatch):
+    from kotowanko.services import consensus
+    path = project(_line(1000, 2000, "あ"))
+    job = pipeline.SubtitleJob(tmp_path / "source", project=path, languages=("ja",),
+                               output_dir=tmp_path / "out", overwrite=True, names="off", second_listen=False)
+    job.output_dir.mkdir()
+    monkeypatch.setattr(consensus, "available", lambda: (False, "no pack"))
+    assert pipeline.make_subtitles(job).backend["consensus"] == {"skipped": "no pack"}
+    monkeypatch.setattr(consensus, "available", lambda: (True, ""))
+    monkeypatch.setattr(consensus, "pending", lambda p: True)
+
+    def broken(*a, **k):
+        raise RuntimeError("worker died")
+    monkeypatch.setattr(consensus, "run", broken)
+    res = pipeline.make_subtitles(job)
+    assert res.backend["consensus"] == {"error": "worker died"} and res.files
+    assert "consensus" not in pipeline.make_subtitles(replace(job, consensus=False)).backend

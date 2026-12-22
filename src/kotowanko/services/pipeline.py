@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Callable
 
 from ..asr import presets
+from ..media.extract import Cancelled
 from ..media.probe import MediaError
 from ..project.store import Project
 from . import export as export_svc
@@ -240,9 +241,16 @@ def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
             res.backend["consensus"] = {"skipped": why}
         elif project.exists() and consensus.pending(project):
             t3 = time.monotonic()
-            cr = consensus.run(project, progress=lambda f, s: progress(0.68 + 0.02 * f, f"recheck: {s}"), cancel=cancel)
+            try:
+                cr = consensus.run(project, progress=lambda f, s: progress(0.68 + 0.02 * f, f"recheck: {s}"),
+                                   cancel=cancel)
+                res.backend["consensus"] = {"lines": cr.lines, "changed": cr.changed,
+                                            "skipped_agreed": cr.skipped_agreed}
+            except Cancelled:
+                raise
+            except Exception as exc:  # an optional recheck never costs the subtitles (lines stay as heard)
+                res.backend["consensus"] = {"error": str(exc)[:200]}
             res.timings["consensus_s"] = round(time.monotonic() - t3, 1)
-            res.backend["consensus"] = {"lines": cr.lines, "changed": cr.changed, "skipped_agreed": cr.skipped_agreed}
     if needs_translation and job.theme_songs:
         from . import theme_songs
         t4 = time.monotonic()
