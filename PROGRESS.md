@@ -32,8 +32,7 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 
 ## Open tasks
 1. Review and push `quality-phase1` (user). The audit report (outside Git) lists what remains, ranked.
-2. Next candidates: the vocals voice-detector threshold (0.3 shipped vs 0.4: one fansub episode scored 1.2
-   lower with 0.3, two level; check on the caption benchmark); faster consensus (several lines per Whisper
+2. Next candidates: faster consensus (several lines per Whisper
    window); suggest looking up the cast when a series has none (it is what fixes misheard leads).
    Japanese Wikipedia readings: not needed (AniList's romanised names already give the readings).
 3. Wordplay notes: called-out puns and twisted idioms are now marked (`wordplay` flags, `kotowanko notes`) and

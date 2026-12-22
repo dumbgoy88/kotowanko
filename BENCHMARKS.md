@@ -54,7 +54,9 @@ branch, then second listen and PLaMo; one arm with the AniList cast imported, wh
 and glossary entries): on-screen chrF 37.6 → 37.9, 33.3 → 33.4, 41.1 → 41.0 (noise). Uses of known-wrong
 name spellings 61 → 36 and of right ones 83 → 109; on one episode the lead's name 5 → 28 and its misheard
 form 19 → 4. (Recognising afresh scored 1.2 lower than the older projects on one of these episodes, which used
-the earlier vocals threshold 0.4; the other two were level: worth a look.)
+the earlier vocals threshold 0.4. Checked on the caption benchmark, whole pipeline with second listen: vocals
+threshold 0.3 (shipped) missed 458 cues and put 13 lines away from captions, 0.4 missed 467 and 15; 0.4 was
+better on one episode (D: 97 → 86), worse on four. 0.3 stays.)
 
 **Where the 458 still-missed caption cues are**: 224 have a line of ours over them that was heard too badly
 to match (consensus recognition helps there, below); 146 lie in sweep windows whose two hearings did not
