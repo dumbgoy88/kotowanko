@@ -32,7 +32,10 @@ here untouched, whole second listen against the shipped one:
 
 Lines away from any caption: 13 before and after. Kana CER fell on 7 of 8 (D 34.9 → 29.6%, F 31.5 → 28.2%);
 B 8.2 → 8.3%. Sweep lines checked by hand on one episode: 5 of 5 real
-(one placed 3 s early). The sweep costs ~20 s of decoding an episode.
+(one placed 3 s early: ReazonSpeech's first-word time on the full mix fell in silent vocals). Since then a
+swept line is trimmed to the first and last 0.1 s of the separated voice as loud as the floor: start error
+against the captions over all 81 sweep lines, median 0.89 → 0.24 s, over 1 s 37 → 14. The sweep costs ~20 s
+of decoding an episode.
 
 **B3 reverted**: the duplicate check counts scattered shared kana, which once dropped a real line. Counting
 only runs of ≥ 3 let through 31 short words on four episodes heard in breaths between lines (すばらしい, 正解は,

@@ -9,6 +9,12 @@
 - **5.1 audio**: recognition listens to the centre channel, where the dialogue is (less music and effects).
   On two 5.1 anime episodes, missed lines fell 71 → 56 of 435 and misheard characters 23% → 19%.
   `--channel mix` keeps the old downmix.
+- **Recheck all lines** (editor button, `kotowanko consensus PROJECT`; optional `anime-whisper` pack, 1.4 GB,
+  MIT): every line is heard by two more recognisers and the version they agree on is kept, flagged for
+  review. Slow (about 5 s a line on the CPU), so it is never automatic.
+- **Misheard names** (Names window, `kotowanko names suggest`): names recognition wrote differently from the
+  looked-up cast (クロカネ for 黒鉄) are suggested for you to accept; accepted ones are translated as the
+  cast name.
 - **`kotowanko diagnose PROJECT --at 4:12`**: why is a sentence missing? Shows the lines there, what the first
   recognition heard, where its voice detector found speech, and what second listen decided for that stretch.
 - **Series names**: the automatic name list no longer counts a name once per copy of an episode, never turns
