@@ -97,7 +97,8 @@ the vocals heard by anime-whisper and Whisper large-v3, the medoid kept):
 | Missed cues | 37 → 30 | 25 → 20 | 25 → 24 | 68 → 66 | 123 → 118 | 97 → 90 | 8 → 6 | 75 → 57 |
 
 Lower on all eight; missed cues 458 → 411; lines away from captions unchanged. Taking the consensus only on
-the slower half of the lines (kana per second at or below the episode's median), pooled kana CER 20.1% instead
+the slower half of the lines (kana per second at or below the episode's median; chosen on these same
+episodes among five cut-offs), pooled kana CER 20.1% instead
 of 20.5% and missed cues 410 instead of 411, better or equal on six episodes: the shipped default (half the
 cost); `--all` rechecks every line. The longer cues still missed inside rejected sweep windows are mostly
 screams and laughter (ぎゃああああ, アハハハ). 17–43 min an episode with
