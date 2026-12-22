@@ -37,6 +37,17 @@ swept line is trimmed to the first and last 0.1 s of the separated voice as loud
 against the captions over all 81 sweep lines, median 0.89 → 0.24 s, over 1 s 37 → 14. The sweep costs ~20 s
 of decoding an episode.
 
+**What a viewer sees** (the eight fansub-referenced episodes of the sections below; the same recognition
+projects, second listen of this branch, new lines translated by PLaMo; against the previous second listen):
+on-screen chrF rose on 7 of 8 and held on the eighth, mean 32.9 → 33.5; dialogue time with a reference
+subtitle and nothing of ours, worst episode 16% → 8% (on-screen 30.7 → 32.6), others unchanged or down 1–3
+points. The sweep added 1–20 lines an episode.
+
+**Where the 458 still-missed caption cues are**: 224 have a line of ours over them that was heard too badly
+to match (consensus recognition helps there, below); 146 lie in sweep windows whose two hearings did not
+agree (mostly sighs and vocalisations: anime-whisper as a third hearing recovered 7, not shipped); 26 in
+gaps second listen rejected; 62 were never listened to again (49 of them four kana or fewer).
+
 **B3 reverted**: the duplicate check counts scattered shared kana, which once dropped a real line. Counting
 only runs of ≥ 3 let through 31 short words on four episodes heard in breaths between lines (すばらしい, 正解は,
 二人), 2 of them real: the old check stays.
