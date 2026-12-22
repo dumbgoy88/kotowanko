@@ -44,6 +44,7 @@ def test_entries_from_cast():
     assert es["天王寺陽"].reading == "テンノウジハル" and es["天王寺"].reading == "テンノウジ"  # from the romaji
     assert es["テンノウジ"].target == "Tennoji" and es["テンノウジ"].role == "MAIN"  # as recognition writes it
     assert es["ガク"].target == "Gaku" and es["桐姫"].target == "Kirihime"  # nicknames
+    assert es["桐姫"].role == ""  # a nickname is never a recognition hotword
     assert es["キリカ"].target == "Kirika" and es["黒龍キリカ"].target == "Kokuryu Kirika"
     assert "黒龍キ" not in es and "リカ" not in es  # the split takes the best-matching family name
     assert not es["桜"].enabled and "ordinary word" in es["桜"].reason  # cherry blossom

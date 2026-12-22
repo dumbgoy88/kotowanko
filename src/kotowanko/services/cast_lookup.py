@@ -335,7 +335,10 @@ def entries_from_cast(show: Show, chars: list[Character]) -> list[G.Entry]:
         for alt in c.alternative:
             m = _ALT.match(alt)
             if m and not m.group("native").isascii():
-                add(m.group("native"), _spell(m.group("latin")), f"nickname of {c.full}", c.url, c.role)
+                nick = m.group("native").replace(" ", "")
+                if len(nick) <= 8:  # not an epithet (鉄血にして熱血にして…)
+                    # no role: a nickname is never a recognition hotword (only full cast names were measured)
+                    add(nick, _spell(m.group("latin")), f"nickname of {c.full}", c.url)
             elif kana := _nickname_kana(alt):
                 # never a recognition hotword (no role): only the full cast names were measured as hotwords
                 add(kana, _spell(_LATIN_HONORIFIC.sub("", alt.strip())), f"nickname of {c.full}", c.url)
