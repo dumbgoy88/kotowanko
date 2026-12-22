@@ -187,6 +187,8 @@ def build_parser() -> argparse.ArgumentParser:
     cs.add_argument("project")
     cs.add_argument("--all", action="store_true",
                     help="every line, not only the slower half (measured no better, twice as slow)")
+    cs.add_argument("--fast", action="store_true",
+                    help="Whisper large-v3 hears several lines at once: ~3x faster, keeps ~85%% of the gain")
     cs.set_defaults(func=cmd_consensus)
 
     dg = sub.add_parser("diagnose", parents=[common],

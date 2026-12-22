@@ -100,7 +100,9 @@ Lower on all eight; missed cues 458 → 411; lines away from captions unchanged.
 the slower half of the lines (kana per second at or below the episode's median; chosen on these same
 episodes among five cut-offs), pooled kana CER 20.1% instead
 of 20.5% and missed cues 410 instead of 411, better or equal on six episodes: the shipped default (half the
-cost); `--all` rechecks every line. The longer cues still missed inside rejected sweep windows are mostly
+cost); `--all` rechecks every line. `--fast` packs several lines into each 30 s window for Whisper large-v3 (split back
+by its timestamps; worse alone, 7.6 → 13.6% on one episode, as the tie-breaker close): on three episodes 24.0 /
+6.7 / 20.5% instead of 23.6 / 7.2 / 18.7%, in about a third of the time (E 106 s, B 533 s, A1 310 s). The longer cues still missed inside rejected sweep windows are mostly
 screams and laughter (ぎゃああああ, アハハハ). 17–43 min an episode with
 12–16 threads (Whisper large-v3 heard every line then; it now skips the 35% where the first two agree).
 Whisper large-v3-turbo is no faster here: each short line is padded to Whisper's 30 s window and the encoder

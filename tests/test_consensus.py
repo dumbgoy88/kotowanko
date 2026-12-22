@@ -72,3 +72,15 @@ def test_only_the_slower_half_by_default():
     lines = [_line(0, 1000, "あ"), _line(1000, 2000, "あいうえおかきくけこ"), _line(2000, 4000, "あいう"),
              _line(4000, 5000, "あいうえおかき")]
     assert [s.text_ja for s in consensus.slow_half(lines)] == ["あ", "あいう", "あいうえおかき"]
+
+
+def test_clips_are_packed_into_windows(monkeypatch):
+    import runpy
+    import sys
+    from pathlib import Path
+    monkeypatch.setitem(sys.modules, "_proto", SimpleNamespace(emit=lambda *a, **k: None, usage=lambda: {}))
+    worker = Path(consensus.__file__).parents[1] / "workers" / "fw_worker.py"
+    packs = runpy.run_path(str(worker))["_packs"]
+    sr = 16000
+    clips = [[0, 10 * sr], [11 * sr, 21 * sr], [22 * sr, 30 * sr], [40 * sr, 41 * sr]]
+    assert packs(clips, sr, sr // 2) == [[0, 1], [2, 3]]  # 10 + 0.5 + 10 fits; adding 8 more would not

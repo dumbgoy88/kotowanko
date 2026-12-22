@@ -49,7 +49,7 @@ def main(req):
     emit("info", backend=_backend(model), load_s=round(load_s, 2), audio_s=round(total, 3))
 
     if mode == "clips":
-        _clips(model, audio, req, load_s)
+        (_clips_packed if req.get("pack") else _clips)(model, audio, req, load_s)
         return
 
     kw = dict(
@@ -95,6 +95,78 @@ def main(req):
     emit("done", segments=n, backend=_backend(model), load_s=round(load_s, 2),
          decode_s=round(decode_s, 2), rtf=round(decode_s / max(total, 1e-6), 4),
          model_version=f"faster-whisper {faster_whisper.__version__}", usage=_proto.usage())
+
+
+def _packs(clips, sr, gap, limit_s=28.0):
+    """Consecutive clips grouped into windows of at most ``limit_s`` seconds with ``gap`` samples between."""
+    packs, cur, n = [], [], 0
+    for k, (a, b) in enumerate(clips):
+        size = int(b) - int(a)
+        if cur and n + gap + size > limit_s * sr:
+            packs.append(cur)
+            cur, n = [], 0
+        n += size + (gap if cur else 0)
+        cur.append(k)
+    if cur:
+        packs.append(cur)
+    return packs
+
+
+def _clips_packed(model, audio, req, load_s, sr=16000):
+    """Several clips in one 30 s window (0.5 s of silence between), split back by the timestamp tokens: about 4×
+    faster than a window per clip. Less exact per clip (Whisper large-v3: 7.6 → 13.6% kana CER on one episode);
+    as the third, tie-breaking voice of consensus recognition it kept most of the gain."""
+    from faster_whisper.transcribe import Tokenizer, get_suppressed_tokens, pad_or_trim
+    import numpy as np
+    tok = Tokenizer(model.hf_tokenizer, model.model.is_multilingual, task="transcribe",
+                    language=req.get("language", "ja"))
+    prompt = model.get_prompt(tok, [], without_timestamps=False)
+    clips = req.get("clips") or []
+    gap = int(0.5 * sr)
+    packs = _packs(clips, sr, gap)
+    texts = [""] * len(clips)
+    batch = max(1, int(req.get("batch", 8)))
+    t0 = time.monotonic()
+    for i in range(0, len(packs), batch):
+        group = packs[i:i + batch]
+        feats, bounds = [], []
+        for pack in group:
+            parts, pos, bd = [], 0, []
+            for j, k in enumerate(pack):
+                if j:
+                    parts.append(np.zeros(gap, np.float32))
+                    pos += gap
+                a, b = int(clips[k][0]), int(clips[k][1])
+                parts.append(audio[a:b])
+                bd.append((pos / sr, (pos + b - a) / sr))
+                pos += b - a
+            feats.append(pad_or_trim(model.feature_extractor(np.concatenate(parts))))
+            bounds.append(bd)
+        results = model.model.generate(model.encode(np.stack(feats)), [prompt.copy() for _ in group],
+                                       beam_size=int(req.get("beam_size", 5)), max_length=448, suppress_blank=True,
+                                       suppress_tokens=get_suppressed_tokens(tok, [-1]),
+                                       no_repeat_ngram_size=int(req.get("no_repeat_ngram_size", 0)))
+        for pack, bd, r in zip(group, bounds, results):
+            start, buf = None, []
+            for t in r.sequences_ids[0]:
+                if t < tok.timestamp_begin:
+                    buf.append(t)
+                    continue
+                ts = (t - tok.timestamp_begin) * 0.02
+                if start is None:
+                    start = ts
+                    continue
+                mid = (start + ts) / 2  # the text belongs to the clip its middle falls in (or the nearest)
+                j = min(range(len(bd)), key=lambda q: 0 if bd[q][0] <= mid <= bd[q][1]
+                        else min(abs(mid - bd[q][0]), abs(mid - bd[q][1])))
+                texts[pack[j]] += tok.decode(buf).strip()
+                start, buf = None, []
+        done = sum(len(p) for p in packs[:i + len(group)])
+        emit("progress", fraction=min(1.0, done / max(1, len(clips))), stage="recognising lines")
+    for k, text in enumerate(texts):
+        emit("clip", index=k, text=text, no_speech_prob=None, capped=False)
+    emit("done", clips=len(clips), windows=len(packs), load_s=round(load_s, 2),
+         decode_s=round(time.monotonic() - t0, 2), usage=_proto.usage())
 
 
 def _clips(model, audio, req, load_s):

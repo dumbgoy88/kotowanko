@@ -88,7 +88,9 @@ def slow_half(lines: list) -> list:
 
 
 def run(project: Path, progress: ProgressFn | None = None, cancel: threading.Event | None = None,
-        all_lines: bool = False) -> ConsensusResult:
+        all_lines: bool = False, fast: bool = False) -> ConsensusResult:
+    """``fast``: Whisper large-v3 hears several lines per 30 s window (about 3× faster overall). Measured on three
+    caption episodes it kept about 85% of the gain (kana CER 24.0 / 6.7 / 20.5% against 23.6 / 7.2 / 18.7%)."""
     from . import speech_models
     progress = progress or (lambda f, s: None)
     ok, why = available()
@@ -132,8 +134,10 @@ def run(project: Path, progress: ProgressFn | None = None, cancel: threading.Eve
                 texts[todo[ev["index"]]] = ev.get("text") or ""
             elif ev.get("event") == "progress":
                 progress((n + ev.get("fraction", 0)) / len(plan) * 0.95, f"hearing every line ({label})")
+        # fast: Whisper large-v3, the tie-breaker, hears several lines per 30 s window; anime-whisper's timestamps
+        # are unreliable, so it always hears one line per window
         run_worker(fw.python, fw.worker, {"mode": "clips", "audio": str(audio.path), "model": model, "language": "ja",
-                                          "clips": [clips[k] for k in todo], "beam_size": 5,
+                                          "clips": [clips[k] for k in todo], "beam_size": 5, "pack": fast and n == 1,
                                           "no_repeat_ngram_size": ngram, "threads": threads}, on, cancel,
                    threads=threads)
         heard.append(texts)
