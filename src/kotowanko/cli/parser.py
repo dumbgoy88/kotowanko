@@ -32,6 +32,7 @@ from .translation import (
     cmd_evaluate,
     cmd_import_runtime,
     cmd_names,
+    cmd_notes,
     cmd_review,
     cmd_translate,
     cmd_translators,
@@ -283,6 +284,11 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--output-dir")
     tr.add_argument("--overwrite", action="store_true")
     tr.set_defaults(func=cmd_translate)
+
+    nt = sub.add_parser("notes", parents=[common],
+                        help="mark puns and twisted idioms (offline dictionary; heuristic, finds few)")
+    nt.add_argument("project")
+    nt.set_defaults(func=cmd_notes)
 
     nm = sub.add_parser("names", parents=[common], help="series name glossary (built automatically; edit here)")
     nsub = nm.add_subparsers(dest="names_cmd", required=True)

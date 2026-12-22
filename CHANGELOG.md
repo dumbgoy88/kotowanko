@@ -16,6 +16,9 @@
 - **Misheard names** (Names window, `kotowanko names suggest`): names recognition wrote differently from the
   looked-up cast (クロカネ for 黒鉄) are suggested for you to accept; accepted ones are translated as the
   cast name.
+- **Wordplay notes**: a pun someone calls out (ダジャレ…) and a twisted idiom or proverb are marked on the line
+  (`wordplay` flag, also `kotowanko notes PROJECT`) and handed to the review pass, which is asked to keep a pun
+  a pun. Dictionary heuristics: they find few (two in eight anime episodes), the ones found were right.
 - **`kotowanko diagnose PROJECT --at 4:12`**: why is a sentence missing? Shows the lines there, what the first
   recognition heard, where its voice detector found speech, and what second listen decided for that stretch.
 - **Series names**: the automatic name list no longer counts a name once per copy of an episode, never turns

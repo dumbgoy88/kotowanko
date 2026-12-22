@@ -61,8 +61,9 @@ Rules:
 - Keep each subtitle concise, about as long as the draft unless a fix needs more.
 - Use the names exactly as listed under "names". Keep Japanese honorifics (-san, -kun, -chan, -sama, senpai) \
 as the draft does. A name's "gender", when given, decides he/she/his/her for that character.
-- "notes" on a line give dictionary meanings of idioms or slang found in it: translate the meaning naturally, \
-never copy the note's wording, and ignore it if the words are meant literally there.
+- "notes" on a line give dictionary meanings of idioms or slang found in it, or a possible pun or twisted \
+idiom: translate the meaning naturally (keep a pun as a pun in English if you can), never copy the note's \
+wording, and ignore it if the words are meant literally there.
 - Lines with "fixed": true were written or approved by a person: use them as context, never return them.
 - Lines with "context": true are outside this batch: use them as context, never return them.
 - Each line is a subtitle shown while those Japanese words are spoken. Keep each line's meaning in that line: never move words to a neighbouring line, merge lines or reorder them. A line may continue a sentence from the line before; keep the pieces readable in order.
@@ -248,6 +249,7 @@ def _payload(units: list[_Unit], todo_ids: dict[str, _Unit], names: list[dict], 
             row["context"] = True
         else:
             notes = [f"{a}: {b}" for a, b in idiom_hints(u.ja)]
+            notes += [f.get("detail", "") for s in u.segs for f in s.flags if f.get("code") == "wordplay"]
             if notes:
                 row["notes"] = notes
         lines.append(row)

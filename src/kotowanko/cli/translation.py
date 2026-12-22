@@ -281,6 +281,18 @@ def _entry_line(e) -> str:
     return f"  {state} {e.confidence:6} {e.source:<12} → {eng:<18} {e.kind:<6} {e.count:>3}×  {e.reason}"
 
 
+def cmd_notes(args) -> int:
+    from ..services import wordplay
+    ok, why = wordplay.available()
+    if not ok:
+        print(f"error: {why} (`kotowanko models get-unidic`, `kotowanko dict install`)", file=sys.stderr)
+        return EXIT_MISSING
+    res = wordplay.mark(Path(args.project))
+    _print(args, res.to_json(), "\n".join(f"  {n['at']:8.2f}  {n['line']}\n            {n['note']}" for n in res.notes)
+           or "no puns or twisted idioms found (dictionary heuristics: they find few, not all)")
+    return EXIT_OK
+
+
 def cmd_names(args) -> int:
     from ..services import glossary as G
     act = args.names_cmd

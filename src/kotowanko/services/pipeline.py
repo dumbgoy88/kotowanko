@@ -240,6 +240,13 @@ def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
             res.backend["theme_songs"] = {"error": str(exc)[:200]}
         res.timings["theme_songs_s"] = round(time.monotonic() - t4, 1)
     if needs_translation:
+        from . import wordplay
+        if wordplay.available()[0]:  # dictionary only, about a second: notes for you and the review pass
+            try:
+                res.backend["wordplay"] = len(wordplay.mark(project).notes)
+            except Exception as exc:  # a note is never worth failing the subtitles for
+                res.backend["wordplay"] = {"error": str(exc)[:200]}
+    if needs_translation:
         t1 = time.monotonic()
         tr = trsvc.translate_project(trsvc.TranslateRequest(project=project, target=job.target,
                                                             context_lines=job.context_lines, names=job.names),
