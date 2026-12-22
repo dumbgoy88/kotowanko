@@ -50,13 +50,14 @@ def test_lines_take_the_agreed_version(project, monkeypatch):
     def worker(python, script, request, emit, cancel, **kw):
         requests.append(request)
         key = "large-v3" if request["model"] == "large-v3" else "anime"
-        for i, text in enumerate(heard[key]):
+        for i, text in enumerate(heard[key][:len(request["clips"])]):
             emit({"event": "clip", "index": i, "text": text})
     monkeypatch.setattr(consensus, "run_worker", worker)
     res = consensus.run(project)
     assert (res.lines, res.changed) == (2, 1)  # edited, English and song lines are left alone
     assert requests[0]["clips"] == [[int(0.7 * 16000), int(2.3 * 16000)], [int(2.7 * 16000), int(4.3 * 16000)]]
     assert [r["no_repeat_ngram_size"] for r in requests] == [5, 0]
+    assert requests[1]["clips"] == requests[0]["clips"][:1] and res.skipped_agreed == 1  # まってよ already agreed
     with Project.open(project) as p:
         first, second, *rest = p.segments()
         assert first.text_ja == "きょうはいいてんき" and first.review_state == "flagged"

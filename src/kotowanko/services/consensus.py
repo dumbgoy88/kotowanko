@@ -34,6 +34,7 @@ class ConsensusResult:
     changed: int
     elapsed_s: float
     recognisers: list = field(default_factory=list)
+    skipped_agreed: int = 0  # lines the first two recognisers agreed on: not heard a third time
     details: list = field(default_factory=list)
 
     def to_json(self) -> dict:
@@ -99,17 +100,27 @@ def run(project: Path, progress: ProgressFn | None = None, cancel: threading.Eve
     heard: list[list[str]] = []
     plan = [(str(speech_models.pack_dir("anime-whisper")), 5, "anime-whisper"),
             (engines.find_model("fw:large-v3").path, 0, "Whisper large-v3")]
+    todo = list(range(len(lines)))
     for n, (model, ngram, label) in enumerate(plan):
         texts = [""] * len(lines)
+        if n == 1:
+            # where ReazonSpeech and anime-whisper already agree, that version wins whatever a third says: on the
+            # caption benchmark they agreed on 35% of the lines, the slow recogniser's share saved
+            todo = [k for k in todo if _reading(lines[k].text_ja) != _reading(heard[0][k])]
+            res.skipped_agreed = len(lines) - len(todo)
+        if not todo:
+            heard.append(texts)
+            continue
 
-        def on(ev, texts=texts, n=n, label=label):
-            if ev.get("event") == "clip" and 0 <= ev["index"] < len(texts):
-                texts[ev["index"]] = ev.get("text") or ""
+        def on(ev, texts=texts, n=n, label=label, todo=todo):
+            if ev.get("event") == "clip" and 0 <= ev["index"] < len(todo):
+                texts[todo[ev["index"]]] = ev.get("text") or ""
             elif ev.get("event") == "progress":
                 progress((n + ev.get("fraction", 0)) / len(plan) * 0.95, f"hearing every line ({label})")
         run_worker(fw.python, fw.worker, {"mode": "clips", "audio": str(audio.path), "model": model, "language": "ja",
-                                          "clips": clips, "beam_size": 5, "no_repeat_ngram_size": ngram,
-                                          "threads": threads}, on, cancel, threads=threads)
+                                          "clips": [clips[k] for k in todo], "beam_size": 5,
+                                          "no_repeat_ngram_size": ngram, "threads": threads}, on, cancel,
+                   threads=threads)
         heard.append(texts)
     progress(0.96, "choosing the agreed version")
     with Project.open(project) as proj:
@@ -121,6 +132,8 @@ def run(project: Path, progress: ProgressFn | None = None, cancel: threading.Eve
                     continue
                 if seg.deleted or _protected(seg) or seg.text_ja != lines[k].text_ja:
                     continue  # changed while we listened
+                if _reading(seg.text_ja) == _reading(heard[0][k]):
+                    continue  # the first two agree
                 options = [seg.text_ja, heard[0][k], heard[1][k]]
                 best = medoid(options)
                 if best == 0 or not options[best].strip() or options[best] == seg.text_ja:
