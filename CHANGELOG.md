@@ -6,6 +6,7 @@
   lines. On eight anime episodes against Japanese captions: missed lines 458 → 423, misheard sounds lower on
   seven of eight (pooled 22.6% → 21.1%). Its license adds Agora's conditions to Apache-2.0, so Kotowanko does not
   ship it; the pack shows them before downloading.
+  With the automatic recheck as well: missed lines 458 → 375, misheard sounds 22.6% → 18.4%.
 - **The editor recognises with ReazonSpeech, voices first**, like one-step subtitles: on an anime episode the
   old default (Whisper on the full mix, "Accurate") left 146 of 399 caption lines without a subtitle against
   68. Second listen and the recheck flag doubtful lines in place of Whisper's word confidence; Accurate is still

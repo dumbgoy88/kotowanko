@@ -131,6 +131,16 @@ episodes) missed more than at 0.5 (39/26/25/69 against 36/25/23/60); 0.35 (A1) m
 (22.4 → 29.1%, 20.2 → 23.3%): its longer regions cut sentences badly, so the first pass keeps Silero.
 Second listen uses TEN when the pack is installed.
 
+**The whole default stack** (TEN second listen, then the automatic consensus recheck on the slower half):
+
+| | A1 | A2 | B | C1 | C2 | D | E | F | Pooled |
+|---|---|---|---|---|---|---|---|---|---|
+| Kana CER, TEN → + recheck | 21.3 → 18.0 | 18.8 → 15.6 | 6.2 → 5.3 | 18.8 → 16.7 | 26.2 → 23.9 | 26.3 → 24.4 | 28.3 → 21.6 | 26.7 → 20.9 | 21.1 → 18.4 |
+| Missed cues | 36 → 29 | 25 → 20 | 23 → 23 | 60 → 56 | 122 → 113 | 76 → 73 | 7 → 5 | 74 → 56 | 423 → 375 |
+
+The gains add up: Silero second listen 22.6% / 458 missed; + recheck 20.1% / 410; TEN instead 21.1% / 423; both
+18.4% / 375. Lines away from captions 18 → 18. 4–22 min an episode for the recheck (two episodes at a time).
+
 **Names** (eight fansub episodes, 224 switched-on automatic entries judged by hand): 31% right before; copies
 of one episode counted once, numbers/laughs/cut-off syllables dropped, doubtful kinds listed but off, possessive
 removed: 43% right. Looked-up cast names as ReazonSpeech hotwords, three episodes: one lead heard right 5 → 31
