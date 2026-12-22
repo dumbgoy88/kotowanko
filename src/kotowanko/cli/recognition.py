@@ -229,7 +229,8 @@ def cmd_consensus(args) -> int:
         return EXIT_MISSING
     cancel, previous = _cancel_on_sigint()
     try:
-        res = consensus.run(Path(args.project), progress=_progress_printer(args), cancel=cancel)
+        res = consensus.run(Path(args.project), progress=_progress_printer(args), cancel=cancel,
+                            all_lines=args.all)
     except Cancelled:
         return EXIT_CANCEL
     finally:

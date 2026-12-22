@@ -53,7 +53,7 @@ def test_lines_take_the_agreed_version(project, monkeypatch):
         for i, text in enumerate(heard[key][:len(request["clips"])]):
             emit({"event": "clip", "index": i, "text": text})
     monkeypatch.setattr(consensus, "run_worker", worker)
-    res = consensus.run(project)
+    res = consensus.run(project, all_lines=True)
     assert (res.lines, res.changed) == (2, 1)  # edited, English and song lines are left alone
     assert requests[0]["clips"] == [[int(0.7 * 16000), int(2.3 * 16000)], [int(2.7 * 16000), int(4.3 * 16000)]]
     assert [r["no_repeat_ngram_size"] for r in requests] == [5, 0]
@@ -66,3 +66,9 @@ def test_lines_take_the_agreed_version(project, monkeypatch):
         assert second.text_ja == "まってよ"  # ReazonSpeech already agreed with one of them
         assert p.undo() == "Consensus recognition"
         assert p.segments()[0].text_ja == "きょうわいいてんき"
+
+
+def test_only_the_slower_half_by_default():
+    lines = [_line(0, 1000, "あ"), _line(1000, 2000, "あいうえおかきくけこ"), _line(2000, 4000, "あいう"),
+             _line(4000, 5000, "あいうえおかき")]
+    assert [s.text_ja for s in consensus.slow_half(lines)] == ["あ", "あいう", "あいうえおかき"]

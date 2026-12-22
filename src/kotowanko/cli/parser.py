@@ -185,6 +185,8 @@ def build_parser() -> argparse.ArgumentParser:
     cs = sub.add_parser("consensus", parents=[common],
                         help="slow, opt-in: hear every line with two more recognisers and keep the agreed version")
     cs.add_argument("project")
+    cs.add_argument("--all", action="store_true",
+                    help="every line, not only the slower half (measured no better, twice as slow)")
     cs.set_defaults(func=cmd_consensus)
 
     dg = sub.add_parser("diagnose", parents=[common],

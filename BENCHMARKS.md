@@ -96,7 +96,11 @@ the vocals heard by anime-whisper and Whisper large-v3, the medoid kept):
 | Kana CER before → after | 22.4 → 18.2 | 20.2 → 17.3 | 8.3 → 7.7 | 20.1 → 18.8 | 26.2 → 25.4 | 29.6 → 27.7 | 29.1 → 24.6 | 28.2 → 24.1 |
 | Missed cues | 37 → 30 | 25 → 20 | 25 → 24 | 68 → 66 | 123 → 118 | 97 → 90 | 8 → 6 | 75 → 57 |
 
-Lower on all eight; missed cues 458 → 411; lines away from captions unchanged. 17–43 min an episode with
+Lower on all eight; missed cues 458 → 411; lines away from captions unchanged. Taking the consensus only on
+the slower half of the lines (kana per second at or below the episode's median), pooled kana CER 20.1% instead
+of 20.5% and missed cues 410 instead of 411, better or equal on six episodes: the shipped default (half the
+cost); `--all` rechecks every line. The longer cues still missed inside rejected sweep windows are mostly
+screams and laughter (ぎゃああああ, アハハハ). 17–43 min an episode with
 12–16 threads (Whisper large-v3 heard every line then; it now skips the 35% where the first two agree).
 Whisper large-v3-turbo is no faster here: each short line is padded to Whisper's 30 s window and the encoder
 (the same size in turbo) dominates.

@@ -163,11 +163,11 @@ class RecognitionMixin:
             QMessageBox.information(self, "Kotowanko", f"Recheck all needs more: {why}.\n\nModels page → Data packs.")
             return
         if QMessageBox.question(self, "Recheck all lines",
-                                "Every line is heard again by two more recognisers (anime-whisper and Whisper "
+                                "The slower half of the lines (fewest sounds for their length) is heard again by two more recognisers (anime-whisper and Whisper "
                                 "large-v3); where they agree with each other better than with the first hearing, "
                                 "their version is used and the line is flagged.\n\nOn anime episodes this "
-                                "fixed about one misheard sound in six. It takes about half an hour an episode "
-                                "on the CPU. Start?") != QMessageBox.Yes:
+                                "fixed about one misheard sound in six. It takes about a quarter of an hour an "
+                                "episode on the CPU. Start?") != QMessageBox.Yes:
             return
         self.commit_edit(advance=False)
         path = self.project_path
