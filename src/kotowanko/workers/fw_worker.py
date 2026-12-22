@@ -1,4 +1,4 @@
-"""faster-whisper (CTranslate2) worker.  Modes: transcribe, vad, probe."""
+"""faster-whisper (CTranslate2) worker.  Modes: transcribe, clips, vad, probe."""
 import time
 
 import _proto
@@ -48,6 +48,10 @@ def main(req):
     load_s = time.monotonic() - t_load
     emit("info", backend=_backend(model), load_s=round(load_s, 2), audio_s=round(total, 3))
 
+    if mode == "clips":
+        _clips(model, audio, req, load_s)
+        return
+
     kw = dict(
         language=req.get("language", "ja") or None, task="transcribe",
         beam_size=int(req.get("beam_size", 5)), best_of=int(req.get("best_of", 5)),
@@ -91,6 +95,37 @@ def main(req):
     emit("done", segments=n, backend=_backend(model), load_s=round(load_s, 2),
          decode_s=round(decode_s, 2), rtf=round(decode_s / max(total, 1e-6), 4),
          model_version=f"faster-whisper {faster_whisper.__version__}", usage=_proto.usage())
+
+
+def _clips(model, audio, req, load_s):
+    """Each clip (``clips``: [[start, end] samples]) heard on its own, without timestamps, in batches: one text
+    per line for consensus recognition. ``no_repeat_ngram_size`` stops anime-whisper looping."""
+    from faster_whisper.transcribe import Tokenizer, get_suppressed_tokens, pad_or_trim
+    import numpy as np
+    tok = Tokenizer(model.hf_tokenizer, model.model.is_multilingual, task="transcribe",
+                    language=req.get("language", "ja"))
+    prompt = model.get_prompt(tok, [], without_timestamps=True)
+    clips = req.get("clips") or []
+    batch = max(1, int(req.get("batch", 8)))
+    limit = int(req.get("max_new_tokens", 96))
+    t0 = time.monotonic()
+    for i in range(0, len(clips), batch):
+        part = clips[i:i + batch]
+        feats = np.stack([pad_or_trim(model.feature_extractor(audio[int(a):int(b)])) for a, b in part])
+        enc = model.encode(feats)
+        results = model.model.generate(enc, [prompt.copy() for _ in part], beam_size=int(req.get("beam_size", 5)),
+                                       max_length=len(prompt) + limit, suppress_blank=True,
+                                       suppress_tokens=get_suppressed_tokens(tok, [-1]),
+                                       no_repeat_ngram_size=int(req.get("no_repeat_ngram_size", 0)),
+                                       return_scores=True, return_no_speech_prob=True)
+        for k, r in enumerate(results):
+            ids = r.sequences_ids[0]
+            unsure = r.no_speech_prob > 0.6 and r.scores[0] * len(ids) / (1 + len(ids)) < -1
+            emit("clip", index=i + k, text="" if unsure else tok.decode(ids).strip(),
+                 no_speech_prob=round(float(r.no_speech_prob), 4), capped=len(ids) >= limit)
+        emit("progress", fraction=min(1.0, (i + len(part)) / max(1, len(clips))), stage="recognising lines")
+    emit("done", clips=len(clips), load_s=round(load_s, 2), decode_s=round(time.monotonic() - t0, 2),
+         usage=_proto.usage())
 
 
 if __name__ == "__main__":

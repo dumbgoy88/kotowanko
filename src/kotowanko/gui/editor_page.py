@@ -347,8 +347,13 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
         self.speakers_btn = QPushButton("Speakers")
         self.speakers_btn.setToolTip("Label every line by speaker (who speaks when). Heuristic; Ctrl+Z undoes.")
         self.speakers_btn.clicked.connect(self.label_speakers)
+        self.recheck_btn = QPushButton("Recheck all…")
+        self.recheck_btn.setToolTip("Slow (about half an hour an episode): hear every line with anime-whisper and "
+                                    "Whisper large-v3 too and keep the version the recognisers agree on. Changed "
+                                    "lines are flagged; Ctrl+Z undoes. Needs the anime-whisper pack.")
+        self.recheck_btn.clicked.connect(self.recheck_all)
         for b in (self.saveproj_btn, self.save_btn, self.replay_btn, self.loop_btn, self.approve_btn, self.revert_btn,
-                  self.harder_btn, self.speakers_btn):
+                  self.harder_btn, self.speakers_btn, self.recheck_btn):
             btns.addWidget(b)
         btns.addStretch(1)
         btns.addWidget(self.export_fmt)
@@ -779,6 +784,7 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
         self.video_btn.setEnabled(has_segs and not running and self.info is not None)
         self.harder_btn.setEnabled(has_seg and not running and self.info is not None)
         self.speakers_btn.setEnabled(has_segs and not running and self.info is not None)
+        self.recheck_btn.setEnabled(has_segs and not running and self.info is not None)
         self.saveproj_btn.setEnabled(self.project is not None)
         cur_tr = (self.current.translations.get(self.target) or {}) if self.current else {}
         self.tr_approve_btn.setEnabled(has_seg and not running and bool(cur_tr.get("text")))

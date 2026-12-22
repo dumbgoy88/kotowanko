@@ -153,6 +153,28 @@ class RecognitionMixin:
                                              f"line(s) ({r.english} English), ignored {r.skipped_noise} noise. "
                                              "They are flagged: press N to review.")), "listen")
 
+    def recheck_all(self) -> None:
+        if not self.project_path or self.running:
+            return
+        from PySide6.QtWidgets import QMessageBox
+        from ..services import consensus
+        ok, why = consensus.available()
+        if not ok:
+            QMessageBox.information(self, "Kotowanko", f"Recheck all needs more: {why}.\n\nModels page → Data packs.")
+            return
+        if QMessageBox.question(self, "Recheck all lines",
+                                "Every line is heard again by two more recognisers (anime-whisper and Whisper "
+                                "large-v3); where they agree with each other better than with the first hearing, "
+                                "their version is used and the line is flagged.\n\nOn anime episodes this "
+                                "fixed about one misheard sound in six. It takes about half an hour an episode "
+                                "on the CPU. Start?") != QMessageBox.Yes:
+            return
+        self.commit_edit(advance=False)
+        path = self.project_path
+        self._run_job(FunctionJob(lambda progress, cancel: consensus.run(path, progress=progress, cancel=cancel),
+                                  lambda r: (f"Recheck: {r.changed} of {r.lines} line(s) changed to the agreed "
+                                             "version (flagged: press N to review; Ctrl+Z undoes).")), "listen")
+
     def analyze_lyrics(self) -> None:
         if not self.project_path or self.running:
             return

@@ -1,0 +1,146 @@
+"""Consensus recognition (opt-in, slow): every line heard by three recognisers, the agreed version kept.
+
+No recogniser beat ReazonSpeech alone on anime, but they err differently: per line, the version whose kana
+are closest to the other two (the medoid; ties keep ReazonSpeech) misheard fewer sounds. Measured with
+caption cues as the lines on eight anime episodes: 17.6% → 14.7% kana CER (ReazonSpeech + anime-whisper +
+Whisper large-v3). Each line is heard on the audio the recognition heard (the separated vocals for anime),
+0.3 s either side. Lines you edited, approved or locked, spoken English and opening/ending songs are left
+alone. A changed line keeps the other versions as alternatives and is flagged ``consensus`` for review.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from ..asr import engines
+from ..asr.runner import run_worker
+from ..project.store import Project
+from .lyrics import _reading
+from .second_listen import _protected, listening_audio
+
+ProgressFn = Callable[[float, str], None]
+PAD = 0.3  # seconds of audio either side of a line, as measured
+MIN_LINE = 0.3
+
+
+@dataclass
+class ConsensusResult:
+    project: Path
+    lines: int
+    changed: int
+    elapsed_s: float
+    recognisers: list = field(default_factory=list)
+    details: list = field(default_factory=list)
+
+    def to_json(self) -> dict:
+        d = dict(self.__dict__)
+        d["project"] = str(self.project)
+        return d
+
+
+def _lev(a: str, b: str) -> int:
+    if len(a) < len(b):
+        a, b = b, a
+    prev = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        cur = [i]
+        for j, y in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x != y)))
+        prev = cur
+    return prev[-1]
+
+
+def medoid(texts: list[str]) -> int:
+    """Index of the text whose kana reading is closest to all the others (the first wins a tie)."""
+    kana = [_reading(t) if t else "" for t in texts]
+    return min(range(len(texts)), key=lambda i: (sum(_lev(kana[i], kana[j]) for j in range(len(texts)) if j != i), i))
+
+
+def available() -> tuple[bool, str]:
+    from . import speech_models
+    if not speech_models.installed("anime-whisper"):
+        return False, "the anime-whisper pack is not installed (`kotowanko models install anime-whisper`)"
+    fw = engines.engine("faster-whisper")
+    if not fw.available:
+        return False, "Whisper (faster-whisper) is not available: " + fw.reason
+    try:
+        engines.find_model("fw:large-v3")
+    except Exception as exc:
+        return False, f"Whisper large-v3 is not installed: {exc}"
+    return True, ""
+
+
+def run(project: Path, progress: ProgressFn | None = None, cancel: threading.Event | None = None) -> ConsensusResult:
+    from . import speech_models
+    progress = progress or (lambda f, s: None)
+    ok, why = available()
+    if not ok:
+        raise RuntimeError(why)
+    t0 = time.monotonic()
+    with Project.open(project) as proj:
+        src, audio, _vocals = listening_audio(proj, cancel=cancel)
+        lines = [s for s in proj.segments(src["id"])
+                 if not s.formatting.get("untimed") and not _protected(s) and not s.formatting.get("theme_song")
+                 and s.text_ja.strip() and float(s.end - s.start) >= MIN_LINE]
+    o, sr = float(audio.origin), audio.sample_rate
+    clips = [[int(max(0.0, float(s.start) - o - PAD) * sr), int((float(s.end) - o + PAD) * sr)] for s in lines]
+    res = ConsensusResult(Path(project), len(lines), 0, 0.0, ["ReazonSpeech (first recognition)",
+                                                             "anime-whisper", "Whisper large-v3"])
+    if not lines:
+        res.elapsed_s = round(time.monotonic() - t0, 1)
+        return res
+    fw = engines.engine("faster-whisper")
+    from .transcribe import _cpu_threads
+    threads = _cpu_threads(None)
+    heard: list[list[str]] = []
+    plan = [(str(speech_models.pack_dir("anime-whisper")), 5, "anime-whisper"),
+            (engines.find_model("fw:large-v3").path, 0, "Whisper large-v3")]
+    for n, (model, ngram, label) in enumerate(plan):
+        texts = [""] * len(lines)
+
+        def on(ev, texts=texts, n=n, label=label):
+            if ev.get("event") == "clip" and 0 <= ev["index"] < len(texts):
+                texts[ev["index"]] = ev.get("text") or ""
+            elif ev.get("event") == "progress":
+                progress((n + ev.get("fraction", 0)) / len(plan) * 0.95, f"hearing every line ({label})")
+        run_worker(fw.python, fw.worker, {"mode": "clips", "audio": str(audio.path), "model": model, "language": "ja",
+                                          "clips": clips, "beam_size": 5, "no_repeat_ngram_size": ngram,
+                                          "threads": threads}, on, cancel, threads=threads)
+        heard.append(texts)
+    progress(0.96, "choosing the agreed version")
+    with Project.open(project) as proj:
+        with proj.edit("Consensus recognition") as g:
+            for k, seg in enumerate(lines):
+                try:
+                    seg = proj.get_segment(seg.id)
+                except Exception:
+                    continue
+                if seg.deleted or _protected(seg) or seg.text_ja != lines[k].text_ja:
+                    continue  # changed while we listened
+                options = [seg.text_ja, heard[0][k], heard[1][k]]
+                best = medoid(options)
+                if best == 0 or not options[best].strip() or options[best] == seg.text_ja:
+                    continue
+                before = seg.snapshot()
+                cands = list(seg.formatting.get("candidates", []))
+                cands += [{"text": t, "engine": e} for t, e in zip(options, res.recognisers)
+                          if t and t != options[best] and all(c.get("text") != t for c in cands)]
+                seg.text_ja = options[best]
+                seg.formatting = dict(seg.formatting, candidates=cands)
+                seg.flags = [f for f in seg.flags if f.get("code") != "consensus"] + [{
+                    "code": "consensus", "heuristic": True,
+                    "detail": f"{res.recognisers[best]} agreed best with the others; was {before['text_ja']!r}"}]
+                seg.review_state = "flagged"
+                for tr in seg.translations.values():
+                    if isinstance(tr, dict):
+                        tr["stale"] = True
+                g.update(seg, before)
+                res.changed += 1
+                res.details.append({"at": round(float(seg.start), 2), "text": seg.text_ja, "was": before["text_ja"]})
+    res.elapsed_s = round(time.monotonic() - t0, 1)
+    progress(1.0, "done")
+    return res

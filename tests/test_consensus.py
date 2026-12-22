@@ -1,0 +1,67 @@
+"""Consensus recognition with a fake Whisper worker: the agreed version per line, protections, undo."""
+from types import SimpleNamespace
+
+import pytest
+
+from kotowanko.project.store import Project, Segment, new_id
+from kotowanko.services import consensus
+from kotowanko.timebase import TimeBase
+
+
+def test_medoid_prefers_agreement_and_reazonspeech_on_ties():
+    assert consensus.medoid(["きょうはいいてんき", "きょうはいいてんき", "けふはよいてんき"]) == 0
+    assert consensus.medoid(["きょうわいいてんき", "きょうはいいてんきね", "きょうはいいてんきね"]) == 1
+    assert consensus.medoid(["あ", "いう", "えお"]) == 0  # nobody agrees: the first recognition stays
+
+
+def _line(start_ms, end_ms, text, **kwargs):
+    return Segment(new_id(), "source", 1, start_ms, end_ms, 1, 1000, text, **kwargs)
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    path = tmp_path / "test.koto"
+    (tmp_path / "source").touch()
+    lines = [_line(1000, 2000, "きょうわいいてんき", translations={"en": {"text": "x", "stale": False}}),
+             _line(3000, 4000, "まってよ"),
+             _line(5000, 6000, "あかるい", review_state="edited"),
+             _line(7000, 8000, "We go", formatting={"lang": "en"}),
+             _line(9000, 10000, "らららー", formatting={"theme_song": True})]
+    with Project.create(path) as p:
+        sid = p.add_source(tmp_path / "source", "synthetic", {"kind": "text"})
+        rid = p.start_run(source_id=sid, stream_index=1, range_start_ticks=0, range_end_ticks=None,
+                          tb=TimeBase(1, 1000), engine="fake", model="fake", preset="fake", settings={}, audio={})
+        p.finish_run(rid, "done")
+        for s in lines:
+            s.source_id, s.run_id = sid, rid
+            p.insert_segment(s)
+    track = SimpleNamespace(sample_rate=16000, origin=0, path=tmp_path / "audio.wav", stream_index=1)
+    monkeypatch.setattr(consensus, "listening_audio", lambda p, sid=None, cancel=None: (p.sources()[0], track, True))
+    monkeypatch.setattr(consensus, "available", lambda: (True, ""))
+    monkeypatch.setattr(consensus.engines, "engine", lambda name: SimpleNamespace(python="py", worker="w"))
+    monkeypatch.setattr(consensus.engines, "find_model", lambda name: SimpleNamespace(path="large-v3"))
+    return path
+
+
+def test_lines_take_the_agreed_version(project, monkeypatch):
+    heard = {"anime": ["きょうはいいてんき", "まってよ"], "large-v3": ["きょうはいいてんき", "まってね"]}
+    requests = []
+
+    def worker(python, script, request, emit, cancel, **kw):
+        requests.append(request)
+        key = "large-v3" if request["model"] == "large-v3" else "anime"
+        for i, text in enumerate(heard[key]):
+            emit({"event": "clip", "index": i, "text": text})
+    monkeypatch.setattr(consensus, "run_worker", worker)
+    res = consensus.run(project)
+    assert (res.lines, res.changed) == (2, 1)  # edited, English and song lines are left alone
+    assert requests[0]["clips"] == [[int(0.7 * 16000), int(2.3 * 16000)], [int(2.7 * 16000), int(4.3 * 16000)]]
+    assert [r["no_repeat_ngram_size"] for r in requests] == [5, 0]
+    with Project.open(project) as p:
+        first, second, *rest = p.segments()
+        assert first.text_ja == "きょうはいいてんき" and first.review_state == "flagged"
+        assert first.translations["en"]["stale"] and first.flags[-1]["code"] == "consensus"
+        assert "きょうわいいてんき" in [c["text"] for c in first.formatting["candidates"]]
+        assert second.text_ja == "まってよ"  # ReazonSpeech already agreed with one of them
+        assert p.undo() == "Consensus recognition"
+        assert p.segments()[0].text_ja == "きょうわいいてんき"

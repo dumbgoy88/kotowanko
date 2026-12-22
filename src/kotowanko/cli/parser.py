@@ -11,6 +11,7 @@ from .batch import cmd_batch, cmd_queue, cmd_subtitle
 from .data import cmd_dict, cmd_get_unidic, cmd_install_pack
 from .output import cmd_burn, cmd_export, cmd_mux, cmd_romanize
 from .recognition import (
+    cmd_consensus,
     cmd_crosscheck,
     cmd_diagnose,
     cmd_diarize,
@@ -180,6 +181,11 @@ def build_parser() -> argparse.ArgumentParser:
     sl.add_argument("project")
     sl.set_defaults(func=cmd_second_listen)
 
+    cs = sub.add_parser("consensus", parents=[common],
+                        help="slow, opt-in: hear every line with two more recognisers and keep the agreed version")
+    cs.add_argument("project")
+    cs.set_defaults(func=cmd_consensus)
+
     dg = sub.add_parser("diagnose", parents=[common],
                         help="why is a sentence missing? what recognition and second listen did at a time")
     dg.add_argument("project")
@@ -305,6 +311,12 @@ def build_parser() -> argparse.ArgumentParser:
         x.add_argument("source")
         x.add_argument("--input", help="a project or media file of the series")
         x.add_argument("--series")
+    nsg = nsub.add_parser("suggest", parents=[common],
+                          help="names recognition misheard: sound-alikes of the looked-up cast (suggestions)")
+    nsg.add_argument("input", nargs="?", help="a project or media file of the series")
+    nsg.add_argument("--series")
+    nsg.add_argument("--accept", nargs="*", metavar="SOURCE",
+                     help="make these suggestions your entries (no SOURCE: all of them)")
     nh = nsub.add_parser("honorifics", parents=[common],
                          help="keep or drop Japanese honorifics after glossary names in English (saved per series)")
     nh.add_argument("mode", nargs="?", choices=["keep", "drop"], help="omit to show the current setting")

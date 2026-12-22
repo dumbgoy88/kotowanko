@@ -82,6 +82,28 @@ PACKS: dict[str, dict] = {
                            href="https://huggingface.co/audiojs/mel-roformer/resolve/main/mel-roformer.fp16.onnx"),
         },
     },
+    "anime-whisper": {
+        "title": "anime-whisper (consensus recognition)",
+        "purpose": "A Whisper model fine-tuned on anime and game voices. `kotowanko consensus` hears every line with "
+                   "it and with Whisper large-v3 and keeps the version the recognisers agree on: on eight anime "
+                   "episodes, misheard sounds fell from 17.6% to 14.7% (lines cut at the captions). Slow: "
+                   "about 20 CPU-minutes an episode.",
+        "license": "MIT (litagin/anime-whisper; CTranslate2 conversion: quantumcookie/anime-whisper-ct2-fp16)",
+        "host": "huggingface.co/quantumcookie/anime-whisper-ct2-fp16",
+        "assets": {role: Asset("", name, size, sha, href="https://huggingface.co/quantumcookie/anime-whisper-ct2-fp16/"
+                                                          "resolve/8ad0b0053dd0af6e108eea290e6f50a3aea49008/" + name)
+                   for role, name, size, sha in [
+                       ("model", "model.bin", 1512927867,
+                        "3a20db4ea35c80e0e4302565560de93af7191b24c9e4dcfa67411ce33bc67d7e"),
+                       ("config", "config.json", 2394,
+                        "a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9"),
+                       ("tokenizer", "tokenizer.json", 2481381,
+                        "f70c9740a90657b489cf05b0fa0605c1d497db542f11a70a8cc80a025c94c7d8"),
+                       ("vocabulary", "vocabulary.json", 1068114,
+                        "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"),
+                       ("preprocessor", "preprocessor_config.json", 340,
+                        "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711")]},
+    },
 }
 
 
