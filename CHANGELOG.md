@@ -27,7 +27,9 @@
   Automatic names bias recognition only once seen in two episodes; your names and the looked-up cast always.
 - **Cast lookup** no longer drops main characters whose names end in kana (ヒナカ, かよ), no longer splits a
   family name wrongly (帝 | 野太郎), imports 田中先生 as 田中, keeps a heroine called わたし switched off, and
-  brings in nicknames (Hoshiken → ホシケン). Character gender goes to the review pass for he/she.
+  brings in nicknames (Hoshiken → ホシケン). Names take their readings from the cast list's romanisation instead
+  of a dictionary guess, and family names come in katakana too, as recognition often writes them. Character
+  gender goes to the review pass for he/she.
 - Fixed: second listen could put a recovered phrase on the wrong gap; Whisper text in Spanish ("Tiempo en el
   Beta Hall.") could replace a correct line as "English"; the local translator repeated an identical request
   when a line failed its check; the end of a sentence could show the English of a line recovered later;

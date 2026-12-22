@@ -567,7 +567,7 @@ def suggest_cast_names(series: str, threshold: float = 2 / 3, margin: float = 0.
     """Automatic entries that sound like a looked-up cast name (クロカネくん → Kurogane): recognition misheard the
     name. Suggestions only, for you to accept: on eight anime episodes a close variant of this rule was right 88%
     of the time against the English references and found 46% of the mentions (heuristic). On the audit's name
-    lists this one made 15 suggestions, about 13 right (judged). Needs the cast lookup."""
+    lists this one made 22 suggestions, all pointing at the right character (judged). Needs the cast lookup."""
     g = load(series)
     cast = [e for e in g.entries if e.origin in ("online", "user") and e.kind == "person" and e.target and e.enabled]
     if not cast:

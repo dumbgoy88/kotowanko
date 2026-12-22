@@ -296,7 +296,7 @@ def entries_from_cast(show: Show, chars: list[Character]) -> list[G.Entry]:
 
     gender = ""
 
-    def add(source: str, target: str, why: str, url: str, role: str = "") -> None:
+    def add(source: str, target: str, why: str, url: str, role: str = "", reading: str = "") -> None:
         source, target = source.replace(" ", "").replace("・", "").strip(), target.strip()
         if not source or not target or source in out or source.isascii():
             return
@@ -305,7 +305,7 @@ def entries_from_cast(show: Show, chars: list[Character]) -> list[G.Entry]:
                               reason=f"AniList: {why}" + ("; also an ordinary word, so off until you switch it on"
                                                           if risky else ""),
                               enabled=not risky, origin="online", ref=url or show.url, role=role,
-                              reading=source if is_kana(source) else "", gender=gender)
+                              reading=source if is_kana(source) else reading, gender=gender)
 
     for c in chars:
         c = _without_honorific(c)
@@ -317,15 +317,21 @@ def entries_from_cast(show: Show, chars: list[Character]) -> list[G.Entry]:
         gender = c.gender
         first, last = _spell(c.first) if c.first else "", _spell(c.last) if c.last else ""
         full = " ".join(x for x in (last, first) if x) or _spell(c.full)  # Japanese order, as the dialogue says it
-        add(c.native, full, f"{c.full} ({role})", c.url, c.role)
+        # AniList's romanised names spell the readings (Hanekawa → ハネカワ), where the dictionary only guesses
+        # a kanji name's reading (羽川 → ハガワ)
+        kl = romaji_to_katakana(c.last) if c.last else None
+        kf = romaji_to_katakana(c.first) if c.first else None
+        whole = (kl or "") + (kf or "") if (kl or kf) and (bool(kl) == bool(c.last)) and (bool(kf) == bool(c.first)) else ""
+        add(c.native, full, f"{c.full} ({role})", c.url, c.role, whole)
         split = _split_native(c.native.replace(" ", ""), c.last) if c.last and c.first else None
         if split:
-            add(split[0], last, f"family name of {c.full}", c.url, c.role)
-            add(split[1], first, f"given name of {c.full}", c.url, c.role)
-        if c.first:
-            kana = romaji_to_katakana(c.first)
-            if kana:
-                add(kana, first, f"given name of {c.full}, as speech recognition writes it", c.url, c.role)
+            add(split[0], last, f"family name of {c.full}", c.url, c.role, kl or "")
+            add(split[1], first, f"given name of {c.full}", c.url, c.role, kf or "")
+        # as speech recognition often writes names: in katakana (the forms measured as hotwords)
+        if kf:
+            add(kf, first, f"given name of {c.full}, as speech recognition writes it", c.url, c.role)
+        if kl and c.first:
+            add(kl, last, f"family name of {c.full}, as speech recognition writes it", c.url, c.role)
         for alt in c.alternative:
             m = _ALT.match(alt)
             if m and not m.group("native").isascii():

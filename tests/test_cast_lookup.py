@@ -41,6 +41,8 @@ def test_entries_from_cast():
     es = {e.source: e for e in CL.entries_from_cast(CL.Show(1, url="https://anilist.co/anime/1"), CAST)}
     assert es["天王寺陽"].target == "Tennoji Haru" and es["天王寺陽"].enabled  # Japanese order, subtitle spelling
     assert es["ハル"].target == "Haru" and es["ハル"].enabled and es["ハル"].role == "MAIN"
+    assert es["天王寺陽"].reading == "テンノウジハル" and es["天王寺"].reading == "テンノウジ"  # from the romaji
+    assert es["テンノウジ"].target == "Tennoji" and es["テンノウジ"].role == "MAIN"  # as recognition writes it
     assert es["ガク"].target == "Gaku" and es["桐姫"].target == "Kirihime"  # nicknames
     assert es["キリカ"].target == "Kirika" and es["黒龍キリカ"].target == "Kokuryu Kirika"
     assert "黒龍キ" not in es and "リカ" not in es  # the split takes the best-matching family name
