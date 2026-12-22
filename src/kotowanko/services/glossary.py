@@ -99,6 +99,7 @@ class Entry:
     ref: str = ""  # where an online entry came from (URL)
     role: str = ""  # online: MAIN / SUPPORTING / BACKGROUND
     gender: str = ""  # online: as the cast list gives it (Female, Male…); for pronouns in the review pass only
+    alias_of: str = ""  # yours: a misheard spelling of this cast name (translated as it, never a hotword)
 
     @classmethod
     def from_json(cls, d: dict) -> "Entry":
@@ -337,6 +338,17 @@ def set_entry(series: str, source: str, target: str, kind: str = "person") -> En
     e.confidence, e.reason = "user", "set by you"
     e.reading = e.reading or _reading(source)
     g.updated = now()
+    save(g)
+    return e
+
+
+def accept_alias(series: str, source: str, target: str, cast: str) -> Entry:
+    """A misheard spelling of a cast name becomes yours: the translator writes the cast name for it, but it is
+    never a recognition hotword (that would pull recognition towards the misspelling)."""
+    e = set_entry(series, source, target)
+    g = load(series)
+    e = g.get(source)
+    e.alias_of, e.reason = cast, f"misheard form of {cast}; set by you"
     save(g)
     return e
 

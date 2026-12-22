@@ -128,6 +128,7 @@ def series_hotwords(job: SubtitleJob) -> list[str]:
     # hotwords from a single episode; only 41% of high automatic entries were right (eight episodes, judged).
     return sorted({e.source for e in g.enabled()
                    if len(e.source) >= 2 and not e.source.isascii() and e.kind in ("person", "other")
+                   and not e.alias_of
                    and (e.origin == "user" or (e.origin == "online" and e.role in ("MAIN", "SUPPORTING"))
                         or (e.origin == "auto" and e.confidence == "high" and e.episodes >= 2))})
 

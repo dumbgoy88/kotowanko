@@ -57,19 +57,22 @@ def _cached_speech(run) -> list | None:
     return [(origin + a / sr, origin + b / sr) for a, b in data.get("spans", [])]
 
 
-def diagnose(project: Path, at: float, window: float = 3.0) -> Diagnosis:
+def diagnose(project: Path, at: float, window: float = 3.0, source_id: str | None = None) -> Diagnosis:
     lo, hi = at - window, at + window
     d = Diagnosis(at, window)
     with Project.open(project) as proj:
-        for s in proj.segments():
-            if s.formatting.get("untimed") or not _near(float(s.start), float(s.end), lo, hi):
-                continue
-            d.lines.append({"start": round(float(s.start), 2), "end": round(float(s.end), 2), "text": s.text_ja,
-                            "english": (s.translations.get("en") or {}).get("text", "") if isinstance(
-                                s.translations.get("en"), dict) else "",
-                            "flags": [f.get("code") for f in s.flags]})
         runs = [r for r in proj.runs() if r["status"] == "done"
                 and not json.loads(r["settings_json"] or "{}").get("candidate_only")]
+        if source_id is None:  # the source the latest recognition heard (or the first one)
+            source_id = runs[-1]["source_id"] if runs else (proj.sources()[0]["id"] if proj.sources() else None)
+        runs = [r for r in runs if r["source_id"] == source_id]
+        for s in proj.segments(source_id):
+            if s.formatting.get("untimed") or not _near(float(s.start), float(s.end), lo, hi):
+                continue
+            tr = s.translations.get("en")
+            d.lines.append({"start": round(float(s.start), 2), "end": round(float(s.end), 2), "text": s.text_ja,
+                            "english": tr.get("text", "") if isinstance(tr, dict) else "",
+                            "flags": [f.get("code") for f in s.flags]})
         if runs:
             run = runs[-1]
             for r in proj.raw_segments(run["id"]):
@@ -80,7 +83,8 @@ def diagnose(project: Path, at: float, window: float = 3.0) -> Diagnosis:
             if spans is not None:
                 d.speech = [(round(a, 2), round(b, 2)) for a, b in spans if _near(a, b, lo, hi)]
         log = proj.get_meta("second_listen_log")
-    if isinstance(log, dict):
+    # a record from another recognition run describes lines that are no longer there
+    if isinstance(log, dict) and runs and log.get("run") == runs[-1]["id"]:
         d.second_listen_ran = True
         for kind in ("gaps", "thin", "sweep"):
             for e in log.get(kind) or []:
@@ -108,7 +112,7 @@ def _verdict(d: Diagnosis) -> str:
         reasons.append("the first recognition heard " + " / ".join(repr(x["text"]) for x in heard)
                        + " (its lines here were later removed or edited)")
     if not d.second_listen_ran:
-        reasons.append("second listen has not run on this project")
+        reasons.append("second listen has not run since the latest recognition")
     else:
         at_t = [e for e in d.second_listen if e["a"] - 0.3 <= t <= e["b"] + 0.3]
         if not at_t:

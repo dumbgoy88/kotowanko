@@ -598,18 +598,22 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
             self.player.stop_loop()
 
     def explain_position(self) -> None:
-        if not self.project_path:
+        if not self.project_path or self.running:
             return
-        from PySide6.QtWidgets import QMessageBox
         from ..services.diagnose import diagnose
-        at = float(self.player.position())
-        d = diagnose(self.project_path, at, 3.0)
+        from .jobs import FunctionJob
+        at, path = float(self.player.position()), self.project_path
+        self._run_job(FunctionJob(lambda progress, cancel: diagnose(path, at, 3.0), self._show_diagnosis), "listen")
+
+    def _show_diagnosis(self, d) -> str:
+        from PySide6.QtWidgets import QMessageBox
         heard = "\n".join(f"  {x['start']:.1f}–{x['end']:.1f}  {x['text']}" for x in d.heard) or "  (nothing)"
         steps = "\n".join(f"  {e['kind']} {e['a']:.1f}–{e['b']:.1f}: {e['outcome']}" for e in d.second_listen) or "  (none)"
         QMessageBox.information(self, "Why no line here?",
-                                f"{fmt_clock(at)}: {d.verdict}\n\nFirst recognition heard near here:\n{heard}\n\n"
+                                f"{fmt_clock(d.at)}: {d.verdict}\n\nFirst recognition heard near here:\n{heard}\n\n"
                                 f"Second listen near here:\n{steps}\n\n(Heuristic evidence; `kotowanko diagnose` "
                                 "shows the same.)")
+        return d.verdict
 
     def _roll_changed(self, v: float) -> None:
         self.player.preroll = self.player.postroll = v

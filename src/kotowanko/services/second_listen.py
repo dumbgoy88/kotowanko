@@ -38,7 +38,7 @@ from typing import Callable
 
 from ..asr import engines
 from ..asr.runner import run_worker
-from ..project.store import Project, Segment, new_id
+from ..project.store import Project, Segment, _mark_derived_stale, new_id
 from .diarize import source_audio
 from .lyrics import _reading
 
@@ -403,23 +403,35 @@ def find_targets(proj: Project, source_id: str | None = None, cancel=None) -> tu
     lines = [(float(s.start), float(s.end)) for s in segs]
     spans = [(o + a / sr, o + b / sr) for a, b in run_vad(audio, VOCALS_VAD if vocals else SENSITIVE_VAD,
                                                           cancel=cancel)]
-    lo, hi = heard_range(proj, src["id"])
-    spans = [(max(a, lo), min(b, hi)) for a, b in spans if b > lo and a < hi]
+    ranges = heard_ranges(proj, src["id"])
+    spans = [(max(a, lo), min(b, hi)) for a, b in spans for lo, hi in ranges if b > lo and a < hi]
     gaps = [(x, y) for a, b in spans for x, y in _uncovered(a, b, lines) if y - x >= MIN_GAP]
     thin_lines = [s for s in segs if (thin(s) or katakana_heavy(s)) and not _protected(s)]
     return gaps, thin_lines, (src, audio)
 
 
-def heard_range(proj: Project, source_id: str) -> tuple[float, float]:
-    """The stretch of the media recognition covered (seconds): a run over the first 30 minutes of a film must
-    not make the other 75 look like missed speech."""
+def heard_ranges(proj: Project, source_id: str) -> list[tuple[float, float]]:
+    """The stretches of the media recognition covered (seconds, merged over every recognition run): a run over
+    the first 30 minutes of a film must not make the other 75 look like missed speech."""
+    out = []
+    for r in _recognitions(proj, source_id):
+        scale = r["tb_num"] / r["tb_den"]
+        end = r["range_end_ticks"]
+        out.append((r["range_start_ticks"] * scale, end * scale if end is not None else float("inf")))
+    if not out:
+        return [(0.0, float("inf"))]
+    merged: list[list[float]] = []
+    for a, b in sorted(out):
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return [(a, b) for a, b in merged]
+
+
+def _latest_run_id(proj: Project, source_id: str) -> str | None:
     runs = _recognitions(proj, source_id)
-    if not runs:
-        return 0.0, float("inf")
-    r = runs[-1]
-    scale = r["tb_num"] / r["tb_den"]
-    end = r["range_end_ticks"]
-    return r["range_start_ticks"] * scale, (end * scale if end is not None else float("inf"))
+    return runs[-1]["id"] if runs else None
 
 
 def _timebase(proj: Project, source_id: str):
@@ -461,6 +473,9 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
     res = SecondListenResult(Path(project), len(gaps), len(thin_spans), 0, 0, 0, 0, 0.0)
     rz = engines.engine("reazonspeech-k2")
     if not gaps and not thin_spans and (mix is None or not rz.available):
+        with Project.open(project) as proj:
+            proj.set_meta("second_listen_log", {"run": _latest_run_id(proj, src["id"]), "source": src["id"],
+                                                "vocals": mix is not None, "gaps": [], "thin": [], "sweep": []})
         _mark_done(project)
         res.elapsed_s = round(time.monotonic() - t0, 1)
         progress(1.0, "nothing missed")
@@ -513,10 +528,10 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
         # audio no detector found: everything but the lines and the gaps ReazonSpeech just heard words in
         covered = lines_now + [g for k, g in enumerate(gaps) if _real(rtexts[k])]
         with Project.open(project) as proj:
-            lo, hi = heard_range(proj, src["id"])
+            ranges = heard_ranges(proj, src["id"])
         pcm, psr = _pcm(audio.path)
-        # only inside the stretch recognition covered: the rest counts as covered
-        outside = [(min(o, lo - 1.0), lo)] + ([(hi, o + len(pcm) / psr + 1.0)] if hi < o + len(pcm) / psr else [])
+        # only inside the stretches recognition covered: the rest counts as covered
+        outside = _uncovered(o - 1.0, o + len(pcm) / psr + 1.0, ranges)
         sweep_windows = plan_sweep(pcm, psr, [(a - o, b - o) for a, b in covered],
                                    [(a - o, b - o) for a, b in outside if b > a])
         floor = speech_floor(pcm, psr, [(a - o, b - o) for a, b in lines_now])
@@ -530,9 +545,9 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
     targets = [(a, b) for k, (a, b) in enumerate(gaps) if not _real(rtexts[k]) and b - a >= WHISPER_GAP]
     targets += [(a, b) for a, b, _ in thin_spans]
     fw = engines.engine("faster-whisper")
-    model = engines.find_model("fw:large-v3")
     heard_w: list[tuple[float, float, str, float | None, float | None]] = []
     if fw.available and targets:
+        model = engines.find_model("fw:large-v3")  # only when needed: the sweep works without Whisper
         windows = sorted((max(0.0, a - o - 0.2), b - o + 0.2) for a, b in targets)
         merged: list[list[float]] = []
         for a, b in windows:  # faster-whisper skips overlapping clips: merge them first
@@ -559,7 +574,9 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
             by_target_w.setdefault(k, []).append(w)
 
     # what happened to every stretch listened to, for `kotowanko diagnose` ("why is this sentence missing?")
-    log: dict = {"vocals": mix is not None, "gaps": [], "thin": [], "sweep": []}
+    with Project.open(project) as proj:
+        run_id = _latest_run_id(proj, src["id"])
+    log: dict = {"run": run_id, "source": src["id"], "vocals": mix is not None, "gaps": [], "thin": [], "sweep": []}
 
     def note(kind: str, a: float, b: float, outcome: str, **heard) -> None:
         log[kind].append({"a": round(a, 2), "b": round(b, 2), "outcome": outcome,
@@ -642,9 +659,7 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
                     "detail": ("Whisper heard English" if english else "Whisper heard much more") +
                               f"; first recognition was {before['text_ja']!r}"}]
                 seg.review_state = "flagged"
-                for tr in seg.translations.values():
-                    if isinstance(tr, dict):
-                        tr["stale"] = True
+                _mark_derived_stale(seg)  # romaji and translations follow the new Japanese
                 g.update(seg, before)
                 res.replaced += 1
                 res.english += english

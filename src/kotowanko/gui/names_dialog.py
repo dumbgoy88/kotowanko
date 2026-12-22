@@ -150,7 +150,7 @@ class NamesDialog(QDialog):
             return
         for i, sg in enumerate(found):
             if lst.item(i).checkState() == Qt.Checked:
-                G.set_entry(self.series, sg.source, sg.target)
+                G.accept_alias(self.series, sg.source, sg.target, sg.cast)
         self._fill(G.load(self.series))
 
     def _fill(self, g: G.Glossary) -> None:

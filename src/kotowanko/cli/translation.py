@@ -369,7 +369,7 @@ def cmd_names(args) -> int:
         if accept is not None:
             chosen = [sg for sg in found if not accept or sg.source in accept]
             for sg in chosen:
-                G.set_entry(series, sg.source, sg.target)
+                G.accept_alias(series, sg.source, sg.target, sg.cast)
             _print(args, [sg.__dict__ for sg in chosen], "\n".join(f"  {sg.source} → {sg.target}" for sg in chosen)
                    or "nothing to accept")
             return EXIT_OK

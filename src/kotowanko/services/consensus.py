@@ -18,13 +18,14 @@ from typing import Callable
 
 from ..asr import engines
 from ..asr.runner import run_worker
-from ..project.store import Project
+from ..project.store import Project, _mark_derived_stale
 from .lyrics import _reading
 from .second_listen import _protected, listening_audio
 
 ProgressFn = Callable[[float, str], None]
 PAD = 0.3  # seconds of audio either side of a line, as measured
 MIN_LINE = 0.3
+MAX_LINE = 29.0  # Whisper hears 30 s at most: a longer line would be judged on its first part only
 
 
 @dataclass
@@ -98,7 +99,7 @@ def run(project: Path, progress: ProgressFn | None = None, cancel: threading.Eve
         src, audio, _vocals = listening_audio(proj, cancel=cancel)
         lines = [s for s in proj.segments(src["id"])
                  if not s.formatting.get("untimed") and not _protected(s) and not s.formatting.get("theme_song")
-                 and s.text_ja.strip() and float(s.end - s.start) >= MIN_LINE]
+                 and s.text_ja.strip() and MIN_LINE <= float(s.end - s.start) <= MAX_LINE]
         if not all_lines:
             lines = slow_half(lines)
     o, sr = float(audio.origin), audio.sample_rate
@@ -162,9 +163,7 @@ def run(project: Path, progress: ProgressFn | None = None, cancel: threading.Eve
                     "code": "consensus", "heuristic": True,
                     "detail": f"{res.recognisers[best]} agreed best with the others; was {before['text_ja']!r}"}]
                 seg.review_state = "flagged"
-                for tr in seg.translations.values():
-                    if isinstance(tr, dict):
-                        tr["stale"] = True
+                _mark_derived_stale(seg)  # romaji and translations follow the new Japanese
                 g.update(seg, before)
                 res.changed += 1
                 res.details.append({"at": round(float(seg.start), 2), "text": seg.text_ja, "was": before["text_ja"]})

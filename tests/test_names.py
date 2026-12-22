@@ -87,7 +87,7 @@ def test_english_spelling_evidence():
 
 @pytest.mark.parametrize("surface, expected", [
     ("300", True), ("are", True), ("ABC", True), ("エリッ", True), ("ニャッ", True), ("クフフ", True),
-    ("ハハ", True), ("クロガネ", False), ("ククル", False), ("森田", False), ("ヒロ", False),
+    ("ハハ", True), ("クロガネ", False), ("ククル", False), ("森田", False), ("ヒロ", False), ("ヒフミ", False),
 ])
 def test_not_a_name(surface, expected):
     assert names.not_a_name(surface) is expected

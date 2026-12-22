@@ -181,7 +181,7 @@ def count_at_boundaries(line: str, term: str, tokens: list[Token] | None = None)
     return n
 
 
-_LAUGH = re.compile(r"[ハヒフヘホはひふへほ]{2}")
+_LAUGH = re.compile(r"([ハヒフヘホはひふへほ])\1")  # フフ, ハハ: a repeated syllable (ヒフミ is a name)
 
 
 def not_a_name(surface: str) -> bool:

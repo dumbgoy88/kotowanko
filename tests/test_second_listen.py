@@ -496,21 +496,26 @@ def test_diagnose_tells_why_a_line_is_missing(project, audio, tmp_path, monkeypa
     assert cli.main(["diagnose", str(path), "--at", "0:03.5"]) == 0
     assert "only a filler or noise heard" in capsys.readouterr().out
     assert cli.main(["diagnose", str(path), "--at", "soon"]) == 2
-
-
-def test_only_the_recognised_stretch_is_listened_to(project, audio):
-    # recognition covered 0–5 s of the media: detected speech at 8–9 s is not a missed line
-    path = project(_line(1000, 2000, "聞こえますか"))
     with Project.open(path) as p:
-        rid = p.start_run(source_id=p.sources()[0]["id"], stream_index=1, range_start_ticks=0,
-                          range_end_ticks=5000, tb=TimeBase(1, 1000), engine="fake", model="fake",
-                          preset="fake", settings={}, audio={})
-        p.finish_run(rid, "done")
-        assert sl.heard_range(p, p.sources()[0]["id"]) == (0, 5)
-    audio.spans = [(2, 3), (7, 8)]  # 3–4 s and 8–9 s (one-second origin)
+        _recognition(p)  # recognised again: the record describes lines that are gone
+    assert not diagnose(path, 3.5).second_listen_ran
+
+
+def test_only_the_recognised_stretches_are_listened_to(tmp_path, audio):
+    # two runs covered 0–5 s and 10–20 s of the media: speech detected at 7–8 s is not a missed line
+    path = tmp_path / "ranges.koto"
+    (tmp_path / "media").touch()
+    with Project.create(path) as p:
+        sid = p.add_source(tmp_path / "media", "synthetic", {"kind": "text"})
+        for a, b in ((0, 5000), (10000, 20000), (12000, 15000)):
+            rid = p.start_run(source_id=sid, stream_index=1, range_start_ticks=a, range_end_ticks=b,
+                              tb=TimeBase(1, 1000), engine="fake", model="fake", preset="fake", settings={}, audio={})
+            p.finish_run(rid, "done")
+        assert sl.heard_ranges(p, sid) == [(0, 5), (10, 20)]
+    audio.spans = [(2, 3), (6, 7), (11, 12)]  # 3–4, 7–8 and 12–13 s (one-second origin)
     with Project.open(path) as p:
         gaps, _, _ = sl.find_targets(p)
-    assert gaps == [(3, 4)]
+    assert gaps == [(3, 4), (12, 13)]
 
 
 def test_plan_sweep_skips_blocked_stretches(tmp_path):
