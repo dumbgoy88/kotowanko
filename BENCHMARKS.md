@@ -1,8 +1,69 @@
 # Benchmarks
 
 Everything below is a **local measurement** on this machine: a Ryzen 9 7950X3D with 32 GB RAM,
-with all recognition engines running on the CPU. No CER is reported because no human reference
-transcript exists yet, and agreement between models is not treated as accuracy.
+with all recognition engines running on the CPU. Agreement between models is not treated as accuracy. Since
+2026-12-21, Japanese caption tracks of streaming releases serve as a reference transcript (kana CER below).
+
+## Anime against Japanese captions: the sweep, the centre channel, names, 2026-12-21
+
+A new reference: streaming-service **Japanese caption tracks** in the user's library (eight episodes, six series:
+A: a 5.1 office comedy ×2, B: a historical drama, C: a gag comedy ×2, D: a moe/horror show, E: a kids' web
+show, F: a cat comedy). Scored on kana (UniDic readings): kana CER over the whole episode, and a caption cue counts as
+missed when under 30% of its kana appear in our lines around it. Scripts and the full audit:
+`scratch/audit/jaref/` (not in Git). Captions keep short exclamations fansubs drop, so this reference sees far
+more missing dialogue than the fansub one (16% of cues with words missed after second listen, against 3.5%).
+
+**Why lines go missing**: of 344 missed cues with words, 201 were never detected by any voice detector
+(mostly shouts and exclamations under music), 42 were rejected by second listen, 101 heard too badly to match.
+Precision was not the problem: 13 lines in 2,184 away from any caption.
+
+**Sweep of undetected audio** (`second_listen.plan_sweep` / `sweep_rejects`): every stretch no line covers
+(±0.3 s), cut into 2–8 s windows at the quietest 0.1 s, kept when two 0.1 s frames reach the quietest fifth of
+the episode's lines; each heard by ReazonSpeech on the separated vocals and on the full audio; a line only when
+both heard real words with ≥ 5 different kana and agree (kana similarity ≥ 0.6). Tuned on the fansub
+episodes (56 of 89 whole missed lines back, none away from dialogue, 2 held-out episodes 17/33); then measured
+here untouched, whole second listen against the shipped one:
+
+| | A1 | A2 | B | C1 | C2 | D | E | F | Total |
+|---|---|---|---|---|---|---|---|---|---|
+| Missed cues, shipped | 42 | 32 | 25 | 83 | 153 | 136 | 13 | 96 | 580 / 2,582 |
+| With the sweep (and B1/B2 fixes) | 37 | 25 | 25 | 68 | 123 | 97 | 8 | 75 | 458 |
+| Lines added by the sweep | 4 | 5 | 0 | 13 | 20 | 25 | 5 | 13 | 85 |
+
+Lines away from any caption: 13 before and after. Kana CER fell on 7 of 8 (D 34.9 → 29.6%, F 31.5 → 28.2%);
+B 8.2 → 8.3%. Sweep lines checked by hand on one episode: 5 of 5 real
+(one placed 3 s early). The sweep costs ~20 s of decoding an episode.
+
+**B3 reverted**: the duplicate check counts scattered shared kana, which once dropped a real line. Counting
+only runs of ≥ 3 let through 31 short words on four episodes heard in breaths between lines (すばらしい, 正解は,
+二人), 2 of them real: the old check stays.
+
+**Centre channel of 5.1 audio** (`media/extract.resolve_channel_mode`, now the default "auto"): whole pipeline
+from the downmix vs from the centre channel (voices separated from it as before), then second listen:
+
+| | A1 | A2 | 5.1 film (first 30 min) |
+|---|---|---|---|
+| Missed cues, downmix → centre | 40 → 31 | 31 → 25 | 65 → 59 |
+| Kana CER, downmix → centre | 23.4 → 19.9% | 21.9 → 18.4% | 19.3 → 17.4% |
+| Lines away from captions | 1 → 0 | 1 → 3 | 19 → 2 (opening song) |
+
+**Recognisers with segmentation held fixed** (each caption cue ±0.3 s, separated vocals, 2,570 cues): kana CER
+ReazonSpeech k2 17.6%, anime-whisper (n-gram block 5) 18.3%, Whisper large-v3 22.1% (empty on 7.4%),
+Qwen3-ASR-1.7B 25.3% (21.5% on the full mix). No recogniser beats ReazonSpeech alone; keeping per cue the
+hypothesis closest to the other two (medoid) gives 14.7% (ReazonSpeech + anime-whisper + Whisper) or 15.3%
+(with Qwen3-ASR); best-of-three oracle 11.2%. Not shipped (cost: Whisper large-v3 > 2 CPU-hours for these cues).
+
+**Voice detectors** (share of caption dialogue time inside detected speech / detected seconds outside any
+caption): Silero on the mix 0.4: 59.0% / 172 s; on the vocals 0.3 (shipped): 74.0% / 343 s; vocals 0.15:
+83.5% / 687 s; TEN VAD on the vocals 0.75: 82.9% / 389 s (licence has extra conditions; not shipped).
+Stereo input to Spleeter and a 400 ms pad: no gain.
+
+**Names** (eight fansub episodes, 224 switched-on automatic entries judged by hand): 31% right before; copies
+of one episode counted once, numbers/laughs/cut-off syllables dropped, doubtful kinds listed but off, possessive
+removed: 43% right. Looked-up cast names as ReazonSpeech hotwords, three episodes: one lead heard right 5 → 31
+times, but one sentence elsewhere was deleted on every biased run. Decoding each piece without hotwords too and
+keeping the biased text only where it changed nothing but a name: 30 times, and the sentence stays (another surname
+7 → 12 instead of 14). Costs a second decode of each piece when hotwords are used.
 
 ## Anime: second listen on the vocals, 2026-12-19
 

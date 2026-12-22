@@ -4,6 +4,16 @@ Past sessions, newest first. Not read by default: the current state is in [PROGR
 the lessons that still apply are in the component notes (`src/kotowanko/*/AGENTS.md`). Measurements are in
 [BENCHMARKS.md](../../BENCHMARKS.md).
 
+## 2026-12-21: translation-quality audit and its first fixes
+- Audit of missing dialogue, names and translation quality (report kept outside Git: it names the user's media).
+  Japanese caption tracks in the library became the recognition reference; findings in BENCHMARKS.md
+  ("Anime against Japanese captions").
+- Shipped on branch `quality-phase1` (not pushed): the sweep of undetected audio in second listen, the centre
+  channel for 5.1, `kotowanko diagnose`, name-list hygiene, guarded name hotwords, cast-import fixes, character
+  gender for the review pass, chunked voice separation (a film had OOM-killed the session), second listen kept
+  to the recognised range, and small fixes (gap ownership, Spanish-as-English, identical PLaMo retry,
+  continuation rows). The duplicate-check "fix" (B3) was measured harmful and reverted.
+
 ## Session 3, end — 2026-12-15/16: karaoke timing and agent docs
 - yohane tried (user: "TRY it"), then built in as the optional `karaoke-timing` pack: one CTC pass over the
   whole song (the model needs long context), unheard lines included so their sounds are absorbed. Syllables

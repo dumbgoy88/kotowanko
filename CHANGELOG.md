@@ -1,6 +1,33 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **Fewer missed lines in anime**: second listen now also listens to audio no voice detector found (shouts and
+  exclamations under music), on the separated voices and on the full audio, and adds a line only where both
+  hearings agree. Against Japanese captions on eight anime episodes, lines left without a subtitle fell
+  580 → 458 with no more lines where nobody speaks; under a minute an episode. Lines it adds are flagged for
+  review like the rest of second listen.
+- **5.1 audio**: recognition listens to the centre channel, where the dialogue is (less music and effects).
+  On two 5.1 anime episodes, missed lines fell 71 → 56 of 435 and misheard characters 23% → 19%.
+  `--channel mix` keeps the old downmix.
+- **`kotowanko diagnose PROJECT --at 4:12`**: why is a sentence missing? Shows the lines there, what the first
+  recognition heard, where its voice detector found speech, and what second listen decided for that stretch.
+- **Series names**: the automatic name list no longer counts a name once per copy of an episode, never turns
+  numbers, laughs or cut-off syllables into names, and lists doubtful kinds (unknown words, two-kana names,
+  ordinary words used with an honorific once) switched off: 31% → 43% of switched-on entries were right on
+  eight anime episodes. A possessive is not part of a name ("Hinata's").
+- **Names as recognition hints never delete speech**: with series names, each piece is also heard without
+  them, and the name-biased text is used only where it changed nothing but a name. A sentence that biasing
+  deleted is back, and names keep their gain (one main character heard right 30 times instead of 5).
+  Automatic names bias recognition only once seen in two episodes; your names and the looked-up cast always.
+- **Cast lookup** no longer drops main characters whose names end in kana (ヒナカ, かよ), no longer splits a
+  family name wrongly (帝 | 野太郎), imports 田中先生 as 田中, keeps a heroine called わたし switched off, and
+  brings in nicknames (Hoshiken → ホシケン). Character gender goes to the review pass for he/she.
+- Fixed: second listen could put a recovered phrase on the wrong gap; Whisper text in Spanish ("Tiempo en el
+  Beta Hall.") could replace a correct line as "English"; the local translator repeated an identical request
+  when a line failed its check; the end of a sentence could show the English of a line recovered later;
+  second listen on a partly recognised file treated the rest of the file as missed speech.
+- Fixed: separating the voices of a long film ran the machine out of memory (~18 GB); it now works in
+  2-minute pieces (1.3 GB for a 1 h 45 min film).
 - **Second listen finds missed sentences in anime**: it now listens to the separated vocals when recognition did,
   and checks every stretch of speech no line covers, including a sentence right after a line. On eight anime
   episodes, dialogue left without a subtitle fell by a quarter (616 → 470 s in total); 92% of the recovered
