@@ -130,6 +130,16 @@ def test_plamo_history_and_retry(fake_llm):
     assert (tr["text"], tr["attempts"]) == ("Today", 2)
 
 
+@pytest.mark.parametrize("fake_llm", ["plamo"], indirect=True)
+def test_plamo_no_identical_retry(fake_llm):
+    # the first line has no context: asking again without context would be the same request
+    path = import_text("昨日").project
+    fake_llm.respond = lambda body: "昨日"
+    assert translate_project(TranslateRequest(path)).flagged
+    assert len(fake_llm.requests) == 1
+    assert segments(path)[0].translations["en"]["attempts"] == 1
+
+
 def requested_ids(server):
     return [[row["id"] for row in payload(body)["translate"]] for body in server.requests]
 

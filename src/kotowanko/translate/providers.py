@@ -214,6 +214,8 @@ class PlamoTranslator(Translator):
                 continue
             attempts, problems, text = 0, [], ""
             for use_hist in (True, False):  # retry once without context if validation fails
+                if not use_hist and not (hist and self.n_hist):
+                    break  # no context was sent: at temperature 0 the retry would be the same request
                 attempts += 1
                 raw = self._one(p.body, hist if use_hist else [], list(it.terms) + list(it.hints))
                 text, tok_problems = restore(p, raw)

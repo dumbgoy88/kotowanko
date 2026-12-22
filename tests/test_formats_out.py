@@ -125,3 +125,26 @@ def test_sentence_continuation_is_not_reported_untranslated(tmp_path):
                 edit.update(seg, before)
         result = export.export(p, "srt", tmp_path / "out.srt", "en")
     assert "1 untranslated line(s)" in result.detail  # the third line only
+
+
+def test_continuation_extends_its_own_sentence(tmp_path):
+    # a line recovered after translating sits inside a sentence: the sentence's English, not the recovered
+    # line's, stays up over the rest of the sentence; a piece whose owner is gone shows the sentence itself
+    src = tmp_path / "Show.ja.srt"
+    src.write_text("1\n00:00:01,000 --> 00:00:02,000\n猫が\n\n2\n00:00:02,000 --> 00:00:02,500\nえっ\n\n"
+                   "3\n00:00:02,500 --> 00:00:03,000\n寝てる\n\n4\n00:00:05,000 --> 00:00:06,000\n犬が\n",
+                   encoding="utf-8")
+    with Project.open(import_file(src).project) as p:
+        first, inserted, third, orphan = p.segments()
+        unit = [first.id, third.id]
+        with p.edit("Translate") as edit:
+            for seg, tr in ((first, {"text": "The cat is asleep", "unit": unit}),
+                            (inserted, {"text": "Huh?"}),
+                            (third, {"text": "", "cont": True, "unit": unit, "unit_text": "The cat is asleep"}),
+                            (orphan, {"text": "", "cont": True, "unit": ["gone", orphan.id],
+                                      "unit_text": "The dog is"})):
+                before = seg.snapshot()
+                seg.translations = {"en": tr}
+                edit.update(seg, before)
+        rows = export.display_rows(p.segments(), "en", p, export.DisplayTiming.off())
+    assert rows == [(F(1), F(3), "The cat is asleep"), (F(2), F(5, 2), "Huh?"), (F(5), F(6), "The dog is")]

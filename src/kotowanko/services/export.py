@@ -70,13 +70,25 @@ def display_rows(segs: list[Segment], language: str, project: Project | None = N
     """Rows as shown to viewers: continuation pieces merged, min duration and lead-out applied."""
     if timing is None:  # machine-timed lines get viewer timing; imported subtitles keep theirs exactly
         timing = DisplayTiming() if any(s.run_id for s in segs) else DisplayTiming.off()
-    rows: list[list] = []
+    rows: list[list] = []  # [start, end, text, segment id]
     for s in segs:
         tr = s.translations.get(language) if language not in ("ja", "romaji", "hiragana", "katakana", "furigana") else None
-        if isinstance(tr, dict) and tr.get("cont") and rows:
-            rows[-1][1] = max(rows[-1][1], s.end)  # continuation: extend the owner subtitle
+        if isinstance(tr, dict) and tr.get("cont"):
+            unit = tr.get("unit")
+            if not unit:  # saved before units were recorded: the owner is the row before
+                if rows:
+                    rows[-1][1] = max(rows[-1][1], s.end)
+                continue
+            # continuation: extend the subtitle of the piece holding its sentence, which need not be the row
+            # just before (a line recovered later can sit in between: it would have shown its own English
+            # over the rest of this sentence)
+            owner = next((r for r in reversed(rows) if r[3] in unit), None)
+            if owner is not None:
+                owner[1] = max(owner[1], s.end)
+            else:  # the owner piece is gone (deleted or re-split): show the sentence here
+                rows.append([s.start, s.end, tr.get("unit_text") or "", s.id])
             continue
-        rows.append([s.start, s.end, _text_for(s, language, project)])
+        rows.append([s.start, s.end, _text_for(s, language, project), s.id])
     rows = [r for r in rows if (r[2] or "").strip()]
     lo, mind, gap = (Fraction(timing.lead_out).limit_denominator(1000),
                      Fraction(timing.min_duration).limit_denominator(1000),
@@ -92,7 +104,7 @@ def display_rows(segs: list[Segment], language: str, project: Project | None = N
         if limit is not None:
             want = min(want, max(limit, r[1]))  # never shorten below the spoken end
         r[1] = max(r[1], want)
-    return [(a, b, t) for a, b, t in rows]
+    return [(a, b, t) for a, b, t, _id in rows]
 
 
 def default_name(project: Project, source_id: str | None, language: str, fmt: str) -> str:
