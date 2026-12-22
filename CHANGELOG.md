@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **The editor recognises with ReazonSpeech, voices first**, like one-step subtitles: on an anime episode the
+  old default (Whisper on the full mix, "Accurate") left 146 of 399 caption lines without a subtitle against
+  68. Second listen and the recheck flag doubtful lines in place of Whisper's word confidence; Accurate is still
+  in the list. Hints typed in the editor become ReazonSpeech hotwords.
 - **Fewer missed lines in anime**: second listen now also listens to audio no voice detector found (shouts and
   exclamations under music), on the separated voices and on the full audio, and adds a line only where both
   hearings agree. Against Japanese captions on eight anime episodes, lines left without a subtitle fell
@@ -14,7 +18,9 @@
   review. On eight anime episodes against Japanese captions, misheard sounds fell on every one (e.g. 28% → 24%)
   and missed lines 458 → 410; on eight fansub-referenced episodes the translated subtitles scored higher on
   four and the same on four. It rechecks the slower half of the lines (fewest sounds for their length), which
-  measured better than rechecking all of them; about a quarter of an hour an episode, so never automatic.
+  measured better than rechecking all of them. It now runs on its own after recognition, in the editor and in
+  one-step subtitles, whenever the pack is installed (accuracy first: about a quarter of an hour an episode on
+  the CPU); `--no-consensus` skips it.
 - **Misheard names** (Names window, `kotowanko names suggest`): names recognition wrote differently from the
   looked-up cast (クロカネ for 黒鉄) are suggested for you to accept; accepted ones are translated as the
   cast name.

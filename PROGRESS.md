@@ -31,15 +31,14 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
   prints the aligner's proposal per line, `shift.py` tries constant shifts).
 
 ## Open tasks
-1. Review and push `quality-phase1` (user). The audit report (outside Git) lists what remains, ranked.
+1. `quality-phase1` is pushed (not merged). The audit report (outside Git) lists what remains, ranked.
 2. Next candidates: faster consensus (several lines per Whisper
    window); suggest looking up the cast when a series has none (it is what fixes misheard leads).
    Japanese Wikipedia readings: not needed (AniList's romanised names already give the readings).
 3. Wordplay notes: called-out puns and twisted idioms are now marked (`wordplay` flags, `kotowanko notes`) and
    reach the review pass; two right notes on eight episodes. Not yet shown to the viewer (an ASS note line or
    a companion file: the user's call). Invented puns (スパイ/酸っぱい) need a model reading the scene.
-4. Put the on-screen score into `kotowanko evaluate`. Editor default: "accurate" (Whisper on the full mix)
-   missed 146 of 399 caption cues on one anime episode where vocals-first ReazonSpeech + second listen
-   missed 68 (BENCHMARKS.md) — ask the user whether the editor should default to it too (word confidence
-   flags would be lost). `hallucination_silence_threshold`: measured, no clear effect.
+4. Put the on-screen score into `kotowanko evaluate`. Done: the editor defaults to vocals-first ReazonSpeech
+   and the consensus recheck runs on its own when installed (the user: accuracy over everything).
+   `hallucination_silence_threshold`: measured, no clear effect.
 5. Flatpak build (needs the Freedesktop 25.08 SDK); "Try harder" on a real degraded TV capture; GUI polish.

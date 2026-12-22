@@ -76,9 +76,11 @@ PRESETS: dict[str, Preset] = {
                     "", "", available=False, missing="readings/dictionary (milestones 2 and 4)"),
 }
 
-DEFAULT_PRESET = "accurate"  # editor: per-word confidence drives review flags
-# One-step subtitles: ReazonSpeech measured better on Trillion Game ep01-07 (chrF 41.5 vs 41.2 after
-# translation, ~75% vs ~48% of starts within 0.5 s, 6x faster). See BENCHMARKS.md.
+# ReazonSpeech, vocals first, for the editor too: on an anime episode Whisper on the full mix ("accurate") missed
+# 146 of 399 caption lines against 68; on a drama it measured chrF 41.5 vs 41.2 after translation and ~75% vs
+# ~48% of starts within 0.5 s, 6x faster (BENCHMARKS.md). Second listen and the consensus recheck then flag the
+# doubtful lines in place of Whisper's per-word confidence; "accurate" stays a choice.
+DEFAULT_PRESET = "reazon"
 SUBTITLE_PRESET = "reazon"
 
 

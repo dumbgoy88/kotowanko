@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox
 
+from ..asr import presets
 from ..project.store import Project
 from ..services import transcribe as tsvc
 from ..timebase import parse_clock
@@ -39,10 +40,12 @@ class RecognitionMixin:
                 preset = "lyrics"
             elif box.buttonRole(box.clickedButton()) != QMessageBox.DestructiveRole:
                 return
+        hints = self.prompt_edit.text().strip() or None
+        reazon = presets.get(preset).engine == "reazonspeech-k2"  # no prompt: hints become hotwords
         req = tsvc.TranscribeRequest(
             media=self.info.path, project=self.project_path, stream_index=self.stream_combo.currentData(),
             start=start, end=end, preset=preset, allow_fewer=allow_fewer,
-            initial_prompt=self.prompt_edit.text().strip() or None)
+            initial_prompt=None if reazon else hints, hotwords=hints if reazon else None)
         self._run_job(TranscribeJob(req), "listen")
 
     def _script_changed(self) -> None:
@@ -142,16 +145,35 @@ class RecognitionMixin:
                                              "added as alternatives (keys 1–9). Nothing was replaced.")), "listen")
 
     def second_listen(self) -> None:
+        """After a recognition: second listen, then the consensus recheck when its pack is installed (accuracy
+        first: about a quarter of an hour an episode). Cancel keeps the second listen's lines."""
         if not self.project_path or self.running or not self.info:
             return
+        from ..services import consensus
         from ..services import second_listen as SL
-        if not SL.pending(self.project_path):
+        listen = SL.pending(self.project_path)
+        recheck = consensus.pending(self.project_path) and consensus.available()[0]
+        if not listen and not recheck:
             return
         path = self.project_path
-        self._run_job(FunctionJob(lambda progress, cancel: SL.run(path, progress=progress, cancel=cancel),
-                                  lambda r: (f"Second listen: added {r.added} missed line(s), fixed {r.replaced} thin "
-                                             f"line(s) ({r.english} English), ignored {r.skipped_noise} noise. "
-                                             "They are flagged: press N to review.")), "listen")
+
+        def work(progress, cancel):
+            sl = SL.run(path, progress=lambda f, s: progress(f * (0.15 if recheck else 1), s), cancel=cancel) \
+                if listen else None
+            cr = consensus.run(path, progress=lambda f, s: progress(0.15 + 0.85 * f, f"recheck: {s}"), cancel=cancel) \
+                if recheck else None
+            return sl, cr
+
+        def done(r):
+            sl, cr = r
+            out = []
+            if sl is not None:
+                out.append(f"Second listen: added {sl.added} missed line(s), fixed {sl.replaced} thin line(s) "
+                           f"({sl.english} English), ignored {sl.skipped_noise} noise.")
+            if cr is not None:
+                out.append(f"Recheck: {cr.changed} of {cr.lines} line(s) changed to the agreed version.")
+            return " ".join(out) + " They are flagged: press N to review."
+        self._run_job(FunctionJob(work, done), "listen")
 
     def recheck_all(self) -> None:
         if not self.project_path or self.running:

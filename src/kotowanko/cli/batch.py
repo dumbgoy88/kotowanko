@@ -41,7 +41,8 @@ def _run_subtitle_jobs(args, files: list[Path], languages: list[str]) -> int:
         return pipeline.SubtitleJob(media=f, target=args.target, languages=tuple(languages), preset=args.preset,
                                     output_dir=Path(args.output_dir) if args.output_dir else None,
                                     overwrite=args.overwrite, stream_index=args.stream, recognise=recognise,
-                                    names=getattr(args, "names", "auto"), review=getattr(args, "polish", None) or "",
+                                    names=getattr(args, "names", "auto"),
+                                    consensus=not getattr(args, "no_consensus", False), review=getattr(args, "polish", None) or "",
                                     review_model=getattr(args, "polish_model", None))
     try:
         recognise = "always" if args.redo_recognition else "if-needed"
@@ -128,7 +129,8 @@ def _batch_options(args):
         langs.append(args.translate)
     return dict(languages=langs, target=args.translate or "en", preset=args.preset, model=args.model,
                 output_dir=args.output_dir, overwrite=args.overwrite, stream_index=args.stream,
-                recognise="always" if args.redo_recognition else "if-needed", names=args.names)
+                recognise="always" if args.redo_recognition else "if-needed", names=args.names,
+                consensus=not getattr(args, "no_consensus", False))
 
 
 def _run_queue(args, queue, ids=None):

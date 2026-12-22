@@ -84,3 +84,17 @@ def test_clips_are_packed_into_windows(monkeypatch):
     sr = 16000
     clips = [[0, 10 * sr], [11 * sr, 21 * sr], [22 * sr, 30 * sr], [40 * sr, 41 * sr]]
     assert packs(clips, sr, sr // 2) == [[0, 1], [2, 3]]  # 10 + 0.5 + 10 fits; adding 8 more would not
+
+
+def test_pending_once_per_reazonspeech_recognition(project, monkeypatch):
+    assert not consensus.pending(project)  # a Whisper (here "fake") first hearing is not rechecked automatically
+    with Project.open(project) as p:
+        sid = p.sources()[0]["id"]
+        rid = p.start_run(source_id=sid, stream_index=1, range_start_ticks=0, range_end_ticks=None,
+                          tb=TimeBase(1, 1000), engine="reazonspeech-k2", model="reazon", preset="reazon",
+                          settings={}, audio={})
+        p.finish_run(rid, "done")
+    assert consensus.pending(project)
+    monkeypatch.setattr(consensus, "run_worker", lambda *a, **k: None)
+    consensus.run(project)
+    assert not consensus.pending(project)  # done for this recognition, even when nothing changed

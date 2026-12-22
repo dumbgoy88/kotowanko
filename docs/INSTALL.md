@@ -5,7 +5,8 @@ The source install gives you both the desktop app and CLI. The
 same external workers and models for automatic subtitles.
 
 For English subtitles follow all steps, skipping optional Whisper weights
-unless you want the editor's Accurate preset. For Japanese alone skip the
+unless you want the Accurate preset or the automatic recheck (it also needs the
+anime-whisper pack: `kotowanko models install anime-whisper`). For Japanese alone skip the
 translator. To review imported subtitles you can start after step 2.
 
 ## 1. Install system tools

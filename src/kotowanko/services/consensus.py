@@ -1,4 +1,7 @@
-"""Consensus recognition (opt-in, slow): every line heard by three recognisers, the agreed version kept.
+"""Consensus recognition (slow): lines heard by three recognisers, the agreed version kept.
+
+Runs on its own after a ReazonSpeech recognition and its second listen when the anime-whisper pack is installed
+(``pending``): accuracy over speed. "Recheck all" in the editor and ``kotowanko consensus`` run it by hand.
 
 No recogniser beat ReazonSpeech alone on anime, but they err differently: per line, the version whose kana
 are closest to the other two (the medoid; ties keep ReazonSpeech) misheard fewer sounds. Measured with
@@ -76,6 +79,24 @@ def available() -> tuple[bool, str]:
     return True, ""
 
 
+def pending(project: Path) -> bool:
+    """True when the latest recognition was ReazonSpeech (the first hearing this was measured with) and the
+    automatic recheck has not run on it yet. Whisper-first recognition (the editor's "accurate") would be
+    judged by the same Whisper twice."""
+    from .second_listen import _recognitions
+    with Project.open(project) as proj:
+        runs = _recognitions(proj)
+        return bool(runs) and runs[-1]["engine"] == "reazonspeech-k2" and proj.get_meta("consensus_run") != runs[-1]["id"]
+
+
+def _mark_done(project: Path) -> None:
+    from .second_listen import _recognitions
+    with Project.open(project) as proj:
+        runs = _recognitions(proj)
+        if runs:
+            proj.set_meta("consensus_run", runs[-1]["id"])
+
+
 def slow_half(lines: list) -> list:
     """The lines with the fewest kana per second (at or below the median): where ReazonSpeech dropped or
     misheard sounds. On eight caption-referenced episodes, rechecking only these lowered kana CER more than
@@ -109,6 +130,7 @@ def run(project: Path, progress: ProgressFn | None = None, cancel: threading.Eve
     res = ConsensusResult(Path(project), len(lines), 0, 0.0, ["ReazonSpeech (first recognition)",
                                                              "anime-whisper", "Whisper large-v3"])
     if not lines:
+        _mark_done(project)
         res.elapsed_s = round(time.monotonic() - t0, 1)
         return res
     fw = engines.engine("faster-whisper")
@@ -171,6 +193,7 @@ def run(project: Path, progress: ProgressFn | None = None, cancel: threading.Eve
                 g.update(seg, before)
                 res.changed += 1
                 res.details.append({"at": round(float(seg.start), 2), "text": seg.text_ja, "was": before["text_ja"]})
+    _mark_done(project)
     res.elapsed_s = round(time.monotonic() - t0, 1)
     progress(1.0, "done")
     return res

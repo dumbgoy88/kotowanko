@@ -9,8 +9,10 @@ Owns: `asr/` (engine/model discovery, `runner.py`, `presets.py`, heuristic `flag
 ## How it fits
 - Engines are the user's existing venvs from config `workers` (`~/.venvs/whisper`, `~/.venvs/reazonspeech`);
   nothing here downloads. `runner.run_worker` starts a worker with the request on stdin, JSON events back.
-- Presets: one-step subtitles use ReazonSpeech (`presets.SUBTITLE_PRESET`: better starts, 6× faster); the
-  editor's "accurate" is Whisper large-v3 (its word confidence drives the review flags). Lyrics preset:
+- Presets: the editor and one-step subtitles both use ReazonSpeech (`DEFAULT_PRESET`, `SUBTITLE_PRESET`:
+  fewer missed lines on anime, better starts, 6× faster; the user chose accuracy over Whisper's word-confidence
+  flags). After it: second listen, then the consensus recheck (`consensus.pending`) when anime-whisper is
+  installed. "accurate" (Whisper large-v3) stays a choice. Lyrics preset:
   vocals first (`audio_variant: vocals`). `reazon` separates voices first too when the Spleeter pack is
   installed (`prefer_vocals`, VAD 0.3 on vocals; never RoFormer); `audio_variant="plain"` turns it off.
 - A run stores its settings and the exact audio it heard (`runs.audio_json`, a cache path); raw segments are

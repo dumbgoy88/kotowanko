@@ -114,8 +114,9 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
         self.preset_combo.setCurrentIndex(self.preset_combo.findData(presets.DEFAULT_PRESET))
         self.prompt_edit = QLineEdit()
         self.prompt_edit.setPlaceholderText("Hints: names, terms (optional)")
-        self.prompt_edit.setToolTip("Passed to Whisper as an initial prompt. Hints can bias recognition; "
-                                    "review lines that match hints closely.")
+        self.prompt_edit.setToolTip("Names and terms, separated by commas. ReazonSpeech favours them as hotwords "
+                                    "(a line that would change beyond the names keeps its first hearing); Whisper "
+                                    "presets read them as a prompt. Review lines that match hints closely.")
         self.run_btn = QPushButton("Recognise")
         self.run_btn.setObjectName("primary")
         self.run_btn.clicked.connect(lambda: self.start_transcription())

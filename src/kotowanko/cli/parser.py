@@ -386,6 +386,9 @@ def build_parser() -> argparse.ArgumentParser:
         a.add_argument("--overwrite", action="store_true", help="replace existing subtitle files")
         a.add_argument("--redo-recognition", action="store_true",
                        help="recognise again even if a project exists (edited lines are still kept)")
+        a.add_argument("--no-consensus", action="store_true",
+                       help="skip the automatic recheck of the slower half of the lines (anime-whisper + Whisper "
+                            "large-v3; about 15 min an episode on the CPU, runs only when that pack is installed)")
         a.add_argument("--names", default="auto", choices=["auto", "use", "off"],
                        help="series name glossary: auto = build from all episodes and use (default)")
         a.add_argument("--polish", metavar="REVIEWER",

@@ -41,6 +41,9 @@ class SubtitleJob:
     context_lines: int = 20
     names: str = "auto"  # series name glossary: auto | use | off
     second_listen: bool = True  # catch missed speech and English after recognition
+    # recheck the slower half of the lines with anime-whisper and Whisper large-v3 (services/consensus.py) when
+    # that pack is installed: about a quarter of an hour an episode on the CPU, fewer misheard sounds
+    consensus: bool = True
     theme_songs: bool = True  # opening/ending (audio shared with sibling episodes): ♪, not translated
     # polish the translation with a second-pass reviewer (services/review.py): "" off, "claude", "codex"
     # (both send lines to a hosted service: only ever set from an explicit user choice) or "local:<model id>"
@@ -229,6 +232,17 @@ def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
             res.timings["second_listen_s"] = round(time.monotonic() - t2, 1)
             res.backend["second_listen"] = {k: getattr(sl, k) for k in ("added", "replaced", "english", "skipped_noise",
                                                                         "sweep_added")}
+    if job.consensus:
+        from . import consensus
+        project = _project_path(job)
+        ok, why = consensus.available()
+        if not ok:
+            res.backend["consensus"] = {"skipped": why}
+        elif project.exists() and consensus.pending(project):
+            t3 = time.monotonic()
+            cr = consensus.run(project, progress=lambda f, s: progress(0.68 + 0.02 * f, f"recheck: {s}"), cancel=cancel)
+            res.timings["consensus_s"] = round(time.monotonic() - t3, 1)
+            res.backend["consensus"] = {"lines": cr.lines, "changed": cr.changed, "skipped_agreed": cr.skipped_agreed}
     if needs_translation and job.theme_songs:
         from . import theme_songs
         t4 = time.monotonic()
