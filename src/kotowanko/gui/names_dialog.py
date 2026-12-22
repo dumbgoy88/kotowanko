@@ -155,8 +155,11 @@ class NamesDialog(QDialog):
 
     def _fill(self, g: G.Glossary) -> None:
         self._loading = True
+        has_cast = any(e.origin == "online" for e in g.entries)
         self.series_label.setText(f"<b>{self.series}</b> · {len(g.enabled())} in use · "
-                                  f"{len(g.projects)} episode(s) scanned")
+                                  f"{len(g.projects)} episode(s) scanned"
+                                  + ("" if has_cast else " · <i>tip: Look up cast online: it is what fixes main "
+                                     "characters' names the recogniser mishears</i>"))
         self.table.setRowCount(len(g.entries))
         for r, e in enumerate(g.entries):
             use = QTableWidgetItem()

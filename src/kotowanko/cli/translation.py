@@ -311,9 +311,12 @@ def cmd_names(args) -> int:
                     G.set_series(proj, args.series)
         rk = None if args.romanize_kanji is None else args.romanize_kanji == "on"
         g = G.build(series, projects, romanize_kanji=rk)
+        tip = "" if any(e.origin == "online" for e in g.entries) else (
+            "\ntip: `kotowanko names lookup` (anime, online: sends the title to AniList) is what fixes main "
+            "characters' names the recogniser mishears")
         _print(args, g.to_json(), f"{series}: {len(g.enabled())} name(s) in use, {len(g.entries)} listed "
                                   f"from {len(g.projects)} episode(s) → {G.glossary_path(series)}\n"
-                                  + "\n".join(_entry_line(e) for e in g.entries))
+                                  + "\n".join(_entry_line(e) for e in g.entries) + tip)
         return EXIT_OK
     if act == "series":
         with Project.open(Path(args.project)) as proj:
