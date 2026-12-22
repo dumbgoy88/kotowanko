@@ -43,6 +43,12 @@ on-screen chrF rose on 7 of 8 and held on the eighth, mean 32.9 → 33.5; dialog
 subtitle and nothing of ours, worst episode 16% → 8% (on-screen 30.7 → 32.6), others unchanged or down 1–3
 points. The sweep added 1–20 lines an episode.
 
+**Name rules in translation** (the same projects, every machine line retranslated by PLaMo with the old and the
+new automatic name rules; glossaries rebuilt from each episode alone): on-screen chrF unchanged (every episode
+within 0.2). Uses of a known-wrong name spelling in the English (from the judged entries) 107 → 98, right
+ones 199 → 199. Most of the rest is a lead misheard as an ordinary word with くん, which PLaMo romanises with
+or without a glossary (35 uses in one episode): only recognition fixes that (cast hotwords, above).
+
 **Where the 458 still-missed caption cues are**: 224 have a line of ours over them that was heard too badly
 to match (consensus recognition helps there, below); 146 lie in sweep windows whose two hearings did not
 agree (mostly sighs and vocalisations: anime-whisper as a third hearing recovered 7, not shipped); 26 in
