@@ -9,7 +9,6 @@ not facts. A speaker you set yourself is never replaced.
 from __future__ import annotations
 
 import json
-
 import threading
 import time
 from collections import Counter
