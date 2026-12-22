@@ -12,7 +12,8 @@
 - **Recheck all lines** (editor button, `kotowanko consensus PROJECT`; optional `anime-whisper` pack, 1.4 GB,
   MIT): every line is heard by two more recognisers and the version they agree on is kept, flagged for
   review. On eight anime episodes against Japanese captions, misheard sounds fell on every one (e.g. 28% → 24%)
-  and missed lines 458 → 410. It rechecks the slower half of the lines (fewest sounds for their length), which
+  and missed lines 458 → 410; on eight fansub-referenced episodes the translated subtitles scored higher on
+  four and the same on four. It rechecks the slower half of the lines (fewest sounds for their length), which
   measured better than rechecking all of them; about a quarter of an hour an episode, so never automatic.
 - **Misheard names** (Names window, `kotowanko names suggest`): names recognition wrote differently from the
   looked-up cast (クロカネ for 黒鉄) are suggested for you to accept; accepted ones are translated as the

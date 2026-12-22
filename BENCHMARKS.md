@@ -100,7 +100,9 @@ Lower on all eight; missed cues 458 → 411; lines away from captions unchanged.
 the slower half of the lines (kana per second at or below the episode's median; chosen on these same
 episodes among five cut-offs), pooled kana CER 20.1% instead
 of 20.5% and missed cues 410 instead of 411, better or equal on six episodes: the shipped default (half the
-cost); `--all` rechecks every line. `--fast` packs several lines into each 30 s window for Whisper large-v3 (split back
+cost); `--all` rechecks every line. What a viewer sees (the eight fansub episodes, consensus on the slower half, the
+changed lines retranslated by PLaMo): on-screen chrF up on four (+0.9 to +1.5), level on four (within 0.2),
+mean 33.4 → 34.0; the 30 s window score up on all eight. 12–17 min an episode. `--fast` packs several lines into each 30 s window for Whisper large-v3 (split back
 by its timestamps; worse alone, 7.6 → 13.6% on one episode, as the tie-breaker close): on three episodes 24.0 /
 6.7 / 20.5% instead of 23.6 / 7.2 / 18.7%, in about a third of the time (E 106 s, B 533 s, A1 310 s). The longer cues still missed inside rejected sweep windows are mostly
 screams and laughter (ぎゃああああ, アハハハ). 17–43 min an episode with
