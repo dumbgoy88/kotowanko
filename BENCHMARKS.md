@@ -56,6 +56,12 @@ Qwen3-ASR-1.7B 25.3% (21.5% on the full mix). No recogniser beats ReazonSpeech a
 hypothesis closest to the other two (medoid) gives 14.7% (ReazonSpeech + anime-whisper + Whisper) or 15.3%
 (with Qwen3-ASR); best-of-three oracle 11.2%. Not shipped (cost: Whisper large-v3 > 2 CPU-hours for these cues).
 
+**The editor's "accurate" preset** (Whisper large-v3 on the whole episode, no voice separation) on two of
+these episodes, with its `hallucination_silence_threshold` of 2.0 / without it: E 43.0 / 40.1% kana CER,
+23 / 21 of 72 cues missed; C1 37.0 / 36.9%, 146 / 149 of 399 missed. The threshold makes no clear difference
+here (kept). Against vocals-first ReazonSpeech after second listen on the same episodes (E 29.1%, 8 missed;
+C1 20.1%, 68 missed), Whisper on the full mix is far worse on anime: the editor default deserves a rethink.
+
 **Voice detectors** (share of caption dialogue time inside detected speech / detected seconds outside any
 caption): Silero on the mix 0.4: 59.0% / 172 s; on the vocals 0.3 (shipped): 74.0% / 343 s; vocals 0.15:
 83.5% / 687 s; TEN VAD on the vocals 0.75: 82.9% / 389 s (licence has extra conditions; not shipped).

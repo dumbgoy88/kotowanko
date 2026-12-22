@@ -36,6 +36,8 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
    name suggestions in **Names…** (kana distance from misheard names to the cast, 88% precision measured).
 3. Wordplay notes for the viewer (user's idea). Dictionary prototype `scratch/tq/wordplay.py` (4 right notes on
    6 episodes). The rest needs a model reading the scene; local LLMs measured unhelpful (Gemma 4, Qwen3-30B).
-4. Put the on-screen score into `kotowanko evaluate`; reconsider the editor default (Whisper "accurate" vs
-   vocals-first ReazonSpeech) — ask the user. Test "accurate" without `hallucination_silence_threshold`.
+4. Put the on-screen score into `kotowanko evaluate`. Editor default: "accurate" (Whisper on the full mix)
+   missed 146 of 399 caption cues on one anime episode where vocals-first ReazonSpeech + second listen
+   missed 68 (BENCHMARKS.md) — ask the user whether the editor should default to it too (word confidence
+   flags would be lost). `hallucination_silence_threshold`: measured, no clear effect.
 5. Flatpak build (needs the Freedesktop 25.08 SDK); "Try harder" on a real degraded TV capture; GUI polish.
