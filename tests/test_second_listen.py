@@ -174,10 +174,14 @@ def test_vocals_first_recognition_is_heard_on_the_vocals(project, audio, tmp_pat
     monkeypatch.setattr(variants, "available", lambda v: True)
     monkeypatch.setattr(variants, "extract_variant", lambda *a, **k: vocals if a[4] == "vocals" else None)
     monkeypatch.setattr(probe, "probe", lambda path: SimpleNamespace(stream=lambda i: i))
-    with Project.open(path) as p:
-        _, _, (_, heard) = sl.find_targets(p)
-    assert heard is vocals
-    assert audio.vad == [(vocals, sl.VOCALS_VAD)]
+    from kotowanko.services import speech_models
+    for installed, settings in ((False, sl.VOCALS_VAD), (True, sl.TEN_VOCALS_VAD)):  # TEN when its pack is there
+        monkeypatch.setattr(speech_models, "installed", lambda pack, on=installed: on and pack == "ten-vad")
+        audio.vad.clear()
+        with Project.open(path) as p:
+            _, _, (_, heard) = sl.find_targets(p)
+        assert heard is vocals
+        assert audio.vad == [(vocals, settings)]
 
 
 def _flagged(line):

@@ -35,6 +35,9 @@ Owns: `asr/` (engine/model discovery, `runner.py`, `presets.py`, heuristic `flag
   hearing alone "heard" words in 25% of music/effects clips. Don't lower Silero thresholds further.
 - 5.1 sources: the centre channel (`channel_mode="auto"`) beats the downmix on every measured title.
   Second listen and diarization use the channel the run used (`runs.audio_json`).
+- TEN VAD (pack `ten-vad`, sherpa-onnx's copy with metadata; the upstream onnx is refused) finds second listen's
+  gaps on vocals when installed (`second_listen.gap_detector`): 458 → 423 missed cues. Not for the first pass:
+  fewer misses there but kana CER +3 to +7 points (long regions). `run_vad` takes `detector: "ten"`.
 - Spleeter separates in 2-minute pieces (`sherpa_tools_worker.separate_in_chunks`): the whole of a film at
   once took ~18 GB and was OOM-killed.
 - Hotwords (series names) bias ReazonSpeech via modified beam search; measured in BENCHMARKS.md. Biasing

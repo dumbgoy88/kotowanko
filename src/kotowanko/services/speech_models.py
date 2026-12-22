@@ -82,6 +82,17 @@ PACKS: dict[str, dict] = {
                            href="https://huggingface.co/audiojs/mel-roformer/resolve/main/mel-roformer.fp16.onnx"),
         },
     },
+    "ten-vad": {
+        "title": "TEN VAD (voice detection)",
+        "purpose": "A voice detector for second listen: on the separated voices it finds missed speech better than "
+                   "the bundled Silero. On eight anime episodes, missed lines 458 → 423 and fewer misheard sounds.",
+        "license": "Apache-2.0 with extra conditions from Agora (TEN-framework/ten-vad): not to be deployed in a way "
+                   "that competes with Agora's offerings; for your own application and its direct users. "
+                   "\"Powered by ten-vad\". Kotowanko does not ship it: you download it here.",
+        "host": "github.com/k2-fsa/sherpa-onnx (asr-models release: TEN's model with sherpa-onnx metadata)",
+        "assets": {"model": Asset("asr-models", "ten-vad.onnx", 332211,
+                                  "718cb7eef47e3cf5ddbe7e967a7503f46b8b469c0706872f494dfa921b486206")},
+    },
     "anime-whisper": {
         "title": "anime-whisper (consensus recognition)",
         "purpose": "A Whisper model fine-tuned on anime and game voices. `kotowanko consensus` hears every line with "

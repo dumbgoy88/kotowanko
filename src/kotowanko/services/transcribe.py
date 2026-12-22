@@ -261,7 +261,8 @@ def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAu
 
 def run_vad(audio: ExtractedAudio, vad_parameters: dict, cfg: dict | None = None,
             cancel: threading.Event | None = None, threads: int | None = None) -> list[list[int]]:
-    """Silero VAD (bundled with faster-whisper) -> speech spans in samples, cached."""
+    """Speech spans in samples, cached: Silero VAD (bundled with faster-whisper), or TEN VAD (optional pack, run
+    by sherpa-onnx) when ``vad_parameters["detector"] == "ten"``; Silero's parameter names are used for both."""
     key = json.dumps(vad_parameters, sort_keys=True)
     import hashlib
     cache = audio.path.with_suffix(f".vad-{hashlib.sha256(key.encode()).hexdigest()[:10]}.json")
@@ -269,6 +270,10 @@ def run_vad(audio: ExtractedAudio, vad_parameters: dict, cfg: dict | None = None
         data = json.loads(cache.read_text())
         if data.get("key") == key:
             return data["spans"]
+    if vad_parameters.get("detector") == "ten":
+        spans = _ten_vad(audio, vad_parameters, cancel)
+        cache.write_text(json.dumps({"key": key, "spans": spans}))
+        return spans
     fw = engines.engine("faster-whisper", cfg)
     if not fw.available:
         raise RuntimeError("Silero VAD needs the faster-whisper worker environment")
@@ -281,6 +286,22 @@ def run_vad(audio: ExtractedAudio, vad_parameters: dict, cfg: dict | None = None
     run_worker(fw.python, fw.worker, {"mode": "vad", "audio": str(audio.path),
                                       "vad_parameters": vad_parameters}, on_event, cancel, threads=threads)
     cache.write_text(json.dumps({"key": key, "spans": spans}))
+    return spans
+
+
+def _ten_vad(audio: ExtractedAudio, p: dict, cancel=None) -> list[list[int]]:
+    from . import speech_models
+    from .diarize import WORKER, tools_python
+    spans: list = []
+
+    def on_event(ev):
+        if ev.get("event") == "vad":
+            spans.extend(ev["spans"])
+    run_worker(tools_python(), str(WORKER), {
+        "mode": "ten_vad", "audio": str(audio.path), "model": str(speech_models.model_paths("ten-vad")["model"]),
+        "threshold": p.get("threshold", 0.5), "min_silence_ms": p.get("min_silence_duration_ms", 400),
+        "min_speech_ms": p.get("min_speech_duration_ms", 250), "speech_pad_ms": p.get("speech_pad_ms", 200),
+        "max_speech_s": p.get("max_speech_duration_s", 20)}, on_event, cancel, threads=1)
     return spans
 
 

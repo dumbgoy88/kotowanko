@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **TEN VAD add-on** (`kotowanko models install ten-vad`, 324 KiB; Models page → Data packs): a voice detector
+  that, used by second listen in place of Silero, found more missed speech and wrote less junk beside existing
+  lines. On eight anime episodes against Japanese captions: missed lines 458 → 423, misheard sounds lower on
+  seven of eight (pooled 22.6% → 21.1%). Its license adds Agora's conditions to Apache-2.0, so Kotowanko does not
+  ship it; the pack shows them before downloading.
 - **The editor recognises with ReazonSpeech, voices first**, like one-step subtitles: on an anime episode the
   old default (Whisper on the full mix, "Accurate") left 146 of 399 caption lines without a subtitle against
   68. Second listen and the recheck flag doubtful lines in place of Whisper's word confidence; Accurate is still

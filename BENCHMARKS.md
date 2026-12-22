@@ -112,8 +112,24 @@ Whisper large-v3-turbo is no faster here: each short line is padded to Whisper's
 
 **Voice detectors** (share of caption dialogue time inside detected speech / detected seconds outside any
 caption): Silero on the mix 0.4: 59.0% / 172 s; on the vocals 0.3 (shipped): 74.0% / 343 s; vocals 0.15:
-83.5% / 687 s; TEN VAD on the vocals 0.75: 82.9% / 389 s (licence has extra conditions; not shipped).
-Stereo input to Spleeter and a 400 ms pad: no gain.
+83.5% / 687 s; TEN VAD on the vocals 0.75: 82.9% / 389 s. Stereo input to Spleeter and a 400 ms pad: no gain.
+
+**TEN VAD** (optional pack `ten-vad`, Apache-2.0 with Agora's extra conditions; run by sherpa-onnx), end to end
+from the same first pass, mix channel, against the shipped second listen (Silero 0.15 on the vocals):
+
+| | A1 | A2 | B | C1 | C2 | D | E | F | Total |
+|---|---|---|---|---|---|---|---|---|---|
+| Missed cues, Silero 0.15 | 37 | 25 | 25 | 68 | 123 | 97 | 8 | 75 | 458 |
+| TEN 0.5 finds second listen's gaps | 36 | 25 | 23 | 60 | 122 | 76 | 7 | 74 | **423** |
+| Kana CER, Silero → TEN | 22.4 → 21.3 | 20.2 → 18.8 | 8.3 → 6.2 | 20.1 → 18.8 | 26.2 → 26.2 | 29.6 → 26.3 | 29.1 → 28.3 | 28.2 → 26.7 | 22.6 → 21.1 |
+
+Lower or equal everywhere. TEN's tighter speech edges leave fewer slivers beside lines that are already there:
+second listen added 13 lines on B instead of 44, yet missed fewer cues. Lines away from captions 13 → 18;
+the five new ones are breaths and fillers (はあ, フッ) and two real uncaptioned words. TEN at 0.65 (first five
+episodes) missed more than at 0.5 (39/26/25/69 against 36/25/23/60); 0.35 (A1) more again with a higher CER. As the
+**first** pass's detector (0.75, replacing Silero 0.3) it missed fewer cues (A1 37 → 31, A2 25 → 23) but kana CER rose
+(22.4 → 29.1%, 20.2 → 23.3%): its longer regions cut sentences badly, so the first pass keeps Silero.
+Second listen uses TEN when the pack is installed.
 
 **Names** (eight fansub episodes, 224 switched-on automatic entries judged by hand): 31% right before; copies
 of one episode counted once, numbers/laughs/cut-off syllables dropped, doubtful kinds listed but off, possessive

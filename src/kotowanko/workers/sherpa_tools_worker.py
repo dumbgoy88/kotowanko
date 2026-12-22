@@ -6,6 +6,8 @@ Runs in the ReazonSpeech environment (which has sherpa-onnx). Requests (JSON on 
   {"mode": "denoise", "audio": wav16k, "model": path, "kind": "gtcrn"|"dpdfnet", "out": wav}
   {"mode": "separate", "audio": wav (any rate, mono/stereo), "vocals": path, "accompaniment": path,
    "out_vocals": wav, "out_accompaniment": wav|null, "threads": 8}
+  {"mode": "ten_vad", "audio": wav16k, "model": ten-vad.onnx, "threshold": 0.5, "min_silence_ms": 400,
+   "min_speech_ms": 250, "speech_pad_ms": 200, "max_speech_s": 20} -> {"event": "vad", "spans": [[a, b], ...]}
 """
 
 import os
@@ -179,9 +181,56 @@ def separate(req):
          usage=_proto.usage())
 
 
+def pad_and_merge(spans, pad, total):
+    """Pad each [start, end) sample span and merge the ones that then touch (as Silero's speech_pad does)."""
+    out = []
+    for a, b in sorted(spans):
+        a, b = max(0, a - pad), min(total, b + pad)
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def ten_vad(req):
+    """TEN VAD (optional pack; its own license) through sherpa-onnx: speech spans in samples."""
+    import sherpa_onnx
+    audio, sr = _proto.read_wav_mono16k(req["audio"])
+    cfg = sherpa_onnx.VadModelConfig()
+    cfg.ten_vad.model = req["model"]
+    cfg.ten_vad.threshold = float(req.get("threshold", 0.5))
+    cfg.ten_vad.min_silence_duration = float(req.get("min_silence_ms", 400)) / 1000
+    cfg.ten_vad.min_speech_duration = float(req.get("min_speech_ms", 250)) / 1000
+    cfg.ten_vad.max_speech_duration = float(req.get("max_speech_s", 20))
+    cfg.sample_rate = sr
+    cfg.num_threads = 1
+    window = cfg.ten_vad.window_size
+    vad = sherpa_onnx.VoiceActivityDetector(cfg, buffer_size_in_seconds=float(req.get("max_speech_s", 20)) * 3)
+    spans = []
+
+    def drain():
+        while not vad.empty():
+            seg = vad.front
+            spans.append([int(seg.start), int(seg.start) + len(seg.samples)])
+            vad.pop()
+    step = window * 400  # about 6 s at a time
+    for i in range(0, len(audio), step):
+        chunk = audio[i:i + step]
+        for j in range(0, len(chunk), window):
+            vad.accept_waveform(chunk[j:j + window])
+        drain()
+        emit("progress", fraction=min(1.0, (i + step) / max(1, len(audio))))
+    vad.flush()
+    drain()
+    pad = int(float(req.get("speech_pad_ms", 200)) / 1000 * sr)
+    emit("vad", sample_rate=sr, spans=pad_and_merge(spans, pad, len(audio)))
+    emit("done", usage=_proto.usage(), model_version=f"ten-vad / sherpa-onnx {sherpa_onnx.__version__}")
+
+
 def main(req):
     mode = req.get("mode")
-    {"diarize": diarize, "denoise": denoise, "separate": separate}[mode](req)
+    {"diarize": diarize, "denoise": denoise, "separate": separate, "ten_vad": ten_vad}[mode](req)
 
 
 if __name__ == "__main__":

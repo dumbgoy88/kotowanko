@@ -140,3 +140,31 @@ def test_separation_in_chunks_is_seamless(monkeypatch):
     vocals, rest = (np.concatenate(o, axis=1) for o in out)
     assert vocals.shape == (2, n) and np.allclose(vocals, x, atol=1e-6) and np.allclose(rest, -x, atol=1e-6)
     assert max(sizes) <= 125 and len(sizes) == 11  # never the whole track at once
+
+
+def test_ten_vad_spans_are_padded_and_merged(monkeypatch, tmp_path):
+    import runpy
+    import sys
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from kotowanko.services import speech_models, transcribe
+    monkeypatch.setitem(sys.modules, "_proto", SimpleNamespace(emit=lambda *a, **k: None, usage=lambda: {}))
+    worker = Path(__file__).parents[1] / "src/kotowanko/workers/sherpa_tools_worker.py"
+    merge = runpy.run_path(str(worker))["pad_and_merge"]
+    assert merge([[500, 900], [100, 300], [1000, 1200]], 50, 1220) == [[50, 350], [450, 1220]]
+    # run_vad hands a "ten" request to the tools worker, with Silero's parameter names translated, and caches it
+    requests = []
+
+    def fake(python, script, request, emit, cancel, **kw):
+        requests.append(request)
+        emit({"event": "vad", "spans": [[0, 16000]]})
+    monkeypatch.setattr(transcribe, "run_worker", fake)
+    monkeypatch.setattr("kotowanko.services.diarize.tools_python", lambda: "py")
+    monkeypatch.setattr(speech_models, "model_paths", lambda pack: {"model": tmp_path / f"{pack}.onnx"})
+    audio = SimpleNamespace(path=tmp_path / "a.wav")
+    params = {"detector": "ten", "threshold": 0.6, "min_silence_duration_ms": 300}
+    assert transcribe.run_vad(audio, params) == [[0, 16000]]
+    assert transcribe.run_vad(audio, params) == [[0, 16000]] and len(requests) == 1  # cached
+    assert requests[0]["mode"] == "ten_vad" and requests[0]["threshold"] == 0.6 and requests[0]["min_silence_ms"] == 300
+    assert requests[0]["model"].endswith("ten-vad.onnx")

@@ -26,8 +26,12 @@ class Pack:
     install: Callable[[ProgressFn | None, threading.Event | None], object]
 
     def describe(self) -> str:
-        return (f"{self.title}\n{self.purpose}\n\nSource: {self.source}\nDownload: about {self.download_mib:.0f} MiB · "
-                f"on disk about {self.disk_mib:.0f} MiB\nLicense: {self.license}")
+        return (f"{self.title}\n{self.purpose}\n\nSource: {self.source}\nDownload: about {_size(self.download_mib)} · "
+                f"on disk about {_size(self.disk_mib)}\nLicense: {self.license}")
+
+
+def _size(mib: float) -> str:
+    return f"{mib:.0f} MiB" if mib >= 1 else f"{mib * 1024:.0f} KiB"
 
 
 def _unidic_installed() -> bool:

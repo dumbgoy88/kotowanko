@@ -128,6 +128,19 @@ Expect `reazon:k2-v2` and whichever of `fw:large-v3` and `fw:small` you chose.
 Extra `model_dirs` are for CTranslate2 directories containing `model.bin`
 and `config.json`. Use the hub cache layout for ReazonSpeech.
 
+**Optional, for anime accuracy**: each pack shows its source, size and license
+before it downloads.
+
+```fish
+kotowanko models install separation    # voices apart from music first (Spleeter)
+kotowanko models install anime-whisper # the automatic recheck, with large-v3 (1.4 GiB, MIT)
+kotowanko models install ten-vad       # second listen's voice detector (324 KiB)
+```
+
+TEN VAD is Apache-2.0 with extra conditions from Agora (not to be used to
+compete with Agora's offerings). Kotowanko does not ship it, and uses it only
+when you install it. Powered by ten-vad.
+
 ## 5. Enable readings and name discovery
 
 The first command previews the download and can exit with code 2 while

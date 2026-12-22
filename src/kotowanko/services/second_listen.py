@@ -49,6 +49,17 @@ SENSITIVE_VAD = {"threshold": 0.25, "min_silence_duration_ms": 200, "speech_pad_
 # On separated vocals (anime: recognition heard the vocals) the detector must be far more sensitive: at 0.25 it
 # still missed whole sentences in high-pitched cartoon voices that ReazonSpeech heard perfectly well.
 VOCALS_VAD = dict(SENSITIVE_VAD, threshold=0.15)
+# TEN VAD (optional pack, its own license) in its place when installed: on eight caption-referenced anime episodes
+# it found more of the missed speech with no more false lines (BENCHMARKS.md "TEN VAD").
+TEN_VOCALS_VAD = dict(SENSITIVE_VAD, detector="ten", threshold=0.5)
+
+
+def gap_detector(vocals: bool) -> dict:
+    """Voice detector settings for finding gaps: TEN on separated vocals when its pack is installed."""
+    if not vocals:
+        return SENSITIVE_VAD
+    from . import speech_models
+    return TEN_VOCALS_VAD if speech_models.installed("ten-vad") else VOCALS_VAD
 MIN_GAP = 0.5  # seconds of detected speech no line covers
 WHISPER_GAP = 1.0  # shorter gaps ReazonSpeech heard nothing real in are not a spoken English sentence
 DUPLICATE = 0.6  # share of a heard gap already in a neighbouring line (that line's timing was just short)
@@ -401,8 +412,7 @@ def find_targets(proj: Project, source_id: str | None = None, cancel=None) -> tu
     sr, o = audio.sample_rate, float(audio.origin)
     segs = [s for s in proj.segments(src["id"]) if not s.formatting.get("untimed")]
     lines = [(float(s.start), float(s.end)) for s in segs]
-    spans = [(o + a / sr, o + b / sr) for a, b in run_vad(audio, VOCALS_VAD if vocals else SENSITIVE_VAD,
-                                                          cancel=cancel)]
+    spans = [(o + a / sr, o + b / sr) for a, b in run_vad(audio, gap_detector(vocals), cancel=cancel)]
     ranges = heard_ranges(proj, src["id"])
     spans = [(max(a, lo), min(b, hi)) for a, b in spans for lo, hi in ranges if b > lo and a < hi]
     gaps = [(x, y) for a, b in spans for x, y in _uncovered(a, b, lines) if y - x >= MIN_GAP]
@@ -475,7 +485,8 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
     if not gaps and not thin_spans and (mix is None or not rz.available):
         with Project.open(project) as proj:
             proj.set_meta("second_listen_log", {"run": _latest_run_id(proj, src["id"]), "source": src["id"],
-                                                "vocals": mix is not None, "gaps": [], "thin": [], "sweep": []})
+                                                "vocals": mix is not None, "gaps": [], "thin": [], "sweep": [],
+                                                "detector": gap_detector(mix is not None).get("detector", "silero")})
         _mark_done(project)
         res.elapsed_s = round(time.monotonic() - t0, 1)
         progress(1.0, "nothing missed")
@@ -576,7 +587,8 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
     # what happened to every stretch listened to, for `kotowanko diagnose` ("why is this sentence missing?")
     with Project.open(project) as proj:
         run_id = _latest_run_id(proj, src["id"])
-    log: dict = {"run": run_id, "source": src["id"], "vocals": mix is not None, "gaps": [], "thin": [], "sweep": []}
+    log: dict = {"run": run_id, "source": src["id"], "vocals": mix is not None, "gaps": [], "thin": [], "sweep": [],
+                 "detector": gap_detector(mix is not None).get("detector", "silero")}
 
     def note(kind: str, a: float, b: float, outcome: str, **heard) -> None:
         log[kind].append({"a": round(a, 2), "b": round(b, 2), "outcome": outcome,
