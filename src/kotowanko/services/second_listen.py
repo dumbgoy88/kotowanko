@@ -289,16 +289,31 @@ def _db(x) -> float:
     return float(10 * np.log10(1e-12 + np.mean(x * x))) if len(x) else -120.0
 
 
+def speech_floor(pcm, sr: int, lines: list[tuple[float, float]]) -> float | None:
+    """Level (dB) of the quietest fifth of the lines: quieter audio is not taken for speech."""
+    import numpy as np
+    levels = [_db(pcm[int(a * sr):int(b * sr)]) for a, b in lines if b - a > 0.05]
+    return float(np.percentile(levels, SWEEP_FLOOR_PERCENTILE)) if levels else None
+
+
+def voiced_span(pcm, sr: int, a: float, b: float, floor: float) -> tuple[float, float] | None:
+    """First and last 0.1 s frame in [a, b] (seconds in ``pcm``) as loud as ``floor``: where the voice is.
+    ReazonSpeech placed the first word of a swept line 3 s early, over silent vocals."""
+    frame = int(0.1 * sr)
+    loud = [t for t in range(int(a * sr), max(int(a * sr), int(b * sr) - frame + 1), frame)
+            if _db(pcm[t:t + frame]) >= floor]
+    return (loud[0] / sr, (loud[-1] + frame) / sr) if loud else None
+
+
 def plan_sweep(pcm, sr: int, lines: list[tuple[float, float]],
                blocked: list[tuple[float, float]] = ()) -> list[tuple[float, float]]:
     """Windows (seconds from the start of ``pcm``) over the audio no line covers that is loud enough to be
     speech: 2–8 s, cut at the quietest 0.1 s, overlapping 0.5 s. ``lines`` are relative to ``pcm`` too;
     ``blocked`` stretches (outside what recognition covered) get no windows."""
     import numpy as np
-    levels = [_db(pcm[int(a * sr):int(b * sr)]) for a, b in lines if b - a > 0.05]
-    if not levels:
+    floor = speech_floor(pcm, sr, lines)
+    if floor is None:
         return []
-    floor = float(np.percentile(levels, SWEEP_FLOOR_PERCENTILE))
     margin, frame, half = int(SWEEP_MARGIN * sr), int(0.1 * sr), int(0.05 * sr)
     lo, hi, overlap = int(SWEEP_MIN * sr), int(SWEEP_MAX * sr), int(SWEEP_OVERLAP * sr)
     free = _uncovered(0, len(pcm), [(int(a * sr) - margin, int(b * sr) + margin) for a, b in lines]
@@ -491,6 +506,7 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
             by_target_r.setdefault(k, []).append(r)
     rtexts = ["".join(r[1] for r in by_target_r.get(k, []) if r[1]).strip() for k in range(len(gaps))]
     sweep_windows: list[tuple[float, float]] = []
+    voiced: list = []
     on_vocals: list = []
     on_mix: list = []
     if mix is not None and rz.available:
@@ -503,6 +519,8 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
         outside = [(min(o, lo - 1.0), lo)] + ([(hi, o + len(pcm) / psr + 1.0)] if hi < o + len(pcm) / psr else [])
         sweep_windows = plan_sweep(pcm, psr, [(a - o, b - o) for a, b in covered],
                                    [(a - o, b - o) for a, b in outside if b > a])
+        floor = speech_floor(pcm, psr, [(a - o, b - o) for a, b in lines_now])
+        voiced = [voiced_span(pcm, psr, a, b, floor) if floor is not None else None for a, b in sweep_windows]
         del pcm
         res.swept = len(sweep_windows)
         if sweep_windows:
@@ -632,7 +650,7 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
                 res.english += english
                 res.details.append({"at": round(a, 2), "text": wtext, "was": before["text_ja"]})
                 note("thin", a, b, "replaced", whisper=wtext)
-            for (a, b), (tv, _wv), (tm, wm) in zip(sweep_windows, on_vocals, on_mix):
+            for (a, b), (tv, _wv), (tm, wm), vs in zip(sweep_windows, on_vocals, on_mix, voiced):
                 why_not = sweep_rejects(tv, tm)
                 if why_not:
                     note("sweep", o + a, o + b, why_not, vocals=tv, mix=tm)
@@ -640,6 +658,8 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
                 start, end = o + a, o + b
                 if wm:  # where the words are, not the whole window
                     start, end = max(start, float(mix.origin) + wm[0] - 0.1), min(end, float(mix.origin) + wm[-1] + 0.6)
+                if vs:  # and where the separated voice is loud
+                    start, end = max(start, o + vs[0]), min(end, o + vs[1] + 0.2) if o + vs[1] + 0.2 > start else end
                 end = max(end, start + 0.5)
                 segs = proj.segments(src["id"])
                 if any(float(x.start) < end and float(x.end) > start for x in segs) or _repeats_neighbour(tm, start, end, segs):

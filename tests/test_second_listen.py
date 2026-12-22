@@ -517,3 +517,11 @@ def test_plan_sweep_skips_blocked_stretches(tmp_path):
     pcm, sr = sl._pcm(_tone_wav(tmp_path / "a.wav", 30, [(1, 3), (6, 9), (20, 25)]))
     assert any(a < 22 < b for a, b in sl.plan_sweep(pcm, sr, [(1, 3)]))
     assert not any(b > 15 for a, b in sl.plan_sweep(pcm, sr, [(1, 3)], blocked=[(15, 30)]))
+
+
+def test_voiced_span_finds_the_voice_in_a_window(tmp_path):
+    pcm, sr = sl._pcm(_tone_wav(tmp_path / "a.wav", 12, [(1, 2), (6, 8)]))
+    floor = sl.speech_floor(pcm, sr, [(1, 2)])
+    a, b = sl.voiced_span(pcm, sr, 3.0, 10.0, floor)
+    assert a == pytest.approx(6.0, abs=0.11) and b == pytest.approx(8.0, abs=0.11)
+    assert sl.voiced_span(pcm, sr, 3.0, 5.5, floor) is None
