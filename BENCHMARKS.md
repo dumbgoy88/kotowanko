@@ -79,6 +79,19 @@ these episodes, with its `hallucination_silence_threshold` of 2.0 / without it: 
 here (kept). Against vocals-first ReazonSpeech after second listen on the same episodes (E 29.1%, 8 missed;
 C1 20.1%, 68 missed), Whisper on the full mix is far worse on anime: the editor default deserves a rethink.
 
+**Consensus on our own lines** (`kotowanko consensus`, after the branch's second listen; each line ±0.3 s on
+the vocals heard by anime-whisper and Whisper large-v3, the medoid kept):
+
+| | A1 | A2 | B | C1 | C2 | D | E | F |
+|---|---|---|---|---|---|---|---|---|
+| Kana CER before → after | 22.4 → 18.2 | 20.2 → 17.3 | 8.3 → 7.7 | 20.1 → 18.8 | 26.2 → 25.4 | 29.6 → 27.7 | 29.1 → 24.6 | 28.2 → 24.1 |
+| Missed cues | 37 → 30 | 25 → 20 | 25 → 24 | 68 → 66 | 123 → 118 | 97 → 90 | 8 → 6 | 75 → 57 |
+
+Lower on all eight; missed cues 458 → 411; lines away from captions unchanged. 17–43 min an episode with
+12–16 threads (Whisper large-v3 heard every line then; it now skips the 35% where the first two agree).
+Whisper large-v3-turbo is no faster here: each short line is padded to Whisper's 30 s window and the encoder
+(the same size in turbo) dominates.
+
 **Voice detectors** (share of caption dialogue time inside detected speech / detected seconds outside any
 caption): Silero on the mix 0.4: 59.0% / 172 s; on the vocals 0.3 (shipped): 74.0% / 343 s; vocals 0.15:
 83.5% / 687 s; TEN VAD on the vocals 0.75: 82.9% / 389 s (licence has extra conditions; not shipped).
