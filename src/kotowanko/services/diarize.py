@@ -8,6 +8,8 @@ not facts. A speaker you set yourself is never replaced.
 
 from __future__ import annotations
 
+import json
+
 import threading
 import time
 from collections import Counter
@@ -59,7 +61,9 @@ def source_audio(proj: Project, source_id: str | None = None, progress: Progress
     info = probe(Path(src["path"]))
     runs = [r for r in proj.runs() if r["status"] == "done" and r["source_id"] == src["id"]]
     stream = info.stream(runs[-1]["stream_index"]) if runs else info.default_audio()
-    return src, extract_audio(info, stream, Fraction(0), None, progress=progress, cancel=cancel)
+    # the channel it heard too (the centre of 5.1 audio)
+    channel = (json.loads(runs[-1]["audio_json"] or "{}").get("channel_mode") if runs else None) or "mix"
+    return src, extract_audio(info, stream, Fraction(0), None, channel_mode=channel, progress=progress, cancel=cancel)
 
 
 def assign(segments: list[tuple[float, float]], clusters: list[tuple[float, float, int]]) -> list[int | None]:

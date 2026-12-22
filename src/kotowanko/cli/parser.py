@@ -12,6 +12,7 @@ from .data import cmd_dict, cmd_get_unidic, cmd_install_pack
 from .output import cmd_burn, cmd_export, cmd_mux, cmd_romanize
 from .recognition import (
     cmd_crosscheck,
+    cmd_diagnose,
     cmd_diarize,
     cmd_doctor,
     cmd_edit,
@@ -119,7 +120,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--stream", type=int, help="absolute audio stream index (see `probe`)")
     t.add_argument("--start", help="range start, e.g. 1:30 or 90.5")
     t.add_argument("--end", help="range end")
-    t.add_argument("--channel", default="mix", choices=["mix", "left", "right", "center", "mid", "side"])
+    t.add_argument("--channel", default="auto", choices=["auto", "mix", "left", "right", "center", "mid", "side"],
+                   help="auto: the centre channel of 5.1 audio (where the dialogue is), else the downmix")
     t.add_argument("--project", help="project file (.koto); default ~/.local/share/kotowanko/projects/")
     t.add_argument("--prompt", help="initial prompt/context hint (names, terms)")
     t.add_argument("--hotwords", help="hotwords hint")
@@ -177,6 +179,13 @@ def build_parser() -> argparse.ArgumentParser:
                         help="catch missed speech and English the first recognition dropped (audio only)")
     sl.add_argument("project")
     sl.set_defaults(func=cmd_second_listen)
+
+    dg = sub.add_parser("diagnose", parents=[common],
+                        help="why is a sentence missing? what recognition and second listen did at a time")
+    dg.add_argument("project")
+    dg.add_argument("--at", required=True, help="time in the episode: 252, 4:12 or 0:04:12.5")
+    dg.add_argument("--window", type=float, default=3.0, help="seconds around it to show (default 3)")
+    dg.set_defaults(func=cmd_diagnose)
 
     rv = sub.add_parser("review", parents=[common],
                         help="second pass: a stronger model fixes mistranslations and literal idioms "

@@ -1,4 +1,4 @@
-"""Commands: doctor, models list, presets, probe, transcribe, diarize, escalate, second-listen, segments, edit, resegment, crosscheck."""
+"""Commands: doctor, models list, presets, probe, transcribe, diarize, escalate, second-listen, diagnose, segments, edit, resegment, crosscheck."""
 
 from __future__ import annotations
 
@@ -211,11 +211,36 @@ def cmd_second_listen(args) -> int:
         return EXIT_CANCEL
     finally:
         signal.signal(signal.SIGINT, previous)
-    lines = [f"{res.gaps} missed stretch(es), {res.thin_lines} thin line(s) listened to again · {res.elapsed_s} s",
+    lines = [f"{res.gaps} missed stretch(es), {res.thin_lines} thin line(s), {res.swept} window(s) of undetected "
+             f"audio listened to again · {res.elapsed_s} s",
              f"added {res.added} line(s), replaced {res.replaced}, English {res.english}, ignored {res.skipped_noise} "
-             "as noise (all flagged for review: N in the editor)"]
+             f"as noise; {res.sweep_added} of the added came from undetected audio (all flagged for review: N in "
+             "the editor; `kotowanko diagnose` explains a time)"]
     lines += [f"  {d['at']:8.2f}  {d['text']}" + (f"   (was {d['was']!r})" if d.get("was") else "") for d in res.details]
     _print(args, res.to_json(), "\n".join(lines))
+    return EXIT_OK
+
+
+def cmd_diagnose(args) -> int:
+    from ..services.diagnose import diagnose
+    try:
+        at = float(parse_clock(args.at))
+    except ValueError as exc:
+        print(f"error: --at: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    d = diagnose(Path(args.project), at, args.window)
+    out = [f"{fmt_clock(at)}: {d.verdict}", "", "lines now:"]
+    out += [f"  {x['start']:8.2f}–{x['end']:8.2f}  {x['text']}" + (f"  → {x['english']}" if x["english"] else "")
+            for x in d.lines] or ["  (none)"]
+    out += ["first recognition heard:"]
+    out += [f"  {x['start']:8.2f}–{x['end']:8.2f}  {x['text']}" for x in d.heard] or ["  (nothing)"]
+    out += ["first voice detector: " + ("not cached" if d.speech is None else
+                                        ", ".join(f"{a:.2f}–{b:.2f}" for a, b in d.speech) or "no speech")]
+    out += ["second listen:" + ("" if d.second_listen_ran else " has not run (or ran before it kept a record)")]
+    for e in d.second_listen:
+        heard = "  ".join(f"{k}: {e[k]}" for k in ("reazonspeech", "whisper", "vocals", "mix") if e.get(k))
+        out.append(f"  {e['kind']:5} {e['a']:8.2f}–{e['b']:8.2f}  {e['outcome']}" + (f"   ({heard})" if heard else ""))
+    _print(args, d.to_json(), "\n".join(out))
     return EXIT_OK
 
 

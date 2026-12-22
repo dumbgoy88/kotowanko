@@ -35,7 +35,7 @@ class TranscribeRequest:
     preset: str = presets.DEFAULT_PRESET
     model: str | None = None
     language: str = "ja"
-    channel_mode: str = "mix"
+    channel_mode: str = "auto"  # media/extract.resolve_channel_mode: the centre channel of 5.1 audio
     initial_prompt: str | None = None
     hotwords: str | None = None
     threads: int | None = None
@@ -124,6 +124,8 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
     end = stb.to_seconds(end_ticks) if end_ticks is not None else None
 
     progress(0.0, "extracting audio")
+    from ..media.extract import resolve_channel_mode
+    channel_mode = resolve_channel_mode(req.channel_mode, stream)
     variant = req.audio_variant or preset.settings.get("audio_variant")
     music_removed = False
     if variant is None and preset.settings.get("prefer_vocals"):
@@ -135,11 +137,11 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
         variant = None
     if variant:
         from .variants import extract_variant
-        audio = extract_variant(info, stream, start, end, variant, channel_mode=req.channel_mode,
+        audio = extract_variant(info, stream, start, end, variant, channel_mode=channel_mode,
                                 progress=lambda f, s: progress(0.05 * f, s), cancel=cancel,
                                 separator_kind="spleeter" if music_removed else None)
     else:
-        audio = extract_audio(info, stream, start, end, channel_mode=req.channel_mode,
+        audio = extract_audio(info, stream, start, end, channel_mode=channel_mode,
                               progress=lambda f, s: progress(0.05 * f, s), cancel=cancel)
     timings = {"extract_s": round(time.monotonic() - t_start, 2)}
 

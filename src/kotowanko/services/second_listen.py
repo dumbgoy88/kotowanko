@@ -57,6 +57,16 @@ HALLUCINATIONS = ("thanks for watching", "thank you for watching", "we'll be rig
                   "subtitles by", "thank you.", "bye.", "おやすみなさい")
 FILLERS = {"うん", "うわ", "はい", "あ", "あっ", "え", "ええ", "おお", "おっ", "ん", "わ", "ああ", "うー", "ふう",
            "ピッ", "ピピッ"}  # ReazonSpeech's word for a beep or a click: 24 times "Beep!" over 8 episodes
+# The sweep: audio no voice detector found, heard by ReazonSpeech on the vocals and on the full mix. Silero
+# missed 16% of the lines with words on eight anime episodes against Japanese captions, mostly shouts and
+# exclamations; a line is added only when both hearings agree (rule "2Strict": 56 of 89 whole missed lines
+# back on fansub-referenced episodes, none away from dialogue; on the caption benchmark missed lines
+# 580 → 440 with no insertion away from dialogue). Only when recognition heard the vocals.
+SWEEP_MARGIN = 0.3  # seconds kept clear around every line
+SWEEP_MIN, SWEEP_MAX, SWEEP_OVERLAP = 2.0, 8.0, 0.5  # window lengths; long stretches cut at their quietest
+SWEEP_AGREE = 0.6  # kana similarity of the two hearings
+SWEEP_KANA = 5  # distinct kana each hearing must have (fewer was music and sound effects)
+SWEEP_FLOOR_PERCENTILE = 20  # a window needs two 0.1 s frames as loud as the quietest fifth of the lines
 MAX_NO_SPEECH = 0.6
 MIN_LOGPROB = -1.0
 _FOREIGN = re.compile(r"[가-힯Ѐ-ӿ฀-๿؀-ۿ]")  # Hangul, Cyrillic, Thai, Arabic
@@ -89,6 +99,8 @@ class SecondListenResult:
     elapsed_s: float
     details: list = field(default_factory=list)
     skipped_duplicate: int = 0
+    swept: int = 0  # windows of undetected audio heard twice
+    sweep_added: int = 0
 
     def to_json(self) -> dict:
         d = dict(self.__dict__)
@@ -110,7 +122,12 @@ def is_english(text: str) -> bool:
 
 _LEXICON: set[str] | None = None
 LEXICON_MIN_COUNT = 15  # English words recur across glosses (perfect 135, stop 271); foreign words rarely (bok 6)
-_NOT_ENGLISH = {"de", "la", "le", "el", "les", "los", "que", "y", "e", "o", "der", "die", "das", "un", "una"}
+# Function words of the languages Whisper drifts into on Japanese audio (Spanish, Portuguese, Italian, French,
+# German). "Tiempo en el Beta Hall." passed as English (en, beta, hall are gloss words) and replaced a correct line.
+_NOT_ENGLISH = {"de", "la", "le", "el", "les", "los", "las", "que", "y", "e", "o", "der", "die", "das", "un", "una",
+                "en", "es", "del", "al", "lo", "se", "por", "con", "para", "pero", "muy", "est", "et", "du", "des",
+                "il", "nos", "mas", "ich", "und", "ist", "nicht", "mit", "ein", "eine", "di", "che", "per",
+                "um", "uma", "com", "não", "sie", "wir"}
 
 
 def english_lexicon() -> set[str]:
@@ -152,6 +169,10 @@ def english_sentence(text: str) -> bool:
     words = re.findall(r"[A-Za-z']+", text.lower())
     if not is_english(text) or len(words) < 2 or re.search(r"[¿¡ñçãõàèìòùâêîôûäöüß]", text.lower()):
         return False  # Spanish/Portuguese/French/German marks: not English
+    if any(w in _NOT_ENGLISH for w in words) and not any(w in _EN_FUNCTION for w in words):
+        return False  # a foreign function word and no English one: "Tiempo en el Beta Hall."
+    if len(words) >= 4 and not any(w in _EN_FUNCTION for w in words):
+        return False  # four English words without one function word are a word salad of look-alikes
     lex = english_lexicon()
     if lex:
         known = sum(1 for w in words if w not in _NOT_ENGLISH and (
@@ -233,7 +254,8 @@ def listening_audio(proj: Project, source_id: str | None = None, cancel=None):
         return src, audio, False
     info = probe(Path(src["path"]))
     vocals = extract_variant(info, info.stream(audio.stream_index), Fraction(0), None, "vocals",
-                             separator_kind="spleeter", cancel=cancel)  # cached by the recognition
+                             channel_mode=getattr(audio, "channel_mode", "mix"), separator_kind="spleeter",
+                             cancel=cancel)  # cached by the recognition (same channel)
     return src, vocals, True
 
 
@@ -254,6 +276,86 @@ def _uncovered(a: float, b: float, lines: list[tuple[float, float]]) -> list[tup
     return parts
 
 
+def _pcm(path):
+    import wave
+
+    import numpy as np
+    with wave.open(str(path)) as w:
+        return np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32) / 32768, w.getframerate()
+
+
+def _db(x) -> float:
+    import numpy as np
+    return float(10 * np.log10(1e-12 + np.mean(x * x))) if len(x) else -120.0
+
+
+def plan_sweep(pcm, sr: int, lines: list[tuple[float, float]],
+               blocked: list[tuple[float, float]] = ()) -> list[tuple[float, float]]:
+    """Windows (seconds from the start of ``pcm``) over the audio no line covers that is loud enough to be
+    speech: 2–8 s, cut at the quietest 0.1 s, overlapping 0.5 s. ``lines`` are relative to ``pcm`` too;
+    ``blocked`` stretches (outside what recognition covered) get no windows."""
+    import numpy as np
+    levels = [_db(pcm[int(a * sr):int(b * sr)]) for a, b in lines if b - a > 0.05]
+    if not levels:
+        return []
+    floor = float(np.percentile(levels, SWEEP_FLOOR_PERCENTILE))
+    margin, frame, half = int(SWEEP_MARGIN * sr), int(0.1 * sr), int(0.05 * sr)
+    lo, hi, overlap = int(SWEEP_MIN * sr), int(SWEEP_MAX * sr), int(SWEEP_OVERLAP * sr)
+    free = _uncovered(0, len(pcm), [(int(a * sr) - margin, int(b * sr) + margin) for a, b in lines]
+                      + [(int(a * sr), int(b * sr)) for a, b in blocked])
+    out = []
+    for i, j in free:
+        i, j = int(i), int(j)
+        while j - i >= lo:
+            k = j
+            if j - i > hi:
+                k = min(range(i + hi // 2, min(i + hi, j - lo) + 1, half),
+                        key=lambda t: _db(pcm[t - half:t + half]))
+            frames = sorted((_db(pcm[t:t + frame]) for t in range(i, k - frame + 1, frame)), reverse=True)
+            if len(frames) >= 2 and frames[1] >= floor:
+                out.append((i / sr, k / sr))
+            if k == j:
+                break
+            i = k - overlap
+    return out
+
+
+def _agree(a: str, b: str) -> float:
+    import difflib
+    ra, rb = _reading(a), _reading(b)
+    return difflib.SequenceMatcher(None, ra, rb, autojunk=False).ratio() if ra and rb else 0.0
+
+
+def sweep_rejects(on_vocals: str, on_mix: str) -> str:
+    """Why a window's two hearings are not a line ("" = they are): both must have heard real words, enough
+    different sounds, and the same ones."""
+    if not (_real(on_vocals) and _real(on_mix)):
+        return "one hearing heard no words" if (on_vocals or on_mix) else "nothing heard"
+    if len(set(_reading(on_vocals))) < SWEEP_KANA or len(set(_reading(on_mix))) < SWEEP_KANA:
+        return "too few sounds to trust"
+    if _agree(on_vocals, on_mix) < SWEEP_AGREE:
+        return "the two hearings differ"
+    return ""
+
+
+def sweep_accepts(on_vocals: str, on_mix: str) -> bool:
+    return not sweep_rejects(on_vocals, on_mix)
+
+
+def _hear_windows(rz, model, path, windows: list[tuple[float, float]], sr: int, cancel) -> list[tuple[str, list]]:
+    """ReazonSpeech text and token start times (seconds in the file) per window."""
+    heard: list[tuple[list, list]] = [([], []) for _ in windows]
+
+    def on(ev):
+        k = ev.get("span")
+        if ev.get("event") == "segment" and k is not None and 0 <= k < len(windows):
+            heard[k][0].append(_clean(ev["text"]))
+            heard[k][1].extend(w["start"] for w in ev.get("words") or [] if w.get("start") is not None)
+    run_worker(rz.python, rz.worker, {"audio": str(path), "model": model.files,
+                                      "spans": [[int(a * sr), int(b * sr)] for a, b in windows]}, on, cancel)
+    return [("".join(t), sorted(w)) for t, w in heard]
+
+
 def _real(text: str) -> bool:
     """ReazonSpeech heard a real word, not just a filler."""
     return bool(text) and text.strip("、。！？!?") not in FILLERS and len(text) >= 2
@@ -261,7 +363,9 @@ def _real(text: str) -> bool:
 
 def _repeats_neighbour(text: str, a: float, b: float, segs: list) -> bool:
     """The gap only re-hears a line within 2 s (whose timing came out short), so adding it would show the
-    sentence twice."""
+    sentence twice. Scattered shared sounds count too. That once dropped a real short line (a two-word line beside
+    a long one), but counting only runs of shared sounds let through 31 short words on four
+    episodes heard in breaths between lines (すばらしい, 正解は, 二人), of which 2 were real: keep it."""
     import difflib
     heard = _reading(text)
     if not heard:
@@ -284,9 +388,32 @@ def find_targets(proj: Project, source_id: str | None = None, cancel=None) -> tu
     lines = [(float(s.start), float(s.end)) for s in segs]
     spans = [(o + a / sr, o + b / sr) for a, b in run_vad(audio, VOCALS_VAD if vocals else SENSITIVE_VAD,
                                                           cancel=cancel)]
+    lo, hi = heard_range(proj, src["id"])
+    spans = [(max(a, lo), min(b, hi)) for a, b in spans if b > lo and a < hi]
     gaps = [(x, y) for a, b in spans for x, y in _uncovered(a, b, lines) if y - x >= MIN_GAP]
     thin_lines = [s for s in segs if (thin(s) or katakana_heavy(s)) and not _protected(s)]
     return gaps, thin_lines, (src, audio)
+
+
+def heard_range(proj: Project, source_id: str) -> tuple[float, float]:
+    """The stretch of the media recognition covered (seconds): a run over the first 30 minutes of a film must
+    not make the other 75 look like missed speech."""
+    runs = _recognitions(proj, source_id)
+    if not runs:
+        return 0.0, float("inf")
+    r = runs[-1]
+    scale = r["tb_num"] / r["tb_den"]
+    end = r["range_end_ticks"]
+    return r["range_start_ticks"] * scale, (end * scale if end is not None else float("inf"))
+
+
+def _timebase(proj: Project, source_id: str):
+    ref = next((s for s in proj.segments(source_id)), None)
+    if ref is not None:
+        return ref.tb
+    from ..timebase import TimeBase  # no lines yet: the time base of the recognition run
+    runs = [r for r in proj.runs() if r["status"] == "done" and r["source_id"] == source_id]
+    return TimeBase(runs[-1]["tb_num"], runs[-1]["tb_den"]) if runs else TimeBase(1, 1000)
 
 
 def pending(project: Path) -> bool:
@@ -311,9 +438,14 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
     with Project.open(project) as proj:
         gaps, thin_lines, (src, audio) = find_targets(proj, source_id, cancel)
         thin_spans = [(float(s.start), float(s.end), s.id) for s in thin_lines]
+        lines_now = [(float(s.start), float(s.end)) for s in proj.segments(src["id"])
+                     if not s.formatting.get("untimed")]
+        _, plain = source_audio(proj, src["id"], cancel=cancel)
+    mix = plain if Path(plain.path) != Path(audio.path) else None  # recognition heard the vocals: sweep too
     o, sr = float(audio.origin), audio.sample_rate
     res = SecondListenResult(Path(project), len(gaps), len(thin_spans), 0, 0, 0, 0, 0.0)
-    if not gaps and not thin_spans:
+    rz = engines.engine("reazonspeech-k2")
+    if not gaps and not thin_spans and (mix is None or not rz.available):
         _mark_done(project)
         res.elapsed_s = round(time.monotonic() - t0, 1)
         progress(1.0, "nothing missed")
@@ -340,22 +472,43 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
     # ReazonSpeech first (fast): Whisper then hears only the thin lines and the gaps ReazonSpeech found no
     # real words in (English, or nothing). It takes seconds per clip on the CPU, and on one anime episode
     # with 115 gaps hearing them all took 7 minutes for nothing but alternatives.
-    heard_r: list[tuple[float, str]] = []
-    rz = engines.engine("reazonspeech-k2")
+    heard_r: list[tuple[float, str, int | None]] = []
+    rmodel = engines.find_model("reazon:k2-v2") if rz.available else None
     if gaps and rz.available:
         progress(0.05, "listening again (ReazonSpeech)")
-        rmodel = engines.find_model("reazon:k2-v2")
         run_worker(rz.python, rz.worker, {"audio": str(audio.path), "model": rmodel.files,
                                           "spans": [[int(max(0.0, a - o - 0.2) * sr), int((b - o + 0.2) * sr)]
                                                     for a, b in gaps]},
-                   lambda ev: ev.get("event") == "segment" and heard_r.append((o + ev["start"], _clean(ev["text"]))),
+                   lambda ev: ev.get("event") == "segment" and heard_r.append(
+                       (o + ev["start"], _clean(ev["text"]), ev.get("span"))),
                    cancel)
     by_target_r: dict[int, list] = {}
     for r in heard_r:
-        k = owner(r[0], r[0] + 0.5)
+        # the worker says which gap a piece came from; by time, a padded clip's start could fall inside the
+        # previous (thin) target and its text went to the wrong place
+        k = r[2] if r[2] is not None and 0 <= r[2] < len(gaps) else owner(r[0], r[0] + 0.5)
         if k is not None:
             by_target_r.setdefault(k, []).append(r)
     rtexts = ["".join(r[1] for r in by_target_r.get(k, []) if r[1]).strip() for k in range(len(gaps))]
+    sweep_windows: list[tuple[float, float]] = []
+    on_vocals: list = []
+    on_mix: list = []
+    if mix is not None and rz.available:
+        # audio no detector found: everything but the lines and the gaps ReazonSpeech just heard words in
+        covered = lines_now + [g for k, g in enumerate(gaps) if _real(rtexts[k])]
+        with Project.open(project) as proj:
+            lo, hi = heard_range(proj, src["id"])
+        pcm, psr = _pcm(audio.path)
+        # only inside the stretch recognition covered: the rest counts as covered
+        outside = [(min(o, lo - 1.0), lo)] + ([(hi, o + len(pcm) / psr + 1.0)] if hi < o + len(pcm) / psr else [])
+        sweep_windows = plan_sweep(pcm, psr, [(a - o, b - o) for a, b in covered],
+                                   [(a - o, b - o) for a, b in outside if b > a])
+        del pcm
+        res.swept = len(sweep_windows)
+        if sweep_windows:
+            progress(0.08, "listening to undetected audio (ReazonSpeech)")
+            on_vocals = _hear_windows(rz, rmodel, audio.path, sweep_windows, sr, cancel)
+            on_mix = _hear_windows(rz, rmodel, mix.path, sweep_windows, mix.sample_rate, cancel)
     targets = [(a, b) for k, (a, b) in enumerate(gaps) if not _real(rtexts[k]) and b - a >= WHISPER_GAP]
     targets += [(a, b) for a, b, _ in thin_spans]
     fw = engines.engine("faster-whisper")
@@ -387,6 +540,13 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
         if k is not None:
             by_target_w.setdefault(k, []).append(w)
 
+    # what happened to every stretch listened to, for `kotowanko diagnose` ("why is this sentence missing?")
+    log: dict = {"vocals": mix is not None, "gaps": [], "thin": [], "sweep": []}
+
+    def note(kind: str, a: float, b: float, outcome: str, **heard) -> None:
+        log[kind].append({"a": round(a, 2), "b": round(b, 2), "outcome": outcome,
+                          **{k: v[:80] for k, v in heard.items() if v}})
+
     with Project.open(project) as proj:
         with proj.edit("Second listen") as g:
             tb = None
@@ -406,18 +566,14 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
                     text, lang, why = wtext, "en", "Whisper heard English; the Japanese recogniser heard almost nothing"
                 if not text:
                     res.skipped_noise += 1
+                    note("gaps", a, b, "only a filler or noise heard", reazonspeech=rtext, whisper=wtext)
                     continue
                 if not lang and _repeats_neighbour(text, a, b, proj.segments(src["id"])):
                     res.skipped_duplicate += 1
+                    note("gaps", a, b, "repeats a line next to it", reazonspeech=rtext)
                     continue
-                if tb is None:
-                    ref = next((s for s in proj.segments(src["id"])), None)
-                    if ref is not None:
-                        tb = ref.tb
-                    else:  # no lines yet: use the time base of the recognition run
-                        from ..timebase import TimeBase
-                        runs = [r for r in proj.runs() if r["status"] == "done" and r["source_id"] == src["id"]]
-                        tb = TimeBase(runs[-1]["tb_num"], runs[-1]["tb_den"]) if runs else TimeBase(1, 1000)
+                note("gaps", a, b, "added", reazonspeech=rtext, whisper=wtext)
+                tb = tb or _timebase(proj, src["id"])
                 start = max(a, (ws[0][0] if ws else a))
                 end = max(start + 0.4, min(b, ws[-1][1]) if ws else b)
                 seg = Segment(id=new_id(), source_id=src["id"], stream_index=audio.stream_index,
@@ -437,8 +593,10 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
                 ws = [w for w in by_target_w.get(len(gaps) + j, []) if _usable_word(w)]
                 wtext = _join(ws)
                 if wtext and not whisper_usable(wtext, None, None):
+                    note("thin", a, b, "Whisper's text unusable", whisper=wtext)
                     continue
                 if not wtext:
+                    note("thin", a, b, "Whisper heard nothing")
                     continue
                 english = is_english(wtext)
                 if english:
@@ -449,6 +607,7 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
                     ok = (thin(seg) and len(wtext.replace(" ", "")) >= max(4, 2 * len(seg.text_ja))
                           and all((w[4] or 0) < 0.5 and (w[3] or 0) > -0.8 for w in ws))
                 if not ok:
+                    note("thin", a, b, "not clearly more than the line", whisper=wtext)
                     if english and wtext and all(c.get("text") != wtext for c in seg.formatting.get("candidates", [])):
                         before = seg.snapshot()  # unsure English: offered, never applied
                         seg.formatting = dict(seg.formatting, candidates=list(seg.formatting.get("candidates", [])) +
@@ -472,6 +631,35 @@ def run(project: Path, source_id: str | None = None, progress: ProgressFn | None
                 res.replaced += 1
                 res.english += english
                 res.details.append({"at": round(a, 2), "text": wtext, "was": before["text_ja"]})
+                note("thin", a, b, "replaced", whisper=wtext)
+            for (a, b), (tv, _wv), (tm, wm) in zip(sweep_windows, on_vocals, on_mix):
+                why_not = sweep_rejects(tv, tm)
+                if why_not:
+                    note("sweep", o + a, o + b, why_not, vocals=tv, mix=tm)
+                    continue
+                start, end = o + a, o + b
+                if wm:  # where the words are, not the whole window
+                    start, end = max(start, float(mix.origin) + wm[0] - 0.1), min(end, float(mix.origin) + wm[-1] + 0.6)
+                end = max(end, start + 0.5)
+                segs = proj.segments(src["id"])
+                if any(float(x.start) < end and float(x.end) > start for x in segs) or _repeats_neighbour(tm, start, end, segs):
+                    res.skipped_duplicate += 1  # a line this pass just recovered, or one heard again
+                    note("sweep", o + a, o + b, "overlaps or repeats a line", vocals=tv, mix=tm)
+                    continue
+                note("sweep", o + a, o + b, "added", vocals=tv, mix=tm)
+                tb = tb or _timebase(proj, src["id"])
+                why = "heard alike on the separated voices and the full mix; no voice detector found it"
+                g.insert(Segment(id=new_id(), source_id=src["id"], stream_index=audio.stream_index,
+                                 start_ticks=tb.from_seconds_round(Fraction(start).limit_denominator(100000)),
+                                 end_ticks=tb.from_seconds_round(Fraction(end).limit_denominator(100000)),
+                                 tb_num=tb.num, tb_den=tb.den, text_ja=tm, review_state="flagged",
+                                 flags=[{"code": "second_listen", "heuristic": True, "detail": "recovered: " + why}],
+                                 formatting={"candidates": [{"text": tv, "engine": "ReazonSpeech (separated voices)"}]
+                                             if tv != tm else []}))
+                res.added += 1
+                res.sweep_added += 1
+                res.details.append({"at": round(start, 2), "text": tm, "why": why})
+            proj.set_meta("second_listen_log", log)
     _mark_done(project)
     res.elapsed_s = round(time.monotonic() - t0, 1)
     progress(1.0, "done")

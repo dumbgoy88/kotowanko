@@ -52,7 +52,7 @@ def test_reazon_worker(monkeypatch, method, words, biased):
                             emit=lambda event, **data: events.append((event, data)))
     factory = Mock()
     rec = factory.return_value
-    streams = [Mock(), Mock()]
+    streams = [Mock() for _ in range(4)]
     rec.create_stream.side_effect = streams
 
     def decode(stream):
@@ -88,7 +88,8 @@ def test_reazon_worker(monkeypatch, method, words, biased):
         assert kwargs["hotwords_score"] == 2.25
     else:
         assert "modeling_unit" not in kwargs and "hotwords_score" not in kwargs
-    assert rec.create_stream.call_args_list == [call("ユウキ/ハル") if biased else call()] * 2
+    # with hotwords, every piece is also decoded without them (the same text here, so the biased one is used)
+    assert rec.create_stream.call_args_list == ([call("ユウキ/ハル"), call()] if biased else [call()]) * 2
     assert [c.args[1] for c in pad.call_args_list] == [0.5, 0.5]
     segments = [data for event, data in events if event == "segment"]
     assert len(segments) == 2
@@ -101,6 +102,23 @@ def test_reazon_worker(monkeypatch, method, words, biased):
     event, done = events[-1]
     assert event == "done" and done["segments"] == 2
     assert done["backend"]["hotwords"] == (2 if biased else 0)
+
+
+@pytest.mark.parametrize("plain, biased, ok", [
+    ("黒金くんが何と言おうと", "黒鉄くんが何と言おうと", True),  # the name and its honorific
+    ("黒金くんのこと", "黒鉄君のこと", True),
+    ("教科書開いていいぞ森田さん", "いいぞ森田さん", False),  # a sentence deleted away from the name
+    ("顔してる森田さん", "顔してみたい森田さん", False),  # an unrelated change elsewhere
+    ("おはよう", "おはよう", True),
+    ("あれおはよう", "黒鉄はおはよう", True),  # a misheard word becomes the name
+    ("あれおはようまたね", "黒鉄はおはよう", False),  # and a deletion beside it
+    ("今日はいい天気", "今日は良い天気", False),  # no hotword in the biased text at all
+])
+def test_hotword_guard(monkeypatch, plain, biased, ok):
+    monkeypatch.setitem(sys.modules, "_proto", SimpleNamespace(emit=None))
+    worker = Path(tsvc.__file__).parents[1] / "workers" / "reazon_worker.py"
+    names_only = runpy.run_path(str(worker))["names_only"]
+    assert names_only(plain, biased, ["黒鉄", "森田"]) is ok
 
 
 def add_run(project, source, hotwords, status="done"):
@@ -127,15 +145,18 @@ def job(tmp_path):
 def test_series_hotwords(job):
     g.save(g.Glossary("Show", [
         g.Entry("花子", "Hanako", enabled=True, origin="user", kind="other"),
-        g.Entry("ハル", "Haru", enabled=True, confidence="high"),
-        g.Entry("ユウキ", "Yuki", enabled=True, episodes=2),
+        g.Entry("ハル", "Haru", enabled=True, confidence="high", episodes=2),
+        g.Entry("ユウキ", "Yuki", enabled=True, confidence="high", episodes=1),  # one episode: not yet
+        g.Entry("ナツ", "Natsu", enabled=True, confidence="medium", episodes=3),
+        g.Entry("アキ", "Aki", enabled=True, origin="online", role="MAIN"),
+        g.Entry("フユ", "Fuyu", enabled=True, origin="online", role="BACKGROUND"),
         g.Entry("田中", "Tanaka", enabled=True, confidence="medium", episodes=1),
         g.Entry("春", "Haru", enabled=True, origin="user"),
         g.Entry("Bob", "Bob", enabled=True, origin="user"),
         g.Entry("東京", "Tokyo", enabled=True, origin="user", kind="place"),
         g.Entry("太郎", "Taro", enabled=False, confidence="high"),
     ]))
-    expected = ["ハル", "ユウキ", "花子"]
+    expected = ["アキ", "ハル", "花子"]
     assert pipeline.series_hotwords(job) == expected
     assert pipeline.series_hotwords(replace(job, names="use")) == expected
     assert pipeline.series_hotwords(replace(job, names="off")) == []

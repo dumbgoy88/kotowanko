@@ -69,3 +69,16 @@ def test_probe_rejects_non_media(tmp_path):
     f.write_text("hello")
     with pytest.raises(MediaError):
         probe(f)
+
+
+@pytest.mark.parametrize("layout, channels, mode", [
+    ("5.1(side)", 6, "center"), ("5.1", 6, "center"), ("7.1", 8, "center"), ("stereo", 2, "mix"),
+    ("mono", 1, "mix"), ("quad", 4, "mix"), ("2.1", 3, "mix"), (None, 6, "center"), (None, 2, "mix"),
+])
+def test_auto_channel_is_the_centre_of_surround_audio(layout, channels, mode):
+    from types import SimpleNamespace
+
+    from kotowanko.media.extract import resolve_channel_mode
+    stream = SimpleNamespace(channel_layout=layout, channels=channels)
+    assert resolve_channel_mode("auto", stream) == mode
+    assert resolve_channel_mode("left", stream) == "left"  # an explicit choice stays

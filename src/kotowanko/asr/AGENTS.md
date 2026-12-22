@@ -25,8 +25,20 @@ Owns: `asr/` (engine/model discovery, `runner.py`, `presets.py`, heuristic `flag
 - Flags are heuristics: mark them `heuristic: true`, never present them as accuracy.
 - Silero VAD over background music misses whole exchanges (39% of dialogue time on one anime episode);
   judge recognition changes by what a viewer sees: on-screen chrF and "blank" share against English subtitle
-  tracks (never a dub), on several episodes plus held-out ones (`scratch/tq/`, BENCHMARKS.md).
-- Hotwords (series names) bias ReazonSpeech via modified beam search; measured in BENCHMARKS.md.
+  tracks (never a dub), on several episodes plus held-out ones (`scratch/tq/`, BENCHMARKS.md). Japanese
+  caption tracks of streaming releases are the recognition reference (kana CER, missed cues:
+  `scratch/audit/jaref/bench.py`, not in Git): the gate for any recognition change.
+- Most still-missed lines are never detected by any voice detector (shouts, exclamations under music):
+  second listen's sweep hears undetected audio on the vocals *and* the mix and needs both to agree; one
+  hearing alone "heard" words in 25% of music/effects clips. Don't lower Silero thresholds further.
+- 5.1 sources: the centre channel (`channel_mode="auto"`) beats the downmix on every measured title.
+  Second listen and diarization use the channel the run used (`runs.audio_json`).
+- Spleeter separates in 2-minute pieces (`sherpa_tools_worker.separate_in_chunks`): the whole of a film at
+  once took ~18 GB and was OOM-killed.
+- Hotwords (series names) bias ReazonSpeech via modified beam search; measured in BENCHMARKS.md. Biasing
+  deleted a real sentence away from any name, so the worker also decodes each piece without hotwords and
+  keeps the biased text only where every change sits on a hotword (`reazon_worker.names_only`): cast
+  hotwords on three episodes kept one lead's name 5 → 30 correct (31 unguarded) and the deleted sentence came back.
 
 ## Tests
 `test_extract`, `test_flags`, `test_variants`, `test_hotwords`, `test_escalate`, `test_second_listen`,

@@ -123,11 +123,13 @@ def series_hotwords(job: SubtitleJob) -> list[str]:
     if not _uses_hotwords(job):
         return []
     g = glossary.load(_series(job))
-    # biasing recognition is riskier than a translation hint: yours, high confidence, or seen in 2+ episodes
+    # biasing recognition is riskier than a translation hint: yours, the looked-up cast, or a name heard with
+    # high confidence in 2+ distinct episodes. Misheard names (黒金くん for Kurogane) were "high" and became
+    # hotwords from a single episode; only 41% of high automatic entries were right (eight episodes, judged).
     return sorted({e.source for e in g.enabled()
                    if len(e.source) >= 2 and not e.source.isascii() and e.kind in ("person", "other")
-                   and (e.origin == "user" or e.confidence == "high" or e.episodes >= 2
-                        or (e.origin == "online" and e.role in ("MAIN", "SUPPORTING")))})
+                   and (e.origin == "user" or (e.origin == "online" and e.role in ("MAIN", "SUPPORTING"))
+                        or (e.origin == "auto" and e.confidence == "high" and e.episodes >= 2))})
 
 
 def _last_hotwords(project: Path) -> set[str]:
@@ -224,7 +226,8 @@ def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
             sl = second_listen.run(project, progress=lambda f, s: progress(0.66 + 0.04 * f,
                                                                           f"second listen: {s}"), cancel=cancel)
             res.timings["second_listen_s"] = round(time.monotonic() - t2, 1)
-            res.backend["second_listen"] = {k: getattr(sl, k) for k in ("added", "replaced", "english", "skipped_noise")}
+            res.backend["second_listen"] = {k: getattr(sl, k) for k in ("added", "replaced", "english", "skipped_noise",
+                                                                        "sweep_added")}
     if needs_translation and job.theme_songs:
         from . import theme_songs
         t4 = time.monotonic()

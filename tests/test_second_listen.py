@@ -381,3 +381,139 @@ def test_short_unheard_gaps_skip_whisper(project, audio):
     audio.spans = [(0, 0.9)]  # ReazonSpeech heard nothing in 0.9 s: no English sentence fits
     assert sl.run(path).added == 0
     assert [engine for engine, _ in audio.requests] == ["reazonspeech-k2"]
+
+
+def test_foreign_text_is_not_english(monkeypatch):
+    # Whisper drifted into Spanish on a Japanese line; en/beta/hall are dictionary gloss words
+    monkeypatch.setattr(sl, "english_lexicon", lambda: {"en", "beta", "hall", "time", "good", "morning"})
+    assert not sl.english_sentence("Tiempo en el Beta Hall.")
+    assert not sl.english_sentence("Good morning time hall")  # four words, no function word
+    assert sl.english_sentence("Good morning")
+
+
+def test_gap_text_goes_to_the_gap_the_worker_heard(project, audio):
+    # the padded clip of a gap starts inside the thin line before it; the worker's span index decides
+    path = project(_line(2000, 3000, "あ"))
+    audio.spans = [(2, 3)]  # the gap is 3–4 s (one-second origin)
+    audio.reazon = [dict(event="segment", start=1.8, end=3.2, text="みんなでさがそう", span=0)]
+    result = sl.run(path)
+    assert result.added == 1
+    with Project.open(path) as p:
+        assert [s.text_ja for s in p.segments()] == ["あ", "みんなでさがそう"]
+
+
+def _tone_wav(path, seconds, loud, sr=16000):
+    """16 kHz mono WAV: quiet noise, with a 200 Hz tone over the ``loud`` (start, end) stretches."""
+    import wave
+
+    import numpy as np
+    t = np.arange(int(seconds * sr)) / sr
+    x = 0.001 * np.random.default_rng(0).standard_normal(len(t))
+    for a, b in loud:
+        on = (t >= a) & (t < b)
+        x[on] += 0.3 * np.sin(2 * np.pi * 200 * t[on])
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes((x * 32767).astype("<i2").tobytes())
+    return path
+
+
+def test_plan_sweep(tmp_path):
+    pcm, sr = sl._pcm(_tone_wav(tmp_path / "a.wav", 40, [(1, 3), (6, 9), (14, 26), (30, 31)]))
+    windows = sl.plan_sweep(pcm, sr, [(1, 3)])
+    # the line at 1–3 s is covered; 30–31 s alone is too short a stretch to be a window on its own
+    assert windows[0][0] == pytest.approx(3.3)
+    assert all(sl.SWEEP_MIN - 0.01 <= b - a <= sl.SWEEP_MAX + 0.01 for a, b in windows)
+    assert not any(a < 3.3 and b > 0.7 for a, b in windows)
+    quiet = [w for w in windows if 10 < w[0] and w[1] < 13.9]
+    assert not quiet  # nothing but faint noise there
+    assert any(a <= 14 and b >= 15 for a, b in windows) and any(a <= 25 and b >= 25.5 for a, b in windows)
+    for (a1, b1), (a2, b2) in zip(windows, windows[1:]):
+        assert a2 >= b1 - sl.SWEEP_OVERLAP - 1e-6
+
+
+def test_sweep_accepts():
+    assert sl.sweep_accepts("そっちいったぞ", "そっちいったぞー")
+    assert not sl.sweep_accepts("そっちいったぞ", "")  # heard on one input only
+    assert not sl.sweep_accepts("あああ", "あああ")  # too few different sounds
+    assert not sl.sweep_accepts("そっちいったぞ", "もうかえろうかな")  # two different hearings
+
+
+def test_sweep_adds_agreeing_lines_on_vocals_first_recognition(project, audio, tmp_path, monkeypatch):
+    path = project(_line(2000, 4000, "聞こえますか"))
+    with Project.open(path) as p:
+        _recognition(p, audio_variant="vocals")
+    # vocals: the line at 1–3 s of the file (one-second origin) and two undetected shouts at 6–8 and 12–14 s
+    vocals = SimpleNamespace(sample_rate=16000, origin=1, stream_index=1,
+                             path=_tone_wav(tmp_path / "vocals.wav", 20, [(1, 3), (6, 8), (12, 14)]))
+    mix = SimpleNamespace(sample_rate=16000, origin=1, stream_index=1, path=tmp_path / "mix.wav")
+    monkeypatch.setattr(sl, "source_audio", lambda p, sid, cancel=None: (p.sources()[0], mix))
+    monkeypatch.setattr(sl, "listening_audio", lambda p, sid=None, cancel=None: (p.sources()[0], vocals, True))
+    texts = {"vocals.wav": {6: "そっちいったぞ", 12: "まってよおねえちゃん"},
+             "mix.wav": {6: "そっちいったぞー", 12: "もうかえろうかな"}}
+
+    def worker(python, engine, request, emit, cancel):
+        audio.requests.append((engine, request))
+        for k, (a, b) in enumerate(request["spans"]):
+            for at, text in texts[request["audio"].rsplit("/", 1)[1]].items():
+                if a / 16000 <= at < b / 16000:
+                    emit(dict(event="segment", start=a / 16000, end=b / 16000, text=text, span=k,
+                              words=[dict(start=at + 0.2), dict(start=at + 1.5)]))
+    monkeypatch.setattr(sl, "run_worker", worker)
+    result = sl.run(path)
+    assert result.swept >= 2 and (result.added, result.sweep_added) == (1, 1)
+    with Project.open(path) as p:
+        old, new = p.segments()
+        assert new.text_ja == "そっちいったぞー"  # the full mix's words; the vocals' are an alternative
+        assert (float(new.start), float(new.end)) == (pytest.approx(7.1), pytest.approx(9.1))  # first word − 0.1, last + 0.6
+        assert new.formatting["candidates"][0]["text"] == "そっちいったぞ"
+        _flagged(new)
+        outcomes = {round(e["a"]): e["outcome"] for e in p.get_meta("second_listen_log")["sweep"]}
+    assert not sl.pending(path)
+    assert outcomes[next(k for k in outcomes if k <= 7 <= k + 8)] == "added"
+    assert "the two hearings differ" in outcomes.values()  # 12–14 s: two different sentences
+
+
+def test_diagnose_tells_why_a_line_is_missing(project, audio, tmp_path, monkeypatch, capsys):
+    from kotowanko import cli
+    from kotowanko.services.diagnose import diagnose
+    path = project(_line(10000, 11000, "聞こえますか"))
+    audio.spans = [(0, 1), (2, 3)]  # gaps at 1–2 s and 3–4 s (one-second origin)
+    audio.reazon = [dict(event="segment", start=0, end=1, text="まって", span=0),
+                    dict(event="segment", start=2, end=3, text="うん", span=1)]
+    assert not diagnose(path, 3.5).second_listen_ran
+    sl.run(path)
+    added = diagnose(path, 1.5)
+    assert added.verdict.startswith("a line covers this time: まって")
+    dropped = diagnose(path, 3.5)
+    assert dropped.second_listen_ran and not dropped.lines[:0]
+    gap, = [e for e in dropped.second_listen if e["a"] <= 3.5 <= e["b"]]
+    assert (gap["kind"], gap["outcome"], gap["reazonspeech"]) == ("gaps", "only a filler or noise heard", "うん")
+    assert "only a filler or noise heard" in dropped.verdict and "'うん'" in dropped.verdict
+    assert "did not listen here again" in diagnose(path, 7).verdict
+    assert cli.main(["diagnose", str(path), "--at", "0:03.5"]) == 0
+    assert "only a filler or noise heard" in capsys.readouterr().out
+    assert cli.main(["diagnose", str(path), "--at", "soon"]) == 2
+
+
+def test_only_the_recognised_stretch_is_listened_to(project, audio):
+    # recognition covered 0–5 s of the media: detected speech at 8–9 s is not a missed line
+    path = project(_line(1000, 2000, "聞こえますか"))
+    with Project.open(path) as p:
+        rid = p.start_run(source_id=p.sources()[0]["id"], stream_index=1, range_start_ticks=0,
+                          range_end_ticks=5000, tb=TimeBase(1, 1000), engine="fake", model="fake",
+                          preset="fake", settings={}, audio={})
+        p.finish_run(rid, "done")
+        assert sl.heard_range(p, p.sources()[0]["id"]) == (0, 5)
+    audio.spans = [(2, 3), (7, 8)]  # 3–4 s and 8–9 s (one-second origin)
+    with Project.open(path) as p:
+        gaps, _, _ = sl.find_targets(p)
+    assert gaps == [(3, 4)]
+
+
+def test_plan_sweep_skips_blocked_stretches(tmp_path):
+    pcm, sr = sl._pcm(_tone_wav(tmp_path / "a.wav", 30, [(1, 3), (6, 9), (20, 25)]))
+    assert any(a < 22 < b for a, b in sl.plan_sweep(pcm, sr, [(1, 3)]))
+    assert not any(b > 15 for a, b in sl.plan_sweep(pcm, sr, [(1, 3)], blocked=[(15, 30)]))
