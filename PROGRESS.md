@@ -15,6 +15,9 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 - Names: automatic entries 31% → 43% right (one count per episode, junk dropped, doubtful kinds off);
   hotwords only from yours, the looked-up cast, or high entries in 2+ episodes, and never allowed to delete
   speech (decoded with and without them).
+- Looked-up cast (AniList) now pays off end to end: wrong name uses 61 → 36 on three name-heavy episodes,
+  on-screen score unchanged. Consensus recognition (opt-in **Recheck all…** / `kotowanko consensus`) lowers
+  misheard sounds on all eight caption episodes (458 → 411 missed cues), about half an hour an episode.
 - Branch `quality-phase1` holds this work, not pushed. Full suite: `.venv/bin/python -m pytest -q`, passing.
 
 ## The user's machine (decisions in force)
@@ -29,11 +32,10 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 
 ## Open tasks
 1. Review and push `quality-phase1` (user). The audit report (outside Git) lists what remains, ranked.
-2. Next candidates from the audit, each to be measured on the caption benchmark first:
-   consensus recognition as an opt-in "archival" step (medoid of ReazonSpeech + anime-whisper + Whisper
-   large-v3: 17.6 → 14.7% kana CER with cues as segmentation; our own lines untested; Whisper large-v3 costs
-   ~15 CPU-minutes an episode); Japanese Wikipedia name readings (a new network call: needs the user's OK);
-   name suggestions in **Names…** (kana distance from misheard names to the cast, 88% precision measured).
+2. Next candidates: the vocals voice-detector threshold (0.3 shipped vs 0.4: one fansub episode scored 1.2
+   lower with 0.3, two level; check on the caption benchmark); faster consensus (several lines per Whisper
+   window); suggest looking up the cast when a series has none (it is what fixes misheard leads).
+   Japanese Wikipedia readings: not needed (AniList's romanised names already give the readings).
 3. Wordplay notes for the viewer (user's idea). Dictionary prototype `scratch/tq/wordplay.py` (4 right notes on
    6 episodes). The rest needs a model reading the scene; local LLMs measured unhelpful (Gemma 4, Qwen3-30B).
 4. Put the on-screen score into `kotowanko evaluate`. Editor default: "accurate" (Whisper on the full mix)

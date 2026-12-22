@@ -49,6 +49,13 @@ within 0.2). Uses of a known-wrong name spelling in the English (from the judged
 ones 199 → 199. Most of the rest is a lead misheard as an ordinary word with くん, which PLaMo romanises with
 or without a glossary (35 uses in one episode): only recognition fixes that (cast hotwords, above).
 
+**Looked-up cast, end to end** (three name-heavy fansub episodes, both arms recognised afresh with this
+branch, then second listen and PLaMo; one arm with the AniList cast imported, which makes it guarded hotwords
+and glossary entries): on-screen chrF 37.6 → 37.9, 33.3 → 33.4, 41.1 → 41.0 (noise). Uses of known-wrong
+name spellings 61 → 36 and of right ones 83 → 109; on one episode the lead's name 5 → 28 and its misheard
+form 19 → 4. (Recognising afresh scored 1.2 lower than the older projects on one of these episodes, which used
+the earlier vocals threshold 0.4; the other two were level: worth a look.)
+
 **Where the 458 still-missed caption cues are**: 224 have a line of ours over them that was heard too badly
 to match (consensus recognition helps there, below); 146 lie in sweep windows whose two hearings did not
 agree (mostly sighs and vocalisations: anime-whisper as a third hearing recovered 7, not shipped); 26 in
