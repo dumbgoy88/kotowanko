@@ -36,8 +36,9 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
    lower with 0.3, two level; check on the caption benchmark); faster consensus (several lines per Whisper
    window); suggest looking up the cast when a series has none (it is what fixes misheard leads).
    Japanese Wikipedia readings: not needed (AniList's romanised names already give the readings).
-3. Wordplay notes for the viewer (user's idea). Dictionary prototype `scratch/tq/wordplay.py` (4 right notes on
-   6 episodes). The rest needs a model reading the scene; local LLMs measured unhelpful (Gemma 4, Qwen3-30B).
+3. Wordplay notes: called-out puns and twisted idioms are now marked (`wordplay` flags, `kotowanko notes`) and
+   reach the review pass; two right notes on eight episodes. Not yet shown to the viewer (an ASS note line or
+   a companion file: the user's call). Invented puns (スパイ/酸っぱい) need a model reading the scene.
 4. Put the on-screen score into `kotowanko evaluate`. Editor default: "accurate" (Whisper on the full mix)
    missed 146 of 399 caption cues on one anime episode where vocals-first ReazonSpeech + second listen
    missed 68 (BENCHMARKS.md) — ask the user whether the editor should default to it too (word confidence
