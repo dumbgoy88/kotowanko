@@ -176,8 +176,13 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
         self.preroll.setSuffix(" s")
         self.preroll.valueChanged.connect(self._roll_changed)
         self._roll_changed(self.preroll.value())
+        self.why_btn = QPushButton("Why no line here?")
+        self.why_btn.setToolTip("Explain the playback position: what recognition heard here, whether its voice "
+                                "detector found speech, and what second listen decided")
+        self.why_btn.clicked.connect(self.explain_position)
         transport.addWidget(self.play_btn)
         transport.addWidget(self.pos_label)
+        transport.addWidget(self.why_btn)
         transport.addStretch(1)
         transport.addWidget(self.preroll)
         transport.addWidget(self.speed)
@@ -591,6 +596,20 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
             self.play_row(self.table.currentIndex().row())
         else:
             self.player.stop_loop()
+
+    def explain_position(self) -> None:
+        if not self.project_path:
+            return
+        from PySide6.QtWidgets import QMessageBox
+        from ..services.diagnose import diagnose
+        at = float(self.player.position())
+        d = diagnose(self.project_path, at, 3.0)
+        heard = "\n".join(f"  {x['start']:.1f}–{x['end']:.1f}  {x['text']}" for x in d.heard) or "  (nothing)"
+        steps = "\n".join(f"  {e['kind']} {e['a']:.1f}–{e['b']:.1f}: {e['outcome']}" for e in d.second_listen) or "  (none)"
+        QMessageBox.information(self, "Why no line here?",
+                                f"{fmt_clock(at)}: {d.verdict}\n\nFirst recognition heard near here:\n{heard}\n\n"
+                                f"Second listen near here:\n{steps}\n\n(Heuristic evidence; `kotowanko diagnose` "
+                                "shows the same.)")
 
     def _roll_changed(self, v: float) -> None:
         self.player.preroll = self.player.postroll = v
