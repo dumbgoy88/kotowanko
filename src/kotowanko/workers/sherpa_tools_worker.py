@@ -95,12 +95,41 @@ def denoise(req):
     emit("done", out=req["out"], decode_s=round(time.monotonic() - t0, 2), usage=_proto.usage())
 
 
+SEPARATE_CHUNK_S = 120  # Spleeter in pieces: a whole 30-minute track at once took ~18 GB and was OOM-killed
+SEPARATE_OVERLAP_S = 2  # pieces overlap and cross-fade, so no seam is audible to the recogniser
+
+
+def separate_in_chunks(n, sr, read, process, write, chunk_s=SEPARATE_CHUNK_S, overlap_s=SEPARATE_OVERLAP_S):
+    """Separate ``n`` frames piece by piece with bounded memory. ``read(start, count)`` → (channels, count)
+    float32, ``process(data)`` → list of stems (channels, count), ``write(k, data)`` appends to stem ``k``.
+    Each piece starts ``overlap`` frames early; the overlap is cross-faded linearly with the previous piece."""
+    import numpy as np
+    chunk, ov = max(1, int(chunk_s * sr)), int(overlap_s * sr)
+    tails, pos = None, 0
+    while pos < n:
+        start = pos - (tails[0].shape[1] if tails else 0)
+        end = min(n, pos + chunk)
+        stems = [np.asarray(x, dtype=np.float32) for x in process(read(start, end - start))]
+        stems = [x[:, :end - start] if x.shape[1] >= end - start
+                 else np.pad(x, ((0, 0), (0, end - start - x.shape[1]))) for x in stems]
+        lead = pos - start  # frames shared with the previous piece
+        last = end >= n
+        keep = 0 if last else min(ov, end - pos)
+        for k, x in enumerate(stems):
+            if lead and tails is not None:
+                w = np.linspace(0.0, 1.0, lead, endpoint=False, dtype=np.float32)
+                write(k, tails[k] * (1 - w) + x[:, :lead] * w)
+            write(k, x[:, lead:x.shape[1] - keep])
+        tails = [x[:, x.shape[1] - keep:] for x in stems] if keep else None
+        pos = end  # the next piece starts ``keep`` frames early and fades over the kept tail
+    return n
+
+
 def separate(req):
+    import wave
+
     import numpy as np
     import sherpa_onnx
-    data, sr = _read_wav(req["audio"])
-    if data.shape[0] == 1:
-        data = np.vstack([data, data])
     cfg = sherpa_onnx.OfflineSourceSeparationConfig(model=sherpa_onnx.OfflineSourceSeparationModelConfig(
         spleeter=sherpa_onnx.OfflineSourceSeparationSpleeterModelConfig(vocals=req["vocals"],
                                                                          accompaniment=req["accompaniment"]),
@@ -108,14 +137,45 @@ def separate(req):
     sep = sherpa_onnx.OfflineSourceSeparation(cfg)
     t0 = time.monotonic()
     emit("progress", fraction=0.1, stage="separating vocals")
-    out = sep.process(sample_rate=sr, samples=np.ascontiguousarray(data[:2], dtype=np.float32))
-    stems = out.stems
-    vocals = np.stack([np.asarray(c, dtype=np.float32) for c in stems[0].data])
-    _write_wav(req["out_vocals"], vocals, out.sample_rate)
-    if req.get("out_accompaniment") and len(stems) > 1:
-        acc = np.stack([np.asarray(c, dtype=np.float32) for c in stems[1].data])
-        _write_wav(req["out_accompaniment"], acc, out.sample_rate)
-    emit("done", out=req["out_vocals"], sample_rate=out.sample_rate, decode_s=round(time.monotonic() - t0, 2),
+    src = wave.open(req["audio"], "rb")
+    ch, sr, n = src.getnchannels(), src.getframerate(), src.getnframes()
+    outs = [req["out_vocals"]] + ([req["out_accompaniment"]] if req.get("out_accompaniment") else [])
+    writers = []
+    for path in outs:
+        w = wave.open(path, "wb")
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        writers.append(w)
+
+    def read(start, count):
+        src.setpos(start)
+        data = np.frombuffer(src.readframes(count), dtype="<i2").astype(np.float32) / 32768.0
+        data = data.reshape(-1, ch).T
+        return np.vstack([data, data]) if data.shape[0] == 1 else data[:2]
+
+    def process(data):
+        out = sep.process(sample_rate=sr, samples=np.ascontiguousarray(data, dtype=np.float32))
+        if out.sample_rate != sr:
+            raise RuntimeError(f"separator changed the sample rate ({sr} -> {out.sample_rate})")
+        return [np.stack([np.asarray(c, dtype=np.float32) for c in stem.data]) for stem in out.stems[:len(writers)]]
+
+    done = [0]
+
+    def write(k, data):
+        if k < len(writers) and data.shape[1]:
+            writers[k].writeframes((np.clip(data, -1.0, 1.0) * 32767.0).astype("<i2").T.copy().tobytes())
+            if k == 0:
+                done[0] += data.shape[1]
+                emit("progress", fraction=0.1 + 0.9 * done[0] / max(n, 1), stage="separating vocals")
+
+    try:
+        separate_in_chunks(n, sr, read, process, write)
+    finally:
+        src.close()
+        for w in writers:
+            w.close()
+    emit("done", out=req["out_vocals"], sample_rate=sr, decode_s=round(time.monotonic() - t0, 2),
          usage=_proto.usage())
 
 

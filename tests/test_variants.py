@@ -115,3 +115,28 @@ def test_reazon_preset_separates_voices_when_the_pack_is_there(monkeypatch, tmp_
         except Stop:
             pass
         assert seen["variant"] == want, (installed, asked)
+
+
+def test_separation_in_chunks_is_seamless(monkeypatch):
+    # bounded memory: pieces of 1 s overlapping 0.25 s; an identity "separator" must give back the input exactly
+    import runpy
+    import sys
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import numpy as np
+    monkeypatch.setitem(sys.modules, "_proto", SimpleNamespace(emit=lambda *a, **k: None, usage=lambda: {}))
+    worker = Path(__file__).parents[1] / "src/kotowanko/workers/sherpa_tools_worker.py"
+    chunks = runpy.run_path(str(worker))["separate_in_chunks"]
+    sr, n = 100, 1037
+    x = np.random.default_rng(1).standard_normal((2, n)).astype(np.float32)
+    out, sizes = [[], []], []
+
+    def process(d):
+        sizes.append(d.shape[1])
+        return [d, -d]
+
+    chunks(n, sr, lambda a, c: x[:, a:a + c], process, lambda k, d: out[k].append(d), chunk_s=1, overlap_s=0.25)
+    vocals, rest = (np.concatenate(o, axis=1) for o in out)
+    assert vocals.shape == (2, n) and np.allclose(vocals, x, atol=1e-6) and np.allclose(rest, -x, atol=1e-6)
+    assert max(sizes) <= 125 and len(sizes) == 11  # never the whole track at once
