@@ -253,6 +253,27 @@ with dialogue and nothing shown 4.8 → 5.8% on those. Against independent human
 37.1, ours 30.6 → 32.9. Half of the gain on screen came from one fix: the translator joined up to four lines of one
 recognised piece, and Haas's pieces are 25 s long; a finished sentence now stands alone (31.4 → 32.8).
 
+**How long a subtitle stays** (on-screen score / dialogue time with nothing shown; Haas's lines):
+
+| Seconds after the voice | Caption episodes | Fansub episodes |
+|---|---|---|
+| 0.3 (before) | 32.8 / 6.4% | 36.6 / 5.4% |
+| 0.5 | 33.2 / 5.1% | 36.9 / 4.3% |
+| **0.8 (shipped)** | 33.4 / 4.1% | 37.1 / 3.4% |
+| 1.2 | 33.6 / 3.2% | 37.2 / 2.8% |
+
+ReazonSpeech's lines gain too (30.0 → 30.3, 34.0 → 34.4). Showing lines earlier than 0.2 s before the voice adds
+about 0.15 more; later than that loses 0.3-0.4.
+
+**A second opinion on Haas's lines: no.** Each line of the eight caption episodes heard once more by itself (0.3 s
+either side) by Haas and ReazonSpeech: Haas's second hearing alone 17.2%, the agreed version of the three 16.2%, only
+where the other two agree against it 14.4%, against 13.7% for its first hearing. On the captions' own windows the same
+vote had looked like a gain (14.8 → 13.1%): with our lines, neighbouring words leak in, and Haas loses the 25 s of
+context that make it good. Its own three passes voting: no change (14.8%).
+
+**A new episode through the real command** (`kotowanko subtitle`, 24 min, never used before): 205 s in all (131 s
+recognition with voice separation, 18 s opening and ending, 51 s translation), 418 lines, nothing flagged.
+
 **Names** (eight fansub episodes, 224 switched-on automatic entries judged by hand): 31% right before; copies
 of one episode counted once, numbers/laughs/cut-off syllables dropped, doubtful kinds listed but off, possessive
 removed: 43% right. Looked-up cast names as ReazonSpeech hotwords, three episodes: one lead heard right 5 → 31

@@ -14,9 +14,8 @@ Owns: `asr/` (engine/model discovery, `runner.py`, `presets.py`, heuristic `flag
 - **Haas** (`workers/haas_worker.py`, runs in the Whisper environment; the pack brings Haas's own runtime): hears the
   whole full-mix audio, no voice detector (every detector hid speech from it), in three passes (pieces of at most 25,
   15 and 8 s); later passes only fill gaps (`GAP_OVERLAP`, flag `second_pass`). The separated voices are used only to
-  time lines. No second listen after it (12.1 → 14.5% kana CER on the one episode tried). The recheck is not run
-  either: it was measured only with ReazonSpeech first; on caption windows, voting with ReazonSpeech and large-v3
-  gained Haas 0.4 points. No padding around pieces (+3.7 points of
+  time lines. No second listen after it (12.1 → 14.5% kana CER on the one episode tried). No recheck of single
+  lines either: any vote with other hearings of a line on its own made it worse (13.7 → 14.4-17.2%). No padding around pieces (+3.7 points of
   kana CER on one episode). Its decoder writes words 0.4 s late (`LATENCY`). Names are hints it may use only where they
   sound alike (`transcribe.trust_hints`).
 - After **ReazonSpeech**: second listen, then the consensus recheck (`consensus.pending`) when anime-whisper is

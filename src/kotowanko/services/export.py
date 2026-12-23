@@ -54,7 +54,9 @@ def _text_for(seg: Segment, language: str, project: Project | None = None) -> st
 class DisplayTiming:
     """Viewer-facing timing applied at export (stored times are never changed)."""
     min_duration: float = 1.0
-    lead_out: float = 0.3
+    # stay a moment after the voice: from 0.3 to 0.8 s the on-screen score rose on both test sets (32.8 -> 33.4 and
+    # 36.6 -> 37.1) and dialogue with nothing shown fell (5.4 -> 3.4% on the second)
+    lead_out: float = 0.8
     gap: float = 0.04  # minimum gap kept before the next subtitle
     # show slightly before speech starts, never overlapping the previous line
     # (measured on ReazonSpeech output: starts within 0.5 s 72% -> 80% on ep01, 77% -> 78% on ep02)

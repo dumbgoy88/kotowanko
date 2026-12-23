@@ -34,8 +34,7 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 
 ## Open tasks
 1. `quality-phase1` is pushed (not merged). The audit report (outside Git) lists what remains, ranked.
-2. Next: a recheck on top of Haas (voting gained it 0.4 points on caption windows with ReazonSpeech and large-v3, about
-   1 with whisper-ja on a sample); the names of a series looked up before the first recognition; a word or two stretched
+2. Next: the names of a series looked up before the first recognition; a word or two stretched
    over long pauses; for ReazonSpeech, faster consensus (several lines per Whisper
    window); suggest looking up the cast when a series has none (it is what fixes misheard leads).
    Japanese Wikipedia readings: not needed (AniList's romanised names already give the readings).
