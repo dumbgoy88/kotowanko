@@ -84,7 +84,7 @@ def test_context_separate_from_outputs(fake_llm):
     body, = fake_llm.requests
     assert payload(body) == {
         "context_before": [{"ja": "昨日", "en": "Yesterday"}],
-        "translate": [{"id": current.id, "ja": "今日"}],
+        "translate": [{"id": "1", "ja": "今日"}],
         "context_after": ["明日"],
     }
     first, _, last = segments(path)
@@ -98,9 +98,8 @@ def test_timed_formatting(fake_llm, tmp_path):
     source.write_text("1\n00:12:34,567 --> 00:12:39,876\n" + r"{\an8}前<i>中</i>後\N次" + "\n",
                       encoding="utf-8")
     path = import_file(source).project
-    row, = segments(path)
     reply = "A⟦0⟧B⟦1⟧C ⟦2⟧ D"
-    batch = json.dumps({"translations": [{"id": row.id, "text": reply}]})
+    batch = json.dumps({"translations": [{"id": "1", "text": reply}]})
     fake_llm.respond = lambda body: batch if body["messages"][-1]["content"].startswith("{") else reply
     assert not translate_project(TranslateRequest(path)).flagged
     body, = fake_llm.requests
@@ -150,11 +149,11 @@ def requested_ids(server):
 ])
 def test_retry_only_invalid_rows(fake_llm, fault, reason):
     path = import_text("一\n二\n三").project
-    a, b, c = [s.id for s in segments(path)]
+    failing = segments(path)[1].id
 
-    def respond(body):
+    def respond(body):  # the model sees line numbers; saved lines and reports keep the real ids
         rows = json.loads(batch_reply(body))["translations"]
-        bad = next(r for r in rows if r["id"] == b)
+        bad = next(r for r in rows if r["id"] == "2")
         if fault == "missing":
             rows.remove(bad)
         elif fault == "duplicate":
@@ -167,9 +166,9 @@ def test_retry_only_invalid_rows(fake_llm, fault, reason):
 
     fake_llm.respond = respond
     result = translate_project(TranslateRequest(path))
-    assert requested_ids(fake_llm) == [[a, b, c], [b]]
+    assert requested_ids(fake_llm) == [["1", "2", "3"], ["2"]]
     flag, = result.flagged
-    assert flag["id"] == b and reason in flag["problems"][0]
+    assert flag["id"] == failing and reason in flag["problems"][0]
     first, failed, last = [s.translations["en"] for s in segments(path)]
     assert first["text"] == last["text"] == "Hello"
     assert not first["problems"] and not last["problems"]
@@ -179,8 +178,7 @@ def test_retry_only_invalid_rows(fake_llm, fault, reason):
 @pytest.mark.parametrize("variant", ["reordered", "extra", "fenced"])
 def test_keep_valid_ids(fake_llm, variant):
     path = import_text("一\n二").project
-    a, b = [s.id for s in segments(path)]
-    rows = [{"id": a, "text": "One"}, {"id": b, "text": "Two"}]
+    rows = [{"id": "1", "text": "One"}, {"id": "2", "text": "Two"}]
     if variant == "reordered":
         rows.reverse()
     elif variant == "extra":
@@ -190,24 +188,23 @@ def test_keep_valid_ids(fake_llm, variant):
         reply = "```json\n" + reply + "\n```"
     fake_llm.respond = lambda body: reply
     assert not translate_project(TranslateRequest(path)).flagged
-    assert requested_ids(fake_llm) == [[a, b]]
+    assert requested_ids(fake_llm) == [["1", "2"]]
     assert [s.translations["en"]["text"] for s in segments(path)] == ["One", "Two"]
 
 
 def test_non_json_bisects_until_singletons(fake_llm):
     path = import_text("一\n二\n三\n四").project
-    ids = [s.id for s in segments(path)]
+    last = segments(path)[-1].id
 
     def respond(body):
         rows = payload(body)["translate"]
-        return batch_reply(body) if len(rows) == 1 and rows[0]["id"] != ids[-1] else "not JSON"
+        return batch_reply(body) if len(rows) == 1 and rows[0]["id"] != "4" else "not JSON"
 
     fake_llm.respond = respond
     result = translate_project(TranslateRequest(path))
-    a, b, c, d = ids
-    assert requested_ids(fake_llm) == [ids, [a, b], [a], [b], [c, d], [c], [d]]
+    assert requested_ids(fake_llm) == [list("1234"), ["1", "2"], ["1"], ["2"], ["3", "4"], ["3"], ["4"]]
     flag, = result.flagged
-    assert flag["id"] == d and "JSON" in flag["problems"][0]
+    assert flag["id"] == last and "JSON" in flag["problems"][0]
     rows = segments(path)
     assert [s.translations["en"]["text"] for s in rows] == ["Hello"] * 3 + [""]
     assert rows[-1].translations["en"]["problems"] == flag["problems"]
@@ -284,8 +281,7 @@ def test_source_edited_during_request(fake_llm):
 
 def test_null_translation_is_invalid(fake_llm):
     path = import_text("一").project
-    row, = segments(path)
-    fake_llm.respond = lambda body: json.dumps({"translations": [{"id": row.id, "text": None}]})
+    fake_llm.respond = lambda body: json.dumps({"translations": [{"id": "1", "text": None}]})
     result = translate_project(TranslateRequest(path))
     assert result.flagged and segments(path)[0].translations["en"]["problems"]
 

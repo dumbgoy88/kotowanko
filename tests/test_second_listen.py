@@ -309,7 +309,7 @@ def test_translation_keeps_spoken_english(project):
         translate.translate_project(translate.TranslateRequest(path, names="off"), session=session)
     finally:
         session.close()
-    assert requests == [{"id": ja.id, "ja": ja.text_ja}]
+    assert requests == [{"id": "1", "ja": ja.text_ja}]
     with Project.open(path) as p:
         tr = p.get_segment(en.id).translations["en"]
         assert (tr["text"], tr["state"], tr["stale"]) == (en.text_ja, "kept", False)

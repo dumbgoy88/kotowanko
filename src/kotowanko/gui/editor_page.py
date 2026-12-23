@@ -90,10 +90,13 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
         self.setup_btn = QPushButton("Recognise")
         self.setup_btn.setCheckable(True)
         self.setup_btn.setToolTip("Audio track, time range, preset and hints for hearing the Japanese")
-        (self.translate_btn, self.tr_missing_act, self.polish_act, self.hosted_act, self.names_act,
+        (self.translate_btn, self.tr_missing_act, self.best_act, self.polish_act, self.hosted_act, self.names_act,
          self.tr_unload_act) = self._menu_button("Translate", (
             ("Translate missing lines", lambda: self.start_translation(only_current=False),
              "Lines without a current translation (local model; approved and manual lines are never touched)"),
+            ("Best quality…", self.translate_best,
+             "Slow: several translators on this computer translate the lines one after the other, and the version "
+             "they agree on is kept. Ctrl+Z undoes."),
             ("Polish…", self.polish_translation,
              "Second pass: a stronger model reads whole scenes and fixes mistranslations, literal idioms and wrong "
              "subjects. Claude/Codex send lines to their service; a local model keeps everything here."),
@@ -104,6 +107,9 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
             ("Names…", self.edit_names, "Character and other names in this series; the translator keeps their "
                                         "spelling consistent"),
             ("Unload translator", self.unload_translator, "Free the GPU memory used by the translation model")))
+        self.best_act.setVisible(False)
+        self.translate_btn.menu().aboutToShow.connect(
+            lambda: self.best_act.setVisible(self.vote_model() is not None))
         self.exportbar_btn = QPushButton("Export")
         self.exportbar_btn.setCheckable(True)
         self.exportbar_btn.setToolTip("Subtitle files, a video with subtitles, Anki vocabulary")
@@ -871,7 +877,7 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
                     self.open_act, self.openp_act)),
             (idle and has_media, (self.setup_btn, self.run_btn)),
             (idle and (has_segs or loaded), (self.translate_btn,)),
-            (idle and has_segs, (self.tr_missing_act, self.polish_act, self.hosted_act, self.names_act,
+            (idle and has_segs, (self.tr_missing_act, self.best_act, self.polish_act, self.hosted_act, self.names_act,
                                  self.export_btn, self.export_fmt, self.anki_btn, self.review_act)),
             (has_segs and has_media and self.player.ok, (self.preview_btn,)),
             (idle and has_segs and has_media, (self.video_btn, self.speakers_act, self.recheck_act)),

@@ -65,14 +65,30 @@ def cmd_import_runtime(args) -> int:
 
 def cmd_add_translator(args) -> int:
     from ..translate.server import TranslatorModel, add_model
-    if bool(args.gguf) == bool(args.url):
-        print("kotowanko: error: give exactly one of --gguf or --url", file=sys.stderr)
+    if sum(map(bool, (args.gguf, args.url, args.vote))) != 1:
+        print("kotowanko: error: give exactly one of --gguf, --url or --vote", file=sys.stderr)
         return EXIT_USAGE
+    if args.vote:
+        from ..services.vote import MIN_VOTERS, voters
+        ids = list(dict.fromkeys(x.strip() for x in args.vote.split(",") if x.strip()))
+        m = TranslatorModel(id=args.id, kind="vote", format="vote", runtime="", context=0, voters=ids,
+                            license=args.license or "see the voters", label=args.label or args.id)
+        ready, missing = voters(m)
+        if len(ready) < MIN_VOTERS:
+            print(f"kotowanko: error: a vote needs at least {MIN_VOTERS} working translators. " + "; ".join(missing),
+                  file=sys.stderr)
+            return EXIT_USAGE
+        add_model(m, make_default=args.default)
+        _print(args, m.to_json(), f"added {m.id}: {', '.join(v.id for v in ready)} vote")
+        return EXIT_OK
     m = TranslatorModel(id=args.id, kind="gguf" if args.gguf else "endpoint", format=args.format,
                         gguf=str(Path(args.gguf).resolve()) if args.gguf else None, runtime=args.runtime,
                         context=args.context, url=args.url, remote_model=args.remote_model,
                         license=args.license or "check model card", label=args.label or args.id,
-                        n_cpu_moe=args.n_cpu_moe, fit_memory=args.fit_memory)
+                        n_cpu_moe=args.n_cpu_moe, fit_memory=args.fit_memory,
+                        lora=str(Path(args.lora).resolve()) if args.lora else None, server_args=args.server_arg)
+    if m.lora and not Path(m.lora).is_file():
+        raise FileNotFoundError(m.lora)
     if m.gguf and not Path(m.gguf).is_file():
         raise FileNotFoundError(m.gguf)
     if m.url:
@@ -93,7 +109,7 @@ def cmd_translators(args) -> int:
         return EXIT_OK
     for m in models:
         star = "*" if m["id"] == default else " "
-        where = m.get("gguf") or m.get("url")
+        where = m.get("gguf") or m.get("url") or "vote of " + ", ".join(m["voters"])
         size = f"{m['size_bytes'] / 2**30:.2f} GiB" if m.get("size_bytes") else ""
         print(f"{star} {m['id']:<22} {m['format']:<10} {size:>10}  {m['license']}\n    {where}")
     if not models:

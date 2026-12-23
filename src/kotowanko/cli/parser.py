@@ -89,6 +89,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="MoE models larger than VRAM: keep the expert weights of the first N layers in RAM")
     ma.add_argument("--fit-memory", action="store_true",
                     help="model larger than free VRAM: put what fits on the GPU and the rest in RAM (automatic)")
+    ma.add_argument("--lora", help="trained add-on for --gguf (a GGUF LoRA)")
+    ma.add_argument("--server-arg", action="append", default=[], metavar="OPTION",
+                    help="one more llama-server option for --gguf; repeat for each word (--server-arg=--reasoning-budget "
+                         "--server-arg=0)")
+    ma.add_argument("--vote", metavar="ID,ID,ID", help="instead of --gguf/--url: these translators, one after the other, "
+                                                       "vote on every line (slow, best quality)")
     ma.add_argument("--license")
     ma.add_argument("--label")
     ma.add_argument("--default", action="store_true")

@@ -225,3 +225,34 @@ def test_readings(page, text):
     assert text._romaji_for(seg("are my friend.")) == ""
     assert text._romaji_for(seg("ﾊｲ", ("romaji",), "hai")) == "🔒 hai"
     assert text._romaji_for(seg("ﾊｲ", (), "hai")) == "hai"
+
+
+def test_best_quality_is_offered_only_when_translators_can_vote(page, text, monkeypatch, tmp_path):
+    from kotowanko.translate.server import TranslatorModel, add_model
+    menu = text.translate_btn.menu()
+    menu.aboutToShow.emit()
+    assert not text.best_act.isVisible()
+    for vid in "abc":
+        add_model(TranslatorModel(vid, "endpoint", "json-batch", url="http://127.0.0.1:9", label=vid.upper()))
+    add_model(TranslatorModel("best", "vote", "vote", voters=["a", "b", "c", "gone"]))
+    menu.aboutToShow.emit()
+    assert text.best_act.isVisible()
+    ran, asked = [], []
+    monkeypatch.setattr(text, "_run_job", lambda job, *a: ran.append(job))
+    monkeypatch.setattr("PySide6.QtWidgets.QMessageBox.question",
+                        lambda *a, **k: asked.append(a[2]) or QMessageBox.No)
+    text.best_act.trigger()
+    assert "• A\n• B\n• C" in asked[0] and "gone: not configured" in asked[0] and not ran
+    monkeypatch.setattr("PySide6.QtWidgets.QMessageBox.question", lambda *a, **k: QMessageBox.Yes)
+    text.best_act.trigger()
+    job, = ran
+    assert job.session.model.id == "best" and job.req.force and job.req.segment_ids is None
+
+
+def test_a_vote_is_not_offered_for_polishing(page, text):
+    from kotowanko.gui.review_dialog import ReviewDialog
+    from kotowanko.translate.server import TranslatorModel, add_model
+    add_model(TranslatorModel("best", "vote", "vote", voters=["a", "b", "c"], label="Best"))
+    dlg = ReviewDialog(text, "polish", 0)
+    assert not any("Best" in dlg.who.itemText(i) for i in range(dlg.who.count()))
+    dlg.deleteLater()

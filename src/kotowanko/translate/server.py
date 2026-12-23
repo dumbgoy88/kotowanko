@@ -10,7 +10,7 @@ import socket
 import subprocess
 import threading
 import time
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .. import paths
@@ -21,7 +21,9 @@ from .runtime import runtime_root
 @dataclass
 class TranslatorModel:
     id: str
-    kind: str  # "gguf" (we start llama-server), "endpoint" (already running server) or "cli" (hosted, see hosted.py)
+    # "gguf" (we start llama-server), "endpoint" (already running server), "cli" (hosted, see hosted.py) or
+    # "vote" (several of the others in turn, services/vote.py)
+    kind: str
     format: str  # "plamo" or "json-batch"
     gguf: str | None = None
     runtime: str = "llama.cpp-plamo"
@@ -35,12 +37,15 @@ class TranslatorModel:
     # (--fit). Loaded without mmap and with large batches: prompt reading went from 51 to ~2,500 tokens/s
     # for Qwen3-30B-A3B on a 16 GB card.
     fit_memory: bool = False
+    lora: str | None = None  # a trained add-on for the weights (GGUF LoRA)
+    server_args: list[str] = field(default_factory=list)  # more llama-server options, e.g. to switch thinking off
+    voters: list[str] = field(default_factory=list)  # kind "vote": translator ids; the first wins ties
 
     def to_json(self) -> dict:
         d = asdict(self)
         if self.gguf:
             p = Path(self.gguf)
-            d["present"] = p.is_file()
+            d["present"] = p.is_file() and (not self.lora or Path(self.lora).is_file())
             d["size_bytes"] = p.stat().st_size if p.is_file() else None
         return d
 
@@ -97,7 +102,7 @@ def add_model(model: TranslatorModel, make_default: bool = False) -> None:
     tr = cfg.setdefault("translation", {})
     spec = asdict(model)
     spec.pop("id")
-    tr.setdefault("models", {})[model.id] = {k: v for k, v in spec.items() if v is not None}
+    tr.setdefault("models", {})[model.id] = {k: v for k, v in spec.items() if v is not None and v != []}
     if make_default or not tr.get("default"):
         tr["default"] = model.id
     paths.save_config(cfg)
@@ -124,6 +129,25 @@ def pick_device(server: Path, override: str | None = None) -> tuple[str | None, 
     if len(discrete) >= 1:
         return discrete[0]
     return None, "no discrete GPU found; CPU fallback"
+
+
+def memory_shortfall_mib(model: TranslatorModel, reserve_mib: int = 3000) -> int:
+    """How much memory is missing to load ``model`` and leave ``reserve_mib`` of RAM free (0: it fits). What does not
+    fit on the GPU is held in RAM by the graphics driver, where no per-process limit sees it: check before loading."""
+    try:
+        need = Path(model.gguf).stat().st_size // 2**20 + 1500  # context and work buffers
+        ram = int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) // 1024
+    except (OSError, TypeError):
+        return 0  # unknown: the loader reports its own problems
+    vram = 0
+    for f in glob.glob("/sys/class/drm/card[0-9]/device/mem_info_vram_total"):
+        try:
+            free = int(Path(f).read_text()) - int(Path(f.replace("_total", "_used")).read_text())
+        except (OSError, ValueError):
+            continue
+        vram = max(vram, free // 2**20)
+    in_ram = max(0, need - max(0, vram - 1024))
+    return max(0, in_ram + reserve_mib - ram)
 
 
 def vram_used_mib() -> int | None:
@@ -183,8 +207,9 @@ class ManagedServer:
         if not (self.server.is_file() and os.access(self.server, os.X_OK)):
             raise ProviderError(f"llama.cpp runtime '{model.runtime}' not imported "
                                 "(see `kotowanko models import-runtime`)")
-        if not model.gguf or not Path(model.gguf).is_file():
-            raise FileNotFoundError(f"model weights missing: {model.gguf}")
+        for part in (model.gguf, model.lora) if model.lora else (model.gguf,):
+            if not part or not Path(part).is_file():
+                raise FileNotFoundError(f"model weights missing: {part}")
         self.device_override = device
         self.proc: subprocess.Popen | None = None
         self.endpoint: Endpoint | None = None
@@ -198,9 +223,14 @@ class ManagedServer:
         log = log_dir / f"llama-{self.model.id}.log"
         cmd = [str(self.server), "-m", self.model.gguf, "-c", str(self.model.context), "--parallel", "1",
                "--host", "127.0.0.1", "--port", str(port), "--alias", self.model.id, "--jinja",
-               "--no-webui", "--flash-attn", "on"]
+               "--no-webui", "--flash-attn", "on",
+               # by default llama-server keeps old prompt states in RAM (up to 8 GB, and 32 per slot): PLaMo 8B
+               # passed 8 GB within a minute of an episode. Lines hardly reuse them.
+               "--cache-ram", "0", "--ctx-checkpoints", "1"]
         if self.model.format == "plamo":
             cmd.append("--no-prefill-assistant")
+        if self.model.lora:
+            cmd += ["--lora", self.model.lora]
         if dev and self.model.fit_memory:
             cmd += ["--device", dev, "--fit", "on", "--load-mode", "none", "-b", "2048", "-ub", "2048"]
         elif dev:
@@ -209,6 +239,7 @@ class ManagedServer:
                 cmd += ["--n-cpu-moe", str(int(self.model.n_cpu_moe))]
         else:
             cmd += ["-ngl", "0"]
+        cmd += self.model.server_args
         before = vram_used_mib()
         t0 = time.monotonic()
         with open(log, "ab") as fh:

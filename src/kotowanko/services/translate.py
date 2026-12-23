@@ -292,6 +292,13 @@ def _memory_text(seg: Segment, hit: _glossary.MemoryEntry) -> str | None:
 def translate_project(req: TranslateRequest, progress: ProgressFn | None = None,
                       cancel: threading.Event | None = None,
                       session: TranslationSession | None = None) -> TranslateResult:
+    try:
+        asked = session.model if session else get_model(req.model)
+    except KeyError:
+        asked = None  # no translator yet: lines reused from other episodes need none; the rest reports it below
+    if asked is not None and asked.kind == "vote":
+        from .vote import translate_vote
+        return translate_vote(req, asked, progress, cancel)
     progress = progress or (lambda f, s: None)
     t0 = time.monotonic()
     own = session is None

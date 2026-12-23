@@ -113,7 +113,7 @@ class ModelsPage(QWidget):
                 d = m.to_json()
                 size = f"{d['size_bytes'] / 2**30:.2f} GiB" if d.get("size_bytes") else ""
                 lines.append(f"{'★' if m.id == default else '·'} Translator {m.label or m.id} — {m.format}, {size} "
-                             f"{m.gguf or m.url} ({m.license})")
+                             f"{m.gguf or m.url or ' + '.join(m.voters)} ({m.license})")
         except Exception as exc:  # config problems are shown, not fatal
             lines.append(f"Translators: {exc}")
         self.eng_label.setText("\n".join(lines))

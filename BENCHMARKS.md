@@ -4,6 +4,52 @@ Everything below is a **local measurement** on this machine: a Ryzen 9 7950X3D w
 with all recognition engines running on the CPU. Agreement between models is not treated as accuracy. Since
 2026-12-21, Japanese caption tracks of streaming releases serve as a reference transcript (kana CER below).
 
+## Several translators vote; newer translators; a trained add-on, 2026-12-23
+
+The Japanese is what Haas heard. *Screening*: the same 60 lines from each of the eight caption episodes, once from
+the official captions ("perfect") and once from our lines. *Held out*: eight whole fansub episodes (3,469 lines), never
+used for tuning. On-screen chrF / 30 s window chrF, against the English subtitle tracks. RX 9070 XT, 16 GB, about 11 GB
+of it free.
+
+| Translator | Perfect | Our lines | Held out | Better than PLaMo 8B on (held out) | 968 lines |
+|---|---|---|---|---|---|
+| PLaMo 3 translate 8B Q4 (default) | 37.7 / 44.0 | 34.5 / 41.5 | 37.2 / 43.3 | – | 88 s |
+| PLaMo 3 translate 31B Q3 | 38.9 / 45.1 | 34.8 / 42.0 | 37.8 / 44.0 | 8 and 7 of 8 | 1,497 s |
+| Index-Translate 35B-A3B IQ4 (JSON batches) | 37.2 / 43.6 | 34.9 / 42.8 | 36.9 / 43.3 | 3 and 3 | 251 s |
+| Gemma 4 26B-A4B QAT Q4 (JSON batches) | 38.3 / 44.9 | 33.7 / 41.7 | 36.7 / 43.2 | 3 and 6 | 626 s, long ids |
+| Hy-MT3 30B-A3B Q4 (best of two prompts) | 34.9 / 41.7 | 31.5 / 39.5 | – | – | 356 s |
+| Muse Glimmer 1.5 30B Q4 (cannot stop thinking) | 37.1 / 43.5 | 32.7 / 40.5 | – | – | 1,847 s |
+| vntl-gemma2 27B Q4 (its 37 broken lines replaced) | 33.9 / 38.9 | 30.3 / 37.6 | – | – | 2,319 s |
+| PLaMo 8B + trained add-on (below) | 38.1 / 44.4 | 34.3 / 41.3 | 38.0 / 43.6 | 6 and 5 | 96 s |
+
+Index-Translate one line at a time with its own prompt was much worse (35.1 / 41.9 perfect, 32.4 / 40.2 ours) than in
+JSON batches that say some words may be misheard.
+
+**Voting** (`services/vote.py`): each line's versions compared with each other, the one closest to the rest kept.
+
+| Voters | Held out | Better on |
+|---|---|---|
+| PLaMo 8B, PLaMo 31B, Index, Gemma | 38.4 / 44.7 | 8 and 8 of 8 |
+| PLaMo 8B, 8B + add-on, Index | 38.5 / 44.6 | 8 and 8 |
+| **PLaMo 8B, 8B + add-on, Index, Gemma** | **39.0 / 45.1** | 8 and 8 |
+| 31B, 8B + add-on, Index, Gemma | 39.1 / 45.3 | 8 and 8 |
+
+- A vote favours the average wording, which chrF rewards. So it was also read blind, Japanese and official English
+  beside two unlabelled versions. Vote of 31B/8B/Index/Gemma against 8B: 9 better, 4 worse, 27 even. The bold row
+  against 8B: 15 better, 7 worse, 38 even. The add-on alone against 8B: 9 better, 8 worse, 28 even (closer to subtitle
+  wording, not more often right).
+- Eight sampled versions of PLaMo 8B voting: +0.1 / -0.1 (nothing). It is so certain that samples barely differ.
+- Several lines per request for PLaMo 8B (4, 8, 16): never clearly better, up to twice as fast. Not used.
+- As built, one held-out episode (380 lines): 343 s, 36.5 / 45.0 → 39.6 / 49.0, at least 8 GB of RAM left free.
+
+**A trained add-on (pilot).** LoRA (r 16) for PLaMo 8B from 73 episodes of other series in the user's library: what Haas
+heard, paired by time with the English subtitle (17,621 pairs), in PLaMo's own prompt format with the lines before as
+context. 49 minutes, 6.6 GB of GPU memory, a 77 MB file. On eight held-back series it picks the subtitle's next word
+58.1 → 63.0% of the time. No test series was used.
+
+**llama-server's memory.** By default it keeps old prompt states in RAM. PLaMo 8B over 200 lines: 4.6 GB at most, over 8 GB
+within an episode; with `--cache-ram 0 --ctx-checkpoints 1` 0.5 GB, 22 → 19 s, the same English on all 200 lines.
+
 ## Anime against Japanese captions: the sweep, the centre channel, names, 2026-12-21
 
 A new reference: streaming-service **Japanese caption tracks** in the user's library (eight episodes, six series:

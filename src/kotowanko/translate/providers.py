@@ -20,7 +20,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable
 from urllib.parse import urlparse
 
@@ -332,6 +332,19 @@ class JsonBatchTranslator(Translator):
         return parse_batch_response(self.ep.chat(msgs, **params))
 
     def translate(self, items, history, following, progress=None, cancel=None):
+        """The model sees line numbers, not our 32-letter ids: repeating those was most of every reply."""
+        ids = {str(n): it.id for n, it in enumerate(items, 1)}
+        items = [replace(it, id=n) for n, it in zip(ids, items)]
+
+        def named(results: list[Result]) -> list[Result]:
+            return [replace(r, id=ids[r.id]) for r in results]
+        try:
+            return named(self._translate(items, history, following, progress, cancel))
+        except Cancelled as exc:
+            exc.partial = named(getattr(exc, "partial", []))
+            raise
+
+    def _translate(self, items, history, following, progress, cancel) -> list[Result]:
         prepared = [(it, protect(it.text)) for it in items]
         results: dict[str, Result] = {}
         # a context line without a translation yet (a hosted batch running in parallel) goes as Japanese only

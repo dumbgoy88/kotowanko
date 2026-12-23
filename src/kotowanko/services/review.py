@@ -171,7 +171,7 @@ class LocalReviewer:
         from ..translate.server import get_model
         from .translate import TranslationSession
         self.model = get_model(model_id)
-        if self.model.format == "plamo":
+        if self.model.format == "plamo" or self.model.kind == "vote":
             raise ReviewError(f"{model_id} is a translation-only model and cannot review; choose an "
                               "instruction model")
         self.name = f"local:{self.model.id}"

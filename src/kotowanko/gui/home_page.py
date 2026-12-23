@@ -130,7 +130,7 @@ class HomePage(QWidget):
         try:
             from ..translate.server import list_models
             for m in list_models():
-                if m.format != "plamo":
+                if m.format != "plamo" and m.kind != "vote":
                     self.polish.addItem(f"local: {m.label or m.id}", f"local:{m.id}|")
         except Exception:
             pass

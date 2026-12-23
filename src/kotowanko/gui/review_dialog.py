@@ -52,7 +52,7 @@ class ReviewDialog(QDialog):
             try:
                 from ..translate.server import list_models
                 for m in list_models():
-                    if m.format != "plamo":
+                    if m.format != "plamo" and m.kind != "vote":
                         self.who.addItem(f"Local: {m.label or m.id} (stays on this computer)", f"local:{m.id}")
             except Exception:
                 pass

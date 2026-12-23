@@ -26,6 +26,13 @@ memory), `services/review.py` (polish pass), `services/glossary.py` + `japanese/
   each media file once (`distinct_episodes`), drops `names.not_a_name`, and lists `names.suggest_only`
   entries switched off; ReazonSpeech hotwords take only yours, the looked-up cast, or high entries seen in
   2+ episodes. The rest of the wrong entries are misheard real names: only the cast list fixes those.
+- `kind: "vote"` (`services/vote.py`): local translators in turn on copies of the project, the medoid of each unit is
+  kept. Only *different* models help; hosted ones never vote. Names are refreshed once from the real project (a copy
+  would be remembered as another episode). `memory_shortfall_mib` decides who sits out: what a model has beyond the free
+  VRAM is pinned RAM that no cgroup limit counts.
+- llama-server needs `--cache-ram 0 --ctx-checkpoints 1`: its defaults grew PLaMo 8B past 8 GB of RAM in an episode.
+- Chat models get line numbers, not ids (`JsonBatchTranslator.translate`); repeating ids was most of each reply. A
+  translation model may still do far better in JSON batches than with its own one-line prompt (Index-Translate).
 - llama-server is spawned from one long-lived thread (`server._spawn`) with PR_SET_PDEATHSIG; spawning from
   a job thread got it killed when the thread ended. Idle unload after `idle_hours` (watchdog, never mid-job).
 - A manual English edit must survive "Translate missing"; edited Japanese marks English stale, never rewrites.
@@ -35,4 +42,4 @@ memory), `services/review.py` (polish pass), `services/glossary.py` + `japanese/
 ## Tests
 `tests/fake_llm.py` is a loopback fake server. Relevant: `test_translate_service`, `test_plamo_prompt`,
 `test_protect`, `test_hosted_translate`, `test_review`, `test_translation_memory`, `test_glossary`,
-`test_names`, `test_ass_translation`, `test_cli_translate`, `test_idioms`, `test_markdown_strip`.
+`test_names`, `test_ass_translation`, `test_cli_translate`, `test_idioms`, `test_markdown_strip`, `test_vote`.

@@ -190,6 +190,24 @@ tags and line breaks when editing translations. If they are missing or out
 of order, export keeps the original event and reports the line number.
 Check export details for these fallbacks even when verification succeeds.
 
+## Best quality: several translators vote
+
+**Translate → Best quality…** translates every line (or the lines you selected) with several translators on this
+computer, one after the other, and keeps the version they agree on. It is slow (about six minutes an episode) and
+everything stays here. Approved and hand-edited lines are not touched, and Ctrl+Z undoes the whole pass. The entry
+appears once a vote is set up, with at least three different translators:
+
+```fish
+kotowanko models add-translator index --gguf Index-Translate-35B-A3B-preview.IQ4_XS.gguf --fit-memory \
+    --server-arg=--chat-template-kwargs --server-arg='{"enable_thinking":false}' \
+    --server-arg=--reasoning-budget --server-arg=0
+kotowanko models add-translator best --vote plamo-3-translate,index,gemma4 --label "Best quality"
+kotowanko translate episode.koto --model best --force
+```
+
+Different models are what helps; copies of one model agree with each other. A model that would leave less than 3 GB of
+memory free sits out, and the result says so.
+
 ## Polish the translation (second pass)
 
 PLaMo translates a few lines at a time and can't follow instructions, so it sometimes translates idioms word

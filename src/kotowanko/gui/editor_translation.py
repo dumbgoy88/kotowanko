@@ -64,6 +64,46 @@ class TranslationMixin:
                                      force=dlg.forced(), source_id=self.source_id)
         self._run_job(TranslateJob(req, session), "study")
 
+    @staticmethod
+    def vote_model():
+        """The configured "several translators vote" entry, if there is one."""
+        from ..translate.server import list_models
+        try:
+            return next((m for m in list_models() if m.kind == "vote"), None)
+        except Exception:  # a broken config must not break the menu
+            return None
+
+    def translate_best(self) -> None:
+        """Several local translators in turn; the version of each line they agree on is kept (services/vote.py)."""
+        model = self.vote_model()
+        if model is None or not self.project_path or not self.model.segs or self.running:
+            return
+        from PySide6.QtWidgets import QMessageBox
+
+        from ..services.vote import MIN_VOTERS, voters
+        self.commit_edit(advance=False)
+        ready, missing = voters(model)
+        if len(ready) < MIN_VOTERS:
+            self._error(f"{model.label or model.id} needs at least {MIN_VOTERS} translators, {len(ready)} are ready.\n\n"
+                        + "\n".join(missing))
+            return
+        chosen = self.selected_ids()
+        chosen = chosen if len(chosen) > 1 else None
+        what = f"the {len(chosen)} selected lines" if chosen else "every line"
+        text = (f"Translate {what} again with {len(ready)} translators, one after the other, and keep the version "
+                "they agree on?\n\n" + "\n".join(f"• {m.label or m.id}" for m in ready)
+                + "\n\nThis takes several minutes for an episode. Approved and hand-edited lines stay as they are, and "
+                "Ctrl+Z undoes it.")
+        if missing:
+            text += "\n\nNot taking part: " + "; ".join(missing)
+        if QMessageBox.question(self, "Best quality", text) != QMessageBox.Yes:
+            return
+        if self.tr_session is not None:
+            self.tr_session.close()  # its GPU memory is needed; it loads again when next used
+        req = trsvc.TranslateRequest(project=self.project_path, target=self.target, model=model.id,
+                                     segment_ids=chosen, force=True, source_id=self.source_id)
+        self._run_job(TranslateJob(req, trsvc.TranslationSession(model, idle_timeout=None)), "study")
+
     def _romaji_for(self, seg) -> str:
         if seg is None or not ("romaji" in seg.locks or JAPANESE.search(seg.text_ja)):
             return ""  # an English line has no reading, unless someone locked one
@@ -131,6 +171,8 @@ class TranslationMixin:
         msg = (f"Translated {res.translated} line(s) with {res.model}"
                f"{' on ' + str(b.get('device')) if b.get('device') else ''}; "
                f"kept {res.skipped_protected} approved/manual; {len(res.flagged)} flagged · {res.elapsed_s} s")
+        if b.get("notes"):
+            msg += " · not taking part: " + "; ".join(b["notes"])
         self.status.emit(msg)
         self.puppy_state.emit("warn" if res.flagged else "wag")
         self._nap_later()
