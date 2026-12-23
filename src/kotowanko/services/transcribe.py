@@ -19,6 +19,7 @@ from ..media.extract import Cancelled, ExtractedAudio, extract_audio
 from ..media.probe import MediaError, MediaInfo, fingerprint, probe
 from ..project.store import Project, Segment, new_id
 from ..timebase import ASR_SAMPLE_RATE, TimeBase, segment_timebase
+from . import heard_names
 
 ProgressFn = Callable[[float, str], None]
 # Silero VAD settings used to snap subtitle start/end to actual speech
@@ -188,9 +189,6 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
             if kind == "progress":
                 progress(0.10 + 0.88 * float(ev.get("fraction", 0)), ev.get("stage", "recognising"))
             elif kind == "segment":
-                if ev.get("plain"):
-                    ev["words"] = trust_hints(ev["words"], ev.pop("plain")["words"])
-                    ev["text"] = "".join(w["text"] for w in ev["words"]).strip()
                 if ev["text"]:
                     raw_events.append(ev)
             elif kind == "info" and "backend" in ev:
@@ -209,6 +207,8 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
             raise
 
         backend.update(done.get("backend") or {})
+        if eng.id == "haas" and request["hotwords"]:
+            backend["names_put"] = heard_names.put_names(raw_events, request["hotwords"])
         backend["usage"] = done.get("usage")
         backend["rtf"] = done.get("rtf")
         backend["threads"] = threads
@@ -235,45 +235,6 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
                                 kept_manual=result[3], held_back=result[4])
     finally:
         proj.close()
-
-
-def trust_hints(hinted: list[dict], plain: list[dict], alike: float = 0.34) -> list[dict]:
-    """Haas's words heard with name hints, but each changed stretch only where it sounds like what was heard without
-    them: 律子先輩 → 節子先輩 is the name, 次! → ののみや! is a name forced onto another word. ``alike``: share of the sounds in common (0.34 kept 119 of 122
-    rightly spelled names on eight episodes and 2 of 8 forced ones)."""
-    import difflib
-    from ..japanese import morph
-
-    def reading(text, start, end):
-        """Of the dictionary words that touch text[start:end]: 悦 alone reads differently than in 悦子."""
-        try:
-            toks = morph.tokenize(text)
-        except morph.MorphUnavailable:
-            return text[start:end]
-        return "".join(t.reading or t.surface for t in toks
-                       if t.pos1 != "補助記号" and t.offset < end and t.offset + len(t.surface) > start)
-
-    def ends(words):
-        out, n = {0: 0}, 0
-        for i, w in enumerate(words):
-            n += len(w["text"])
-            out[n] = i + 1
-        return out
-    a, b = "".join(w["text"] for w in plain), "".join(w["text"] for w in hinted)
-    ea, eb = ends(plain), ends(hinted)
-    cuts = [(0, 0)]  # places where both texts agree and both are between two words
-    for m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
-        cuts += [(m.a + i, m.b + i) for i in range(m.size + 1) if m.a + i in ea and m.b + i in eb]
-    cuts = sorted(set(cuts) | {(len(a), len(b))})
-    out: list[dict] = []
-    for (i, j), (k, n) in zip(cuts, cuts[1:]):
-        ours, theirs = plain[ea[i]:ea[k]], hinted[eb[j]:eb[n]]
-        if a[i:k] != b[j:n]:
-            x, y = reading(a, i, k), reading(b, j, n)
-            if x and difflib.SequenceMatcher(None, x, y, autojunk=False).ratio() >= alike:
-                ours = theirs
-        out += ours
-    return out
 
 
 HOTWORDS_SCORE = 1.5  # sherpa-onnx default; 2.5 already changed unrelated spelling in tests (ねェ→ねえ)
@@ -311,7 +272,8 @@ def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAu
     if engine_id == "haas":
         # no voice detector: Haas stays silent where nobody speaks, and every detector hid speech from it
         return {"audio": str((plain or audio).path), "model": model.path, "threads": threads,
-                "passes": settings.get("passes"), "hotwords": split_hotwords(settings.get("hotwords"))}
+                "passes": settings.get("passes"), "hotwords": split_hotwords(settings.get("hotwords")),
+                "hint_strength": heard_names.STRENGTH}
     raise RuntimeError(f"no request builder for {engine_id}")
 
 

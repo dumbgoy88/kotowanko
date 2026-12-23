@@ -2,9 +2,10 @@
 has onnxruntime and NumPy. The model pack brings Haas's own runtime (``ondevice``) beside the weights.
 
 Request: audio, model (pack folder), spans [[start, end] samples] (default: all of it), passes [seconds, …], hotwords,
-threads. Each pass hears the spans again in pieces of at most that length, divided where it is quietest: other cuts
+hint_strength, threads. Each pass hears the spans again in pieces of at most that length, divided where it is quietest: other cuts
 let it hear other words. Emits one ``segment`` per piece with its ``pass`` and ``words``: each bit of text and when it
-is spoken (the decoder's frames, 80 ms)."""
+is spoken (the decoder's frames, 80 ms); with hotwords also ``hinted``, the same piece heard with them where that differs
+(``hint_strength``: how hard they pull)."""
 import os
 import sys
 import time
@@ -54,29 +55,9 @@ def pieces(tokenizer, labels, at):
     return done, out
 
 
-def _merge(plain, hinted, chosen):
-    """Timed pieces for ``chosen``, a mix of the two decodes: each stretch from the decode that has it."""
-    import difflib
-    out = []
-    for source in (hinted, plain):
-        text = "".join(x for x, _ in source)
-        frames = [f for x, f in source for _ in x]
-        for m in difflib.SequenceMatcher(None, chosen, text, autojunk=False).get_matching_blocks():
-            for i in range(m.size):
-                if all(a != m.a + i for a, _ in out):
-                    out.append((m.a + i, frames[m.b + i]))
-    out.sort()
-    last, timed = 0, []
-    where = dict(out)
-    for i, c in enumerate(chosen):
-        last = max(last, where.get(i, last))
-        timed.append((c, last))
-    return chosen, timed
-
-
 def main(req: dict) -> None:
     sys.path.insert(0, req["model"])
-    from ondevice.onnx.boosting import Vocabulary, choose, has_speech
+    from ondevice.onnx.boosting import Vocabulary, has_speech
     from ondevice.onnx.run import OnnxTranscriber
 
     audio, sr = _proto.read_wav_mono16k(req["audio"])
@@ -86,8 +67,7 @@ def main(req: dict) -> None:
     asr = OnnxTranscriber(req["model"], provider="cpu", threads=int(req.get("threads") or 8))
     mode = asr._mode_index("verbatim")
     words = [w for w in req.get("hotwords") or [] if w]
-    vocabulary = Vocabulary(words) if words else None
-    boost = asr._boosting_tree(vocabulary) if words else None
+    boost = asr._boosting_tree(Vocabulary(words, alpha=req.get("hint_strength"))) if words else None
     load_s = time.monotonic() - t0
     backend = {"engine": "haas", "device": "cpu", "provider": "cpu", "gpu": False, "hotwords": len(words)}
     emit("info", backend=backend, load_s=round(load_s, 2), audio_s=round(total, 3))
@@ -106,21 +86,12 @@ def main(req: dict) -> None:
             projected, _ = asr._run_encoder(mel, None)
             labels, at = decode(asr._make_decoder_session(mode, None), projected)
             text, timed = pieces(asr.tokenizer, labels, at)
-            plain = None
-            if boost is not None:
-                blabels, bat = decode(asr._make_decoder_session(mode, boost), projected)
-                btext, btimed = pieces(asr.tokenizer, blabels, bat)
-                # Haas's own guard: the boosted decode only where it changed whole words of the vocabulary
-                unhinted = (text, timed)
-                chosen = choose(text, btext, vocabulary, has_speech(piece, sr))
-                if chosen == btext:
-                    text, timed = btext, btimed
-                elif chosen != text:  # only some of its changes: which times belong to them is lost, so keep ours
-                    text, timed = _merge(timed, btimed, chosen)
-                if text != unhinted[0]:
-                    plain = unhinted
+            hinted = None
+            if boost is not None and has_speech(piece, sr):
+                again, timed_again = pieces(asr.tokenizer, *decode(asr._make_decoder_session(mode, boost), projected))
+                hinted = (again, timed_again) if again != text else None
             text = text.strip()
-            if text or plain:
+            if text:
                 step = asr.config["subsampling"] * asr.config["mel"]["hop"] / sr
 
                 def times(pairs):
@@ -130,8 +101,8 @@ def main(req: dict) -> None:
                         a["end"] = max(a["start"], min(a["end"], b["start"]))
                     return ws
                 more = {"pass": which}
-                if plain:  # what it heard without the hints, so that the caller can compare the sounds
-                    more["plain"] = {"text": plain[0], "words": times(plain[1])}
+                if hinted:  # what it hears with the hints: only the names in it are used (services/heard_names.py)
+                    more["hinted"] = {"text": hinted[0], "words": times(hinted[1])}
                 emit("segment", start=s / sr, end=e / sr, text=text, words=times(timed), span=k, **more, avg_logprob=None,
                      no_speech_prob=None, compression_ratio=None, temperature=None)
                 n += 1

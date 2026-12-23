@@ -121,29 +121,6 @@ def test_no_speech_mark_only_where_it_means_something(tmp_path):
             ("海に行こうよ", set()), ("待って", {"no_speech", "second_pass"})]
 
 
-def _words(*texts):
-    return [{"start": i, "end": i + 1, "text": t} for i, t in enumerate(texts)]
-
-
-@pytest.mark.parametrize("plain,hinted,want", [
-    (("律", "子", "先輩", "って"), ("節", "子", "先輩", "って"), "節子先輩って"),
-    (("次", "!"), ("のの", "みや", "!"), "次!"),  # a name forced onto another word
-    (("亮太", "、", "次", "!"), ("良太", "、", "ののみや", "!"), "良太、次!"),  # each change on its own
-    (("はい",), ("はい",), "はい"),
-    ((), ("ののみや",), ""),  # a name out of nothing
-])
-def test_name_hints_must_sound_alike(plain, hinted, want):
-    from kotowanko.japanese import morph
-    if not morph.available()[0]:
-        pytest.skip("UniDic not installed")
-    assert "".join(w["text"] for w in transcribe.trust_hints(_words(*hinted), _words(*plain))) == want
-
-
-def test_times_for_a_partly_accepted_hint(worker):
-    text, timed = worker._merge([("亮", 1), ("太", 2), ("次", 9)], [("良", 1), ("太", 2), ("ののみや", 9)], "良太次")
-    assert text == "良太次" and timed == [("良", 1), ("太", 2), ("次", 9)]
-
-
 def test_the_pack_is_an_engine_of_its_own(monkeypatch, tmp_path):
     preset = presets.get("haas")
     assert preset.engine == "haas" and len(preset.settings["passes"]) == 3

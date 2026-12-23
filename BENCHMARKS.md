@@ -4,6 +4,37 @@ Everything below is a **local measurement** on this machine: a Ryzen 9 7950X3D w
 with all recognition engines running on the CPU. Agreement between models is not treated as accuracy. Since
 2026-12-21, Japanese caption tracks of streaming releases serve as a reference transcript (kana CER below).
 
+## Names in what Haas hears, 2026-12-23
+
+**Haas ignored most of the names it was given.** Three name-heavy fansub episodes, recognised afresh and translated by
+PLaMo, with and without the looked-up cast. "Named": wherever a human subtitle names a cast member, ours does within
+1.5 s (309 places, every reference counted). "Stray": a cast name of ours that no reference has within 4 s.
+
+| | Named | Stray |
+|---|---|---|
+| ReazonSpeech + second listen, no cast / cast | 47.9 / 68.9% | 7 / 17 |
+| Haas, no cast / cast (as it was) | 53.1 / 55.7% | 7 / 8 |
+| **Haas + cast, `heard_names`** | **69.6%** | 17 of 150, read one by one: all said in the Japanese, "you" in the references |
+
+On-screen chrF is unchanged (mean 40.9 → 41.0), so that score does not see names. The older count of known-wrong
+spellings says nothing about Haas: its list was made from ReazonSpeech's mistakes.
+
+**Why, and what helps**: one lead was written as a similar family name 34 times out of 35, although the right one was
+among the hints. Haas pulls gently (strength 1.25-2, weaker for longer lists) and its guard rejects much of the rest.
+Eight caption episodes, each caption's own window, one pass, 185 spoken names (30,703 kana):
+
+| | Right | Spelled right | Forced (3+ sounds) | Kana CER |
+|---|---|---|---|---|
+| No names | 107 | 73 | 0 | 14.00% |
+| Before: strength 2, Haas's guard and ours | 123 | 119 | 2 | – |
+| Strength 5, Haas's guard alone | 135 | 150 | 284 | 17.88% |
+| Strength 5, our old check alone | 133 | 144 | 24 | 14.44% |
+| **Strength 5, only the names, only where they sound alike** | **133** | **137** | **0** | 13.92% |
+
+Strength 3.5: 129 / 127 / 0; 7: 131 / 135 / 1. Settings were chosen on these eight episodes; the three above were not used
+for that, except to drop two kinds of mistakes seen there (grammar taken for a name, short names that sound like
+everyday words) and to ask more of short names.
+
 ## Several translators vote; newer translators; a trained add-on, 2026-12-23
 
 The Japanese is what Haas heard. *Screening*: the same 60 lines from each of the eight caption episodes, once from
