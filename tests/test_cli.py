@@ -82,7 +82,7 @@ def test_export_and_overwrite(invoke, project, tmp_path, fmt):
     data = dest.read_text(encoding="utf-8")
     if fmt == "srt":
         event, = parse_srt(data)
-        assert (event.start_ms, event.end_ms, event.text) == (1034, 3145, TEXT)  # viewer timing: 0.2 s lead-in, 0.3 s lead-out
+        assert (event.start_ms, event.end_ms, event.text) == (1034, 3145, TEXT)  # viewer timing: 0.2 s lead-in, 0.8 s lead-out
     else:
         assert data == TEXT + "\n"
 
