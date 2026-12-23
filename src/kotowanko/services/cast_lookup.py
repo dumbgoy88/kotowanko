@@ -1,6 +1,7 @@
-"""Optional, user-started cast lookup (AniList) for the series name glossary.
+"""Optional cast lookup (AniList) for the series name glossary.
 
-This is the only place Kotowanko contacts the internet, and only when you ask it to: the request
+This is the only place Kotowanko contacts the internet, and only when you say so (the app asks once per series,
+before its first recognition, or you start it from Names…): the request
 carries the series title you search for (or the AniList id you picked), nothing else — no media,
 subtitles, file paths or account data. Results are untrusted text: they are cleaned, length-limited
 and only ever used as glossary entries you can review, switch off or override.
@@ -219,6 +220,18 @@ def _split_native(native: str, last: str) -> tuple[str, str] | None:
     return best
 
 
+def _given_first(c: Character) -> list[str]:
+    """ロイ・ハートマン / Roy Hartmann: a foreign name is said given name first. Its pieces, or [] for the
+    Japanese order (テンノウジ ハル / Haru Tennouji): the first piece must sound more like the given name."""
+    from ..japanese.names import romanize_name, similarity
+    parts = [x for x in re.split(r"[\s・･＝=]+", c.native) if x]
+    if len(parts) < 2 or not (c.first and c.last) or not re.fullmatch(r"[ァ-ヺー]+", parts[0]):
+        return []
+    heard = romanize_name(parts[0]).lower()
+    first, last = (similarity(heard, x.split()[0].lower()) for x in (c.first, c.last))
+    return parts if first > last else []
+
+
 _KANJI = re.compile(r"[㐀-鿿々]")
 
 
@@ -315,6 +328,13 @@ def entries_from_cast(show: Show, chars: list[Character]) -> list[G.Entry]:
             continue  # background extras are listed by description ("Idol", "Trainer")
         role = {"MAIN": "main character", "SUPPORTING": "supporting character"}.get(c.role, "character")
         gender = c.gender
+        if parts := _given_first(c):
+            add(c.native, c.full, f"{c.full} ({role})", c.url, c.role)
+            if " " not in c.first:
+                add(parts[0], c.first, f"given name of {c.full}", c.url, c.role)
+            if " " not in c.last and re.fullmatch(r"[ァ-ヺー]+", parts[-1]):
+                add(parts[-1], c.last, f"family name of {c.full}", c.url, c.role)
+            continue
         first, last = _spell(c.first) if c.first else "", _spell(c.last) if c.last else ""
         full = " ".join(x for x in (last, first) if x) or _spell(c.full)  # Japanese order, as the dialogue says it
         # AniList's romanised names spell the readings (Hanekawa → ハネカワ), where the dictionary only guesses
@@ -345,10 +365,44 @@ def entries_from_cast(show: Show, chars: list[Character]) -> list[G.Entry]:
     return list(out.values())
 
 
-def import_cast(series: str, show_id: int) -> tuple[G.Glossary, Show, int]:
+def fetch_cast(show_id: int) -> tuple[Show, list[G.Entry], int]:
+    """The show, its glossary entries and how many characters it lists; nothing is saved."""
     show, chars = characters(show_id)
-    entries = entries_from_cast(show, chars)
-    g = G.apply_online(series, entries, {"source": "AniList", "id": show.id, "title": show.label(), "url": show.url,
-                                         "characters": len(chars), "description": show.description,
-                                         "genres": show.genres})
-    return g, show, len(entries)
+    return show, entries_from_cast(show, chars), len(chars)
+
+
+def store_cast(series: str, show: Show, entries: list[G.Entry], listed: int) -> G.Glossary:
+    return G.apply_online(series, entries, {"source": "AniList", "id": show.id, "title": show.label(), "url": show.url,
+                                            "characters": listed, "description": show.description,
+                                            "genres": show.genres})
+
+
+def import_cast(series: str, show_id: int) -> tuple[G.Glossary, Show, int]:
+    show, entries, listed = fetch_cast(show_id)
+    return store_cast(series, show, entries, listed), show, len(entries)
+
+
+# --- asking once per series ---------------------------------------------------------------------
+
+_SEASON = re.compile(r"[\s\-–—]+(?:\(?(?:19|20)\d\d\)?|S\d{1,2}|Season\s*\d{1,2}|第\s*\d+\s*期)\s*$", re.I)
+
+
+def should_ask(series: str) -> bool:
+    """True until the series has a looked-up cast or you said no."""
+    if not series or series == "untitled":
+        return False
+    g = G.load(series)
+    return not g.online and g.options.get("cast_lookup") != "no"
+
+
+def decline(series: str) -> None:
+    """Never ask about this series again (Names… still offers the lookup)."""
+    G.set_option(series, "cast_lookup", "no")
+
+
+def search_title(series: str) -> str:
+    """The title to suggest for the search: AniList finds nothing for "Show S2" or "Show (2019)"."""
+    title = series.strip()
+    while (shorter := _SEASON.sub("", title).strip()) and shorter != title:
+        title = shorter
+    return title

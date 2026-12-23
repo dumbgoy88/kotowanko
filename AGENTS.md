@@ -16,8 +16,9 @@ points here, so keep the two consistent.
 - **Never write next to or over source media.** Test media is read-only.
 - Keep models, media, `*.koto` projects and generated output out of Git (see `.gitignore`).
   Scratch work goes in `scratch/`, which is ignored.
-- No network calls from the app, except three user-started actions. The cast lookup
-  (`services/cast_lookup.py`) sends only the confirmed show title to AniList. The explicit
+- No network calls from the app, except three actions the user starts or agrees to. The cast lookup
+  (`services/cast_lookup.py`; offered once per series before its first recognition, or from **Names…**) sends only the
+  title the user confirms to AniList, never by itself. The explicit
   installers (`models get-unidic`, `dict install`, `models install <pack>` or the Models page) download
   from their listed sources after showing them. The `karaoke-timing` pack also builds a CPU PyTorch
   environment with `uv`/`pip` (download.pytorch.org, PyPI). The translation review (`services/review.py`, **Polish…** or

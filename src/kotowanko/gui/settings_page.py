@@ -67,9 +67,9 @@ class SettingsPage(QWidget):
         il = QVBoxLayout(info)
         lbl = QLabel(f"Projects: {paths.projects_dir()}\nAudio cache: {paths.audio_cache_dir()}\n"
                      f"Config: {paths.config_path()}\n\nRecognition and translation run on this computer. Only things "
-                     "you start yourself use the network: Claude or Codex (sends the lines to Anthropic or OpenAI), "
-                     "Names… → Look up cast online (sends the show title to AniList), Jisho ↗, and downloads on the "
-                     "Models page.")
+                     "you start or agree to use the network: Claude or Codex (sends the lines to Anthropic or OpenAI), "
+                     "looking up a show's characters (sends its title to AniList; asked once per series), Jisho ↗, "
+                     "and downloads on the Models page.")
         lbl.setWordWrap(True)
         lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
         il.addWidget(lbl)

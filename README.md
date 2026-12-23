@@ -83,8 +83,8 @@ UniDic readings. No recognition was run. The offscreen editor has no video.
 | UniDic 3.1.0 · readings and names | 775 MiB | Distributor offers BSD, LGPL or GPL |
 
 After setup, the local workflow runs fully offline. The only online feature
-in that workflow is optional **Names… → Look up cast online…**. AniList gets
-the title you confirm or the show ID you select. Audio, video and subtitles
+in that workflow is the optional character lookup: before a series is first recognised, Kotowanko asks once
+whether to look up its characters. AniList gets the title you confirm or the show ID you select. Audio, video and subtitles
 stay local. The [CLI lookup](docs/USAGE.md) sends the requested title immediately.
 Setup downloads, including the explicit UniDic installer, need internet access.
 Configuring a trusted non-local translator would send text to that server.

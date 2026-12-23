@@ -15,8 +15,9 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 - Names: automatic entries 31% → 43% right (one count per episode, junk dropped, doubtful kinds off);
   hotwords only from yours, the looked-up cast, or high entries in 2+ episodes, and never allowed to delete
   speech (decoded with and without them).
-- Looked-up cast (AniList) now pays off end to end: wrong name uses 61 → 36 on three name-heavy episodes,
-  on-screen score unchanged. Consensus recognition (automatic with its pack; **More → Recheck all…** / `kotowanko consensus`) lowers
+- Looked-up cast (AniList): offered once per series before its first recognition (`cast_dialog.py`), and Haas now uses it
+  (`services/heard_names.py`): on three name-heavy episodes a character named in the human subtitles is named in ours
+  70% of the time, 56% before, 53% without the cast. The editor and `transcribe` pass the series' names too. Consensus recognition (automatic with its pack; **More → Recheck all…** / `kotowanko consensus`) lowers
   misheard sounds on all eight caption episodes (458 → 411 missed cues), about half an hour an episode.
 - **Haas-ja is the default recogniser** (pack installed here): 13.7% kana CER, 320 missed cues, better English on all 16
   test episodes, 1-2 minutes an episode. ReazonSpeech + second listen + recheck (18.4%, 375) stays as the fallback.
@@ -38,9 +39,9 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 
 ## Open tasks
 1. `quality-phase1` is pushed (not merged). The audit report (outside Git) lists what remains, ranked.
-2. Next: the names of a series looked up before the first recognition; a word or two stretched
+2. Next: a name used for "you" (the human subtitles often write "you"; ours repeats the name); a word or two stretched
    over long pauses; for ReazonSpeech, faster consensus (several lines per Whisper
-   window); suggest looking up the cast when a series has none (it is what fixes misheard leads).
+   window).
    Japanese Wikipedia readings: not needed (AniList's romanised names already give the readings).
 3. Wordplay notes: called-out puns and twisted idioms are now marked (`wordplay` flags, `kotowanko notes`) and
    reach the review pass; two right notes on eight episodes. Not yet shown to the viewer (an ASS note line or

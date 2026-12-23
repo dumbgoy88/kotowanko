@@ -5,12 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog, QLabel,
                                QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from ..project.store import Project
 from ..services import glossary as G
+from .cast_dialog import CastDialog
 
 COLS = ("Use", "Japanese", "English", "Kind", "Confidence", "Seen", "Why")
 
@@ -84,41 +84,12 @@ class NamesDialog(QDialog):
         self.rebuild()
 
     def lookup_online(self) -> None:
-        from ..services import cast_lookup as CL
-        title, ok = QInputDialog.getText(
-            self, "Look up cast online",
-            f"Kotowanko will send this title to {CL.HOST} (AniList) and nothing else.\n"
-            "AniList covers anime; live-action shows are not in it.\n\nTitle to search:", text=self.series)
-        if not ok or not title.strip():
+        dlg = CastDialog(self.series, self)
+        if dlg.exec() != QDialog.Accepted:
             return
-        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            shows = CL.search(title.strip())
-        except CL.LookupError_ as exc:
-            QGuiApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Kotowanko", str(exc))
-            return
-        QGuiApplication.restoreOverrideCursor()
-        if not shows:
-            QMessageBox.information(self, "Kotowanko", "No match on AniList.")
-            return
-        labels = [s.label() for s in shows]
-        choice, ok = QInputDialog.getItem(self, "Look up cast online", "Which show is it?", labels, 0, False)
-        if not ok:
-            return
-        show = shows[labels.index(choice)]
-        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            g, show, n = CL.import_cast(self.series, show.id)
-        except CL.LookupError_ as exc:
-            QGuiApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Kotowanko", str(exc))
-            return
-        QGuiApplication.restoreOverrideCursor()
-        self._fill(g)
-        QMessageBox.information(self, "Kotowanko", f"Added {n} names from {show.label()}.\n\nNames that are also "
-                                "ordinary words (like 桜, cherry blossom) are off until you switch them on. "
-                                "Your own entries were kept.")
+        self._fill(G.load(self.series))
+        QMessageBox.information(self, "Kotowanko", f"{dlg.added}\n\nNames that are also ordinary words (like 桜, "
+                                "cherry blossom) are off until you switch them on. Your own entries were kept.")
 
     def misheard_names(self) -> None:
         from PySide6.QtWidgets import QListWidget, QListWidgetItem

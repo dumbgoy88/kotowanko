@@ -26,6 +26,9 @@ memory), `services/review.py` (polish pass), `services/glossary.py` + `japanese/
   each media file once (`distinct_episodes`), drops `names.not_a_name`, and lists `names.suggest_only`
   entries switched off; ReazonSpeech hotwords take only yours, the looked-up cast, or high entries seen in
   2+ episodes. The rest of the wrong entries are misheard real names: only the cast list fixes those.
+- The cast is asked about once per series before its first recognition: `cast_lookup.should_ask` / `decline`,
+  `pipeline.series_to_ask`, GUI `cast_dialog.ask_cast`, CLI tip. A failed request is not a no. Nothing is sent before the
+  user presses Search. Every first recognition takes the names through `pipeline.name_hints`.
 - `kind: "vote"` (`services/vote.py`): local translators in turn on copies of the project, the medoid of each unit is
   kept. Only *different* models help; hosted ones never vote. Names are refreshed once from the real project (a copy
   would be remembered as another episode). `memory_shortfall_mib` decides who sits out: what a model has beyond the free

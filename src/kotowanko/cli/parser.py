@@ -134,6 +134,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--project", help="project file (.koto); default ~/.local/share/kotowanko/projects/")
     t.add_argument("--prompt", help="initial prompt/context hint (names, terms)")
     t.add_argument("--hotwords", help="hotwords hint")
+    t.add_argument("--names", choices=["use", "off"], default="use",
+                   help="use (default): also give the series' known names as hints (Haas and ReazonSpeech); off: only yours")
     t.add_argument("--threads", type=int)
     t.add_argument("--no-split", action="store_true", help="keep the recogniser's long segments")
     t.add_argument("--no-vad-clip", action="store_true", help="do not snap line timing to detected speech")
@@ -320,6 +322,8 @@ def build_parser() -> argparse.ArgumentParser:
     nk.add_argument("--series")
     nk.add_argument("--title", help="search with this title instead of the series name")
     nk.add_argument("--anilist-id", type=int, help="import the cast of this AniList show (from the search list)")
+    nk.add_argument("--never", action="store_true",
+                    help="send nothing; the app and the tips stop asking about this series")
     nl = nsub.add_parser("list", parents=[common], help="show a series glossary")
     nl.add_argument("input", nargs="?", help="a project or media file of the series")
     nl.add_argument("--series")

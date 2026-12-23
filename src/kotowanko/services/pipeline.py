@@ -9,6 +9,7 @@ you corrected or approved are kept, and only missing/stale translations run.
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 import threading
 import time
@@ -19,7 +20,7 @@ from typing import Callable
 from ..asr import presets
 from ..media.extract import Cancelled
 from ..media.probe import MediaError
-from ..project.store import Project
+from ..project.store import Project, ProjectError
 from . import export as export_svc
 from . import glossary
 from . import transcribe as tsvc
@@ -105,7 +106,7 @@ def _project_path(job: SubtitleJob) -> Path:
     return Path(job.project) if job.project else tsvc.default_project_path(Path(job.media).resolve())
 
 
-def _series(job: SubtitleJob) -> str:
+def series_of(job: SubtitleJob) -> str:
     project = _project_path(job)
     if project.exists():
         with Project.open(project) as p:
@@ -115,18 +116,49 @@ def _series(job: SubtitleJob) -> str:
     return glossary.series_from_filename(Path(job.media))
 
 
-def _uses_hotwords(job: SubtitleJob) -> bool:
+def _takes_names(preset: str) -> bool:
+    """Speech presets whose engine takes names as guarded hints (Whisper would write them where nobody said them)."""
     try:
-        return job.names != "off" and presets.get(job.preset).engine in ("reazonspeech-k2", "haas")
+        return preset != "lyrics" and presets.get(preset).engine in ("reazonspeech-k2", "haas")
     except KeyError:
         return False
 
 
+def _uses_hotwords(job: SubtitleJob) -> bool:
+    return job.names != "off" and _takes_names(job.preset)
+
+
 def series_hotwords(job: SubtitleJob) -> list[str]:
+    return name_hints(series_of(job), job.preset) if _uses_hotwords(job) else []
+
+
+def with_name_hints(typed: str | None, series: str, preset: str) -> str | None:
+    """Hints for one recognition (editor, `kotowanko transcribe`): what you typed, then the series' names."""
+    return " ".join(dict.fromkeys([*tsvc.split_hotwords(typed), *name_hints(series, preset)])) or None
+
+
+def series_to_ask(jobs: list[SubtitleJob]) -> list[str]:
+    """Series about to be recognised whose cast was never looked up or declined (cast_lookup.should_ask)."""
+    from . import cast_lookup
+    out: dict[str, None] = {}
+    for job in jobs:
+        if job.names == "off" or job.preset == "lyrics":
+            continue
+        try:
+            series = series_of(job)
+            if series not in out and cast_lookup.should_ask(series) and (
+                    job.recognise == "always" or not _has_recognition(_project_path(job))):
+                out[series] = None
+        except (OSError, sqlite3.Error, ProjectError):  # an unreadable file or project: the run itself reports it
+            continue
+    return list(out)
+
+
+def name_hints(series: str, preset: str) -> list[str]:
     """Enabled series names worth biasing recognition towards (2+ characters, written in Japanese)."""
-    if not _uses_hotwords(job):
+    if not _takes_names(preset):
         return []
-    g = glossary.load(_series(job))
+    g = glossary.load(series)
     # biasing recognition is riskier than a translation hint: yours, the looked-up cast, or a name heard with
     # high confidence in 2+ distinct episodes. Misheard names (黒金くん for Kurogane) were "high" and became
     # hotwords from a single episode; only 41% of high automatic entries were right (eight episodes, judged).
@@ -187,7 +219,7 @@ def refine_names(job: SubtitleJob, progress: ProgressFn | None = None,
     project = _project_path(job)
     if not _has_recognition(project) or _has_user_work(project):
         return False
-    glossary.build(_series(job), [project])
+    glossary.build(series_of(job), [project])
     hw = series_hotwords(job)
     if not hw or set(hw) <= _last_hotwords(project):
         return False

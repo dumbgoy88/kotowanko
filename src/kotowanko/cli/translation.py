@@ -357,6 +357,10 @@ def cmd_names(args) -> int:
     series = _series_arg(args)
     if act == "lookup":
         from ..services import cast_lookup as CL
+        if args.never:
+            CL.decline(series)
+            _print(args, {"series": series, "asked": False}, f"{series}: neither the app nor the tips will ask again")
+            return EXIT_OK
         try:
             if args.anilist_id is None:
                 title = args.title or series

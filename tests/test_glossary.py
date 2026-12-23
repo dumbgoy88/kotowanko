@@ -267,9 +267,8 @@ def test_misheard_cast_names_are_suggested(capsys):
     assert cli.main(["names", "suggest", "--series", "Cast", "--accept", "クロカネ"]) == 0
     e = g.load("Cast").get("クロカネ")
     assert (e.origin, e.target, e.enabled, e.alias_of) == ("user", "Kurogane", True, "黒鉄")
-    import pytest as _pytest
-    with _pytest.MonkeyPatch.context() as mp:  # the misheard spelling is never a recognition hotword
-        mp.setattr(pipeline, "_series", lambda job: "Cast")
-        mp.setattr(pipeline, "_uses_hotwords", lambda job: True)
-        assert pipeline.series_hotwords(None) == []  # yours would be one, but not a misheard alias
+    # the misheard spelling is never a recognition hotword: yours would be one, but not a misheard alias
+    from kotowanko.asr import presets
+    reazon = next(p.id for p in presets.PRESETS.values() if p.engine == "reazonspeech-k2" and p.id != "lyrics")
+    assert pipeline.name_hints("Cast", reazon) == []
     assert [s.source for s in g.suggest_cast_names("Cast")] == ["ミナト"]

@@ -357,18 +357,23 @@ kotowanko names honorifics drop --series "Show"
 kotowanko translate Show.koto --force
 ```
 
-**Optional anime cast search** uses AniList. The GUI asks you to confirm the
-title. The CLI sends `--title` or the inferred series immediately. Replace
-`ID` below with a search result to fetch that cast.
+**Optional anime cast search** uses AniList. Before a series is recognised for the first time (editor or
+one-step subtitles), the app asks once whether to look up its characters: knowing the names helps it hear and
+spell them right. Only the title you confirm is sent. Your answer is remembered per series; **Translate → Names… →
+Look up cast online…** can do it later. The CLI prints a tip instead (`--never` stops it, and the app's question,
+for that series) and sends `--title` or the inferred series immediately. Replace `ID` below with a search
+result to fetch that cast.
 
 ```fish
 kotowanko names lookup --series "Show" --title "Show"
 kotowanko names lookup --series "Show" --anilist-id ID
+kotowanko names lookup --series "Show" --never
 ```
 
 Review imported Japanese names, readings and nicknames. Common words can be
-disabled until you enable them. Main and supporting characters can guide
-recognition. Your own entries survive imports.
+disabled until you enable them. Main and supporting characters guide
+recognition with Haas or ReazonSpeech, in the editor, in one-step subtitles and in `kotowanko transcribe`
+(`--names off` leaves them out). Your own entries survive imports.
 
 ## Dictionary
 

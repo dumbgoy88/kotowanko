@@ -165,6 +165,9 @@ class HomePage(QWidget):
             self.run([Path(f) for f in files], langs)
 
     def run(self, files: list[Path], langs: tuple[str, ...]) -> None:
+        from ..services.pipeline import SubtitleJob, series_to_ask
+        from .cast_dialog import ask_cast
+        ask_cast(self, series_to_ask([SubtitleJob(media=f) for f in files]))
         self.files = files
         reviewer, _, review_model = (self.polish.currentData() or "").partition("|")
         self.job = SubtitleBatchJob(files, langs, self.overwrite_cb.isChecked(), reviewer, review_model or None)

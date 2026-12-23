@@ -6,8 +6,11 @@ from PySide6.QtWidgets import QMessageBox
 
 from ..asr import presets
 from ..project.store import Project
+from ..services import glossary as G
 from ..services import transcribe as tsvc
+from ..services.pipeline import with_name_hints
 from ..timebase import parse_clock
+from .cast_dialog import ask_cast
 from .jobs import FunctionJob, TranscribeJob
 
 
@@ -39,8 +42,13 @@ class RecognitionMixin:
                 preset = "lyrics"
             elif box.buttonRole(box.clickedButton()) != QMessageBox.DestructiveRole:
                 return
+        series = (G.series_of_project(self.project) if self.project else None) or G.series_from_filename(self.info.path)
+        if preset != "lyrics":
+            ask_cast(self, [series])
         hints = self.prompt_edit.text().strip() or None
         names = presets.get(preset).engine in ("reazonspeech-k2", "haas")  # no prompt: hints become hotwords
+        if names:
+            hints = with_name_hints(hints, series, preset)
         req = tsvc.TranscribeRequest(
             media=self.info.path, project=self.project_path, stream_index=self.stream_combo.currentData(),
             start=start, end=end, preset=preset, allow_fewer=allow_fewer,

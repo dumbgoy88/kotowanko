@@ -78,6 +78,21 @@ def test_cast_importer_cases():
     assert {"ja": "黒崎", "en": "Kurosaki", "gender": "Female"} in review._names("Gendered")
 
 
+def test_foreign_names_keep_their_order():
+    cast = [
+        char("MAIN", "Roy Hartmann", "ロイ・ハートマン", "Roy", "Hartmann"),
+        char("SUPPORTING", "Emilia von Stern II", "エミリア・フォン・シュテルン2世", "Emilia", "von Stern II"),
+        char("SUPPORTING", "Haru Tennouji", "テンノウジ ハル", "Haru", "Tennouji"),  # katakana, but Japanese order
+        char("SUPPORTING", "Rei Mikage Winter", "御影・レイ・ウィンター", "Rei Winter", "Mikage"),
+    ]
+    es = {e.source: e for e in CL.entries_from_cast(CL.Show(1), cast)}
+    assert es["ロイハートマン"].target == "Roy Hartmann"
+    assert es["ロイ"].target == "Roy" and es["ハートマン"].target == "Hartmann" and es["ロイ"].role == "MAIN"
+    assert es["エミリア"].target == "Emilia" and "シュテルン2世" not in es
+    assert es["テンノウジハル"].target == "Tennoji Haru" and es["ハル"].target == "Haru"
+    assert es["御影レイウィンター"].target.startswith("Mikage")
+
+
 def test_import_keeps_user_entries_and_survives_rebuild(monkeypatch, tmp_path):
     G.set_entry("Show", "ガク", "Gakkun")
     monkeypatch.setattr(CL, "characters", lambda show_id, max_pages=6: (CL.Show(show_id, "Show"), CAST))

@@ -21,6 +21,7 @@ from .common import (
     EXIT_USAGE,
     EXIT_VERIFY,
     _cancel_on_sigint,
+    _cast_tip,
     _print,
     _progress_printer,
 )
@@ -121,12 +122,19 @@ def cmd_transcribe(args) -> int:
     if args.mode == "lyrics":
         print("lyrics mode is not implemented yet (milestone 7)", file=sys.stderr)
         return EXIT_MISSING
+    from ..services import pipeline
+    hotwords = args.hotwords
+    if args.names != "off":
+        job = pipeline.SubtitleJob(media=Path(args.media), project=Path(args.project) if args.project else None,
+                                   preset=args.preset, recognise="always")
+        _cast_tip(args, [job])
+        hotwords = pipeline.with_name_hints(hotwords, pipeline.series_of(job), args.preset)
     req = tsvc.TranscribeRequest(
         media=Path(args.media), project=Path(args.project) if args.project else None,
         stream_index=args.stream, start=parse_clock(args.start) if args.start else 0,
         end=parse_clock(args.end) if args.end else None, preset=args.preset, model=args.model,
         language=args.language, channel_mode=args.channel, initial_prompt=args.prompt,
-        hotwords=args.hotwords, threads=args.threads, subtitle_split=not args.no_split,
+        hotwords=hotwords, threads=args.threads, subtitle_split=not args.no_split,
         vad_clip=not args.no_vad_clip, allow_fewer=args.replace_anyway)
     cancel, previous = _cancel_on_sigint()
     try:

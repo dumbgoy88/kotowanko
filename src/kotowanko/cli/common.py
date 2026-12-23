@@ -17,6 +17,18 @@ def _print(args, data, human=None) -> None:
         print(human)
 
 
+def _cast_tip(args, jobs) -> None:
+    """Before a first recognition: name the series whose cast was never looked up (the app asks in a dialog)."""
+    if args.json:
+        return
+    from ..services.pipeline import series_to_ask
+    for series in series_to_ask(jobs):
+        name = json.dumps(series, ensure_ascii=False)
+        print(f"tip: with the characters' names looked up first, {series} is heard and spelled better:\n"
+              f"     kotowanko names lookup --series {name}   (anime; sends the title to AniList)\n"
+              f"     kotowanko names lookup --series {name} --never   (not for this series: no more tips)", file=sys.stderr)
+
+
 def _progress_printer(args):
     if args.json or not sys.stderr.isatty():
         last = [-1]

@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **Kotowanko asks once per series whether to look up its characters** on AniList before listening for the first time
+  (editor and one-step subtitles). Only the title you confirm is sent; a no is remembered. `kotowanko` prints a tip
+  instead (`names lookup --never` stops it).
+- **Fixed: Recognise in the editor ignored the series' names.** Only one-step subtitles gave them to the recogniser. The
+  editor and `kotowanko transcribe` do now too (`--names off` leaves them out).
+- **Haas makes far better use of known names.** It listens a second time with the names in mind, and a name is written only
+  where something that sounds like it was heard. A misheard name confirmed twice is fixed all through the episode. On
+  eight episodes with Japanese captions, names heard right rose from 123 to 133 of 185, spelled right from 119 to 137.
+- **Fixed: foreign names from the lookup were turned round** ("Hartmann Roy" for ロイ・ハートマン), and their first and last
+  names were not recognised on their own.
 - **Best quality…** (Translate menu, `kotowanko translate --model ID`): several local translators translate the lines one
   after the other and the version they agree on is kept. On eight test episodes it scored higher than the default
   translator on every one, and won a blind reading 15 to 7. Six to eight minutes an episode on a 16 GB card. Set it up with

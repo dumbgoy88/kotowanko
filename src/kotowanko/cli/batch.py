@@ -9,7 +9,8 @@ from pathlib import Path
 from ..media.extract import Cancelled
 from ..media.probe import MediaError
 from ..project.store import ProjectError
-from .common import EXIT_CANCEL, EXIT_ERR, EXIT_OK, EXIT_VERIFY, _cancel_on_sigint, _print, _progress_printer
+from .common import (EXIT_CANCEL, EXIT_ERR, EXIT_OK, EXIT_VERIFY, _cancel_on_sigint, _cast_tip, _print,
+                     _progress_printer)
 
 MEDIA_EXT = {".mkv", ".mp4", ".avi", ".mov", ".webm", ".mpg", ".mpeg", ".ts", ".m2ts", ".vob", ".wmv", ".flv",
              ".ogm", ".wav", ".flac", ".mp3", ".aac", ".m4a", ".ogg", ".opus", ".wma", ".ape"}
@@ -44,8 +45,9 @@ def _run_subtitle_jobs(args, files: list[Path], languages: list[str]) -> int:
                                     names=getattr(args, "names", "auto"),
                                     consensus=not getattr(args, "no_consensus", False), review=getattr(args, "polish", None) or "",
                                     review_model=getattr(args, "polish_model", None))
+    recognise = "always" if args.redo_recognition else "if-needed"
+    _cast_tip(args, [job_for(f, recognise) for f in files])
     try:
-        recognise = "always" if args.redo_recognition else "if-needed"
         if session and len(files) > 1 and getattr(args, "names", "auto") == "auto":
             # recognise every episode first: the name glossary then covers the whole series
             for i, f in enumerate(list(files), 1):
@@ -149,6 +151,8 @@ def _run_queue(args, queue, ids=None):
         elif state == "done":
             _show_subtitles(item["files"], item["result"]["timings"])
 
+    from ..services.queue import _job
+    _cast_tip(args, [_job(i) for i in selected if i["state"] not in ("done", "failed")])
     cancel, previous = _cancel_on_sigint()
     try:
         report = queue.run(_progress_printer(args), cancel, ids=ids, on_item=None if args.json else show)
