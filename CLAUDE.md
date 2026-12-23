@@ -13,3 +13,5 @@ Claude-specific notes:
 - Repo-local git identity is set. Commit focused changes. The remote is the public repo
   `github.com/dumbgoy88/kotowanko`. Push only when the user asks, and never commit local paths,
   media names or personal data, because the repo is public.
+- Start a nested KWin only in its own D-Bus session: `dbus-run-session -- kwin_wayland --virtual ...`.
+  On the real session bus, its exit disables the desktop's own shortcuts (Alt+Tab, Meta keys).

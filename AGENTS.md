@@ -14,6 +14,8 @@ points here, so keep the two consistent.
 ## Ground rules
 - Linux only (CachyOS, KDE Plasma, Wayland, fish). Use XDG dirs, never the system Python.
 - **Never write next to or over source media.** Test media is read-only.
+- Start a nested KWin only in its own D-Bus session: `dbus-run-session -- kwin_wayland --virtual ...`. On the real
+  session bus, its exit disables the desktop's own shortcuts (Alt+Tab, Meta keys).
 - Keep models, media, `*.koto` projects and generated output out of Git (see `.gitignore`).
   Scratch work goes in `scratch/`, which is ignored.
 - No network calls from the app, except three actions the user starts or agrees to. The cast lookup
