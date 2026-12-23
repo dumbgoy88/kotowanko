@@ -157,6 +157,26 @@ the same reference. On the three episodes whose translations look independent of
 about the ceiling. Dialogue time with nothing shown, all seven episodes with two or more references: human 4.5%,
 ours 2.7%. (`scratch/tq/human.py`)
 
+**Hearing or translating?** (2026-12-22) The eight caption episodes also carry real English subtitles (checked against
+the dub's wording where there is one). PLaMo with the shipped settings translated three versions of each: our lines
+(TEN + recheck), the official Japanese captions, and the captions with punctuation and spaces removed. Songs and
+all-capitals sign text left out; times are each version's own, so the captions also bring hand-made timing.
+
+| On-screen chrF | A1 | A2 | B | C1 | C2 | D | E | F | Mean |
+|---|---|---|---|---|---|---|---|---|---|
+| Our lines | 25.7 | 33.2 | 35.6 | 31.9 | 29.1 | 23.7 | 31.1 | 29.7 | 30.0 |
+| Captions, no punctuation | 30.7 | 39.2 | 37.8 | 36.7 | 34.4 | 28.4 | 45.5 | 34.4 | 35.9 |
+| Captions | 31.0 | 40.8 | 38.6 | 37.1 | 37.2 | 29.9 | 50.9 | 36.5 | 37.8 |
+
+- 30 s windows (mostly blind to timing): 41.1 / 43.7 / 45.1. Gain per window from perfect Japanese +3.6 (95% interval
+  2.7–4.5), of which punctuation +1.1 (0.6–1.6). E is a three-minute short; without it on-screen is 29.9 → 35.9.
+- Dialogue time with nothing shown: 5.1% → 0.8%.
+- Where the on-screen gain comes from, by how much of the caption's kana we had: under 30% 14%, 30–90% 45%, 90–99%
+  15%, all of it 27% (punctuation, timing and neighbouring lines, not separated).
+- So a quarter of what better Japanese would bring is punctuation: only 11–20% of our lines have any, because
+  ReazonSpeech writes none. For scale, on one drama episode Claude instead of PLaMo gave +3.6 on 30 s windows.
+  (`scratch/perfect/`)
+
 **Names** (eight fansub episodes, 224 switched-on automatic entries judged by hand): 31% right before; copies
 of one episode counted once, numbers/laughs/cut-off syllables dropped, doubtful kinds listed but off, possessive
 removed: 43% right. Looked-up cast names as ReazonSpeech hotwords, three episodes: one lead heard right 5 → 31
