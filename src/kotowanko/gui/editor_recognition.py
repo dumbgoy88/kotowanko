@@ -40,11 +40,11 @@ class RecognitionMixin:
             elif box.buttonRole(box.clickedButton()) != QMessageBox.DestructiveRole:
                 return
         hints = self.prompt_edit.text().strip() or None
-        reazon = presets.get(preset).engine == "reazonspeech-k2"  # no prompt: hints become hotwords
+        names = presets.get(preset).engine in ("reazonspeech-k2", "haas")  # no prompt: hints become hotwords
         req = tsvc.TranscribeRequest(
             media=self.info.path, project=self.project_path, stream_index=self.stream_combo.currentData(),
             start=start, end=end, preset=preset, allow_fewer=allow_fewer,
-            initial_prompt=None if reazon else hints, hotwords=hints if reazon else None)
+            initial_prompt=None if names else hints, hotwords=hints if names else None)
         self._run_job(TranscribeJob(req), "listen")
 
     def set_script(self, script: str) -> None:

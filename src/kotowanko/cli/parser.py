@@ -117,7 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--replace-anyway", action="store_true",
                    help="replace the current lines even when this run hears far fewer (normally they are kept)")
     t.add_argument("--language", default="ja")
-    t.add_argument("--preset", default=presets.DEFAULT_PRESET, help=", ".join(presets.PRESETS))
+    t.add_argument("--preset", default=presets.default_preset(), help=", ".join(presets.PRESETS))
     t.add_argument("--mode", choices=["speech", "lyrics"], default="speech")
     t.add_argument("--model", help="override model id (see `models list`)")
     t.add_argument("--stream", type=int, help="absolute audio stream index (see `probe`)")
@@ -386,7 +386,7 @@ def build_parser() -> argparse.ArgumentParser:
     rs.set_defaults(func=cmd_resegment)
 
     def _job_args(a):
-        a.add_argument("--preset", default=presets.SUBTITLE_PRESET)
+        a.add_argument("--preset", default=presets.default_preset())
         a.add_argument("--model", help="translation model id")
         a.add_argument("--stream", type=int, help="audio stream index (default: Japanese/default track)")
         a.add_argument("--output-dir", help="where to write subtitles (default: next to each media file)")

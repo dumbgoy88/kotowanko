@@ -202,6 +202,57 @@ all-capitals sign text left out; times are each version's own, so the captions a
   +0.55, 0.1 to 1.0) but not on the fansub ones (+0.1; 30 s windows 41.7 → 41.5, lower on six of eight). Of its
   joins 56% are lines the captions also keep together.
 
+## Haas-ja v1.5: the new first recogniser, 2026-12-22
+
+Same eight caption episodes. **On the captions' own windows** (kana CER, pooled; "half-heard": the 769 cues where the
+three-recogniser vote was 10-70% wrong, so that column flatters newcomers a little):
+
+| | All | Half-heard |
+|---|---|---|
+| ReazonSpeech / anime-whisper / Whisper large-v3 | 17.6 / 18.3 / 22.1 | 29.6 / 31.5 / 36.3 |
+| Those three, agreed version (the recheck) | 14.7 | 26.9 |
+| Haas-ja on the vocals / on the full mix | 15.4 / **14.0** | 27.6 / **24.5** |
+| Haas (mix) + ReazonSpeech + large-v3, agreed version | 13.6 | 24.2 |
+
+whisper-ja-1.5B on every tenth cue of five episodes: 19.0 against Haas's 17.4 and ReazonSpeech's 21.7 there, at
+about 3.4 s a cue; voting with Haas and ReazonSpeech 16.3. Not used.
+
+**Whole episodes** (channel mix):
+
+| | A1 | A2 | B | C1 | C2 | D | E | F | Pooled CER | Missed | Away |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| ReazonSpeech + TEN second listen + recheck | 18.0 | 15.6 | 5.3 | 16.7 | 23.9 | 24.4 | 21.6 | 20.9 | 18.4 | 375 | 18 |
+| Haas on Silero's speech (vocals 0.3) | 15.9 | 17.9 | 5.0 | 22.0 | 32.0 | 36.0 | 32.0 | 27.7 | 23.8 | 684 | 5 |
+| Haas on TEN's speech (vocals 0.5) | 15.3 | 21.1 | 8.1 | 14.8 | 22.9 | 28.2 | 28.1 | 20.0 | 19.2 | 563 | 7 |
+| Haas on everything, pieces ≤ 15 s | 14.0 | 10.3 | 4.0 | 12.1 | 19.3 | 20.6 | 19.3 | 18.2 | 14.7 | 413 | 16 |
+| **Shipped: ≤ 25, then gaps from ≤ 15 and ≤ 8 s** | 11.9 | 9.8 | 4.2 | 11.9 | 17.5 | 19.8 | 19.5 | 16.1 | **13.7** | **320** | 25 |
+
+- One pass each at ≤ 8 / 15 / 25 s: 15.4% / 395 missed, 14.7 / 413, 14.4 / 431. 1-2 minutes an episode for all three.
+- Lines: cues sharing one of our lines 32 → 18%, cues cut in two 10 → 7%. Starts (lines beginning with the same
+  sounds): within 0.3 s 85 → 88%, after moving Haas's words 0.4 s earlier (its decoder is that late: median 0.42 s,
+  0.27-0.65). Timing from the full mix instead of the separated vocals: 83%, CER 14.0.
+- Second listen after Haas, one episode (C1): 71 → 61 missed but CER 12.1 → 14.5. Not run.
+- Silence padded around each piece: 16.7 → 20.4% on F, better only on E. None.
+- Marks: 97% of its first-pass lines match the captions; those where the voice detector found no speech, 90%, so
+  they are no longer marked. Lines only a later pass heard: 61%, or 36% where no speech was detected either; kept and
+  flagged, because dropping the latter would lose 57 captions to avoid 17 stray lines.
+- **Names as hints** (185 spoken names): right 107 → 123, spelled right 73 → 119 (ReazonSpeech: 93 right). A hint
+  counts only where at least a third of the sounds agree with what was heard without it: names put where there were
+  none 8 → 2.
+
+**The English** (PLaMo, everything retranslated):
+
+| | On-screen | 30 s windows |
+|---|---|---|
+| Caption episodes: before → Haas | 30.0 → 32.8 (up on all 8) | 41.1 → 43.4 (up on all 8; +2.2 a window, 95% interval 1.3 to 3.1) |
+| … (perfect Japanese: the captions) | 37.8 | 45.1 |
+| Fansub episodes, not used for tuning: before → Haas | 33.95 → 36.59 (up on all 8) | 41.71 → 43.34 (up on all 8) |
+
+"Before" for the fansub episodes is TEN second listen without the recheck (which had added 0.6 on-screen there). Time
+with dialogue and nothing shown 4.8 → 5.8% on those. Against independent human translations of three of them: human
+37.1, ours 30.6 → 32.9. Half of the gain on screen came from one fix: the translator joined up to four lines of one
+recognised piece, and Haas's pieces are 25 s long; a finished sentence now stands alone (31.4 → 32.8).
+
 **Names** (eight fansub episodes, 224 switched-on automatic entries judged by hand): 31% right before; copies
 of one episode counted once, numbers/laughs/cut-off syllables dropped, doubtful kinds listed but off, possessive
 removed: 43% right. Looked-up cast names as ReazonSpeech hotwords, three episodes: one lead heard right 5 → 31

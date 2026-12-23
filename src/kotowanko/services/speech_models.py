@@ -118,6 +118,56 @@ PACKS: dict[str, dict] = {
 }
 
 
+# Haas-ja: the weights (Hugging Face) and the few files of its own ONNX runtime (GitHub), both at fixed revisions
+_HAAS_WEIGHTS = "https://huggingface.co/third-intelligence/Haas-ja-v1.5-ONNX/resolve/c456bae7792f550169e40c6141ce311f112795c7/Haas-ja-v1.5-int8/"
+_HAAS_CODE = "https://raw.githubusercontent.com/third-intelligence/Haas-ASR/e8764a8b01a3db66b1260eb43b424c3a3536828a/"
+_HAAS_FILES = [
+    ("config.json", 829,
+     "e3ccbbed7eb0e69088bfe80bf33a5daa1784875af8fda99095614c22bcd5c7b9"),
+    ("decoder.bin", 25019004,
+     "204b6001f3b2e7b7bd0e1092f74b2ce65eac72ba6fb7016ea93a9c59aa74a02a"),
+    ("encoder.onnx", 1046376,
+     "b273cdd8d185dfcac1814fde5bf7065af3f0f98fd699ddc6eb796c31fbbd80a1"),
+    ("encoder_weights.bin", 655100928,
+     "5bdc29727071800d5164282b04024703d8bda5e4eeae5b8d5db9a57f3fc9072d"),
+    ("mel_filterbank.f32", 131584,
+     "eb5cf9eb93b8038062ebc849b14ec85098abe1c915bc22262be8ad336bcf563a"),
+    ("mel_window.f32", 1600,
+     "6a66c2c694505b41b8987c4885a618e1a32612b43a4935a208a3c9c956b22d02"),
+    ("tokenizer.json", 405686,
+     "84b89b105a1fad5df41331da14326f3edb80ecb9970a9bda5f1892b5c278a832"),
+    ("vocab.json", 23661,
+     "156c91933e9297a962ace483cf6a82af744e973c68ed6087b9b283ea0ed5c0d0"),
+]
+_HAAS_RUNTIME = [
+    ("ondevice/common/__init__.py", 788,
+     "8efedf7cca22143216192db5ce4d9a84c0929661b4320229e936efa9b7f058c0"),
+    ("ondevice/common/decoder.py", 15280,
+     "d7c02677fbb5dc9e6a0d5b8c962b2556bfaf9545b874a10936fc8418da753826"),
+    ("ondevice/common/runtime.py", 11553,
+     "3d34928b9ba0b6ae19716ef0d02dcaae875715b81e90c02f4bd0c5fd8da47922"),
+    ("ondevice/onnx/__init__.py", 387,
+     "df46d290b9a809759452e995f86bb0537172b5777817443fb47b30b543c29ade"),
+    ("ondevice/onnx/boosting.py", 27143,
+     "009bb56df26418d48680cfd9657e4dcedf4fc9e7f10baa2c02389875813b121a"),
+    ("ondevice/onnx/decoder.py", 3916,
+     "ed1e31134ce3836c4aa92a4486488d7ede44044093fac8f05fbaaa7750fea856"),
+    ("ondevice/onnx/run.py", 27932,
+     "ba2ff7a155cf991d4a767c4d722df0d0ea2b3bde24cd91967ea0b5e781688b3b"),
+]
+PACKS["haas-ja"] = {
+    "title": "Haas-ja v1.5 (Japanese recognition)",
+    "purpose": "The most accurate recogniser measured here, and fast (about a minute an episode): on eight anime "
+               "episodes it misheard 14% of the sounds by itself, against 17.6% for ReazonSpeech and 14.7% for the "
+               "slow three-recogniser recheck. Writes punctuation.",
+    "license": "Apache-2.0 (third-intelligence/Haas-ja-v1.5)",
+    "host": "huggingface.co/third-intelligence/Haas-ja-v1.5-ONNX and github.com/third-intelligence/Haas-ASR",
+    "assets": {name: Asset("", name, size, sha, href=base + name)
+               for base, files in ((_HAAS_WEIGHTS, _HAAS_FILES), (_HAAS_CODE, _HAAS_RUNTIME))
+               for name, size, sha in files},
+}
+
+
 def pack_dir(pack: str) -> Path:
     return paths.data_dir() / "models" / "sherpa" / pack
 
@@ -203,6 +253,7 @@ def install(pack: str, progress=None, cancel: threading.Event | None = None) -> 
             continue
         if a.name not in fetched:
             dl = d / a.name
+            dl.parent.mkdir(parents=True, exist_ok=True)
             fetched[a.name] = dl if dl.is_file() and dl.stat().st_size == a.size else _download(a, dl, progress, cancel)
         if a.member:
             _extract_member(fetched[a.name], a.member, target)

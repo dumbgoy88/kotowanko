@@ -75,7 +75,8 @@ UniDic readings. No recognition was run. The offscreen editor has no video.
 
 | Component | Installed size | License |
 | --- | --- | --- |
-| ReazonSpeech k2 v2 · one-step subtitles | 0.57 GiB | Apache-2.0 |
+| Haas-ja v1.5 · the most accurate here, default once installed | 0.63 GiB | Apache-2.0 |
+| ReazonSpeech k2 v2 · recognition without Haas-ja | 0.57 GiB | Apache-2.0 |
 | Whisper via faster-whisper · small / large-v3 | 0.45 / 2.88 GiB | MIT |
 | Silero VAD · included with faster-whisper | under 3 MB | MIT |
 | PLaMo-3-translate 8B Q4_K_M | 4.92 GiB | PLaMo Community License · non-commercial use permitted, check terms |

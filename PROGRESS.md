@@ -18,8 +18,8 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 - Looked-up cast (AniList) now pays off end to end: wrong name uses 61 → 36 on three name-heavy episodes,
   on-screen score unchanged. Consensus recognition (automatic with its pack; **More → Recheck all…** / `kotowanko consensus`) lowers
   misheard sounds on all eight caption episodes (458 → 411 missed cues), about half an hour an episode.
-- With the TEN and anime-whisper packs: 375 missed cues, 18.4% kana CER. Only 30 cues of five kana or more have
-  nothing at all; the gap to human subtitles is now wording and mishearing, not missing lines (BENCHMARKS.md).
+- **Haas-ja is the default recogniser** (pack installed here): 13.7% kana CER, 320 missed cues, better English on all 16
+  test episodes, 1-2 minutes an episode. ReazonSpeech + second listen + recheck (18.4%, 375) stays as the fallback.
 - Branch `quality-phase1` holds this work, pushed, not merged. Full suite: `.venv/bin/python -m pytest -q`, passing.
 
 ## The user's machine (decisions in force)
@@ -34,10 +34,9 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 
 ## Open tasks
 1. `quality-phase1` is pushed (not merged). The audit report (outside Git) lists what remains, ranked.
-2. Measured (BENCHMARKS.md): on screen, better words and better cuts would each bring about +3; punctuation and
-   joining lines do not help. Next: words of half-heard lines (30–90% right: 45% of the gain from perfect
-   Japanese); a word or two stretched over 8–18 s of pause (still shown that long, flagged `density`);
-   faster consensus (several lines per Whisper
+2. Next: a recheck on top of Haas (voting gained it 0.4 points on caption windows with ReazonSpeech and large-v3, about
+   1 with whisper-ja on a sample); the names of a series looked up before the first recognition; a word or two stretched
+   over long pauses; for ReazonSpeech, faster consensus (several lines per Whisper
    window); suggest looking up the cast when a series has none (it is what fixes misheard leads).
    Japanese Wikipedia readings: not needed (AniList's romanised names already give the readings).
 3. Wordplay notes: called-out puns and twisted idioms are now marked (`wordplay` flags, `kotowanko notes`) and

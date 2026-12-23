@@ -9,9 +9,17 @@ Owns: `asr/` (engine/model discovery, `runner.py`, `presets.py`, heuristic `flag
 ## How it fits
 - Engines are the user's existing venvs from config `workers` (`~/.venvs/whisper`, `~/.venvs/reazonspeech`);
   nothing here downloads. `runner.run_worker` starts a worker with the request on stdin, JSON events back.
-- Presets: the editor and one-step subtitles both use ReazonSpeech (`DEFAULT_PRESET`, `SUBTITLE_PRESET`:
-  fewer missed lines on anime, better starts, 6× faster; the user chose accuracy over Whisper's word-confidence
-  flags). After it: second listen, then the consensus recheck (`consensus.pending`) when anime-whisper is
+- Presets: the editor and one-step subtitles both use `presets.default_preset()`: **Haas** when the `haas-ja` pack is
+  installed, else ReazonSpeech. The user chose accuracy over everything.
+- **Haas** (`workers/haas_worker.py`, runs in the Whisper environment; the pack brings Haas's own runtime): hears the
+  whole full-mix audio, no voice detector (every detector hid speech from it), in three passes (pieces of at most 25,
+  15 and 8 s); later passes only fill gaps (`GAP_OVERLAP`, flag `second_pass`). The separated voices are used only to
+  time lines. No second listen after it (12.1 → 14.5% kana CER on the one episode tried). The recheck is not run
+  either: it was measured only with ReazonSpeech first; on caption windows, voting with ReazonSpeech and large-v3
+  gained Haas 0.4 points. No padding around pieces (+3.7 points of
+  kana CER on one episode). Its decoder writes words 0.4 s late (`LATENCY`). Names are hints it may use only where they
+  sound alike (`transcribe.trust_hints`).
+- After **ReazonSpeech**: second listen, then the consensus recheck (`consensus.pending`) when anime-whisper is
   installed. "accurate" (Whisper large-v3) stays a choice. Lyrics preset:
   vocals first (`audio_variant: vocals`). `reazon` separates voices first too when the Spleeter pack is
   installed (`prefer_vocals`, VAD 0.3 on vocals; never RoFormer); `audio_variant="plain"` turns it off.

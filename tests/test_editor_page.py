@@ -208,14 +208,13 @@ def test_an_old_waveform_cannot_come_back(app):
 
 
 def test_closing_right_after_a_review_jump(app, tmp_path):
-    import shiboken6
     from kotowanko.gui.main_window import MainWindow
     w = MainWindow()
     page = w.transcribe
     page._nap_later(20)
     page._later(20, lambda: pytest.fail("ran after closing"))
     w.close()
-    shiboken6.delete(w)
+    w.deleteLater()  # as Qt does it: destroying it at once left the application's event filters dangling
     QTest.qWait(60)
 
 

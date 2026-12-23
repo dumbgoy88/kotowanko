@@ -60,6 +60,12 @@ PRESETS: dict[str, Preset] = {
          "prefer_vocals": True,
          "vocals_vad_parameters": {"threshold": 0.3, "min_silence_duration_ms": 400, "speech_pad_ms": 200,
                                    "max_speech_duration_s": 20}}),
+    "haas": Preset(
+        "haas", "Haas", "The most accurate on our anime test episodes, with punctuation (optional data pack haas-ja)",
+        "haas", "haas:ja-v1.5",
+        # the voices, separated from the music, show where someone speaks; Haas itself hears the full audio better
+        # (14.0% of the sounds wrong against 15.4% on the voices)
+        {"language": "ja", "hear": "mix", "prefer_vocals": True, "passes": [25, 15, 8]}),
     "forensic": Preset("forensic", "Forensic", "Independent models, variants and evidence comparison",
                        "", "", available=False, missing="candidate reconciliation (milestone 5)"),
     "lyrics": Preset(
@@ -76,12 +82,13 @@ PRESETS: dict[str, Preset] = {
                     "", "", available=False, missing="readings/dictionary (milestones 2 and 4)"),
 }
 
-# ReazonSpeech, vocals first, for the editor too: on an anime episode Whisper on the full mix ("accurate") missed
-# 146 of 399 caption lines against 68; on a drama it measured chrF 41.5 vs 41.2 after translation and ~75% vs
-# ~48% of starts within 0.5 s, 6x faster (BENCHMARKS.md). Second listen and the consensus recheck then flag the
-# doubtful lines in place of Whisper's per-word confidence; "accurate" stays a choice.
-DEFAULT_PRESET = "reazon"
-SUBTITLE_PRESET = "reazon"
+def default_preset() -> str:
+    """Haas when its pack is installed: on eight anime episodes against Japanese captions it misheard 13.7% of the
+    sounds and missed 320 lines, against 18.4% and 375 for ReazonSpeech with second listen and the three-recogniser
+    recheck, in 1-2 minutes an episode; the English scored higher on every episode (BENCHMARKS.md). Without the pack
+    ReazonSpeech, vocals first: far better on anime than Whisper on the full mix, and faster."""
+    from ..services import speech_models
+    return "haas" if speech_models.installed("haas-ja") else "reazon"
 
 
 def get(preset_id: str) -> Preset:

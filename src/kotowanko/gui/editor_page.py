@@ -159,7 +159,7 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
             if p.available:  # unfinished presets are hidden
                 self.preset_combo.addItem(p.label, p.id)
                 self.preset_combo.setItemData(self.preset_combo.count() - 1, p.description, Qt.ToolTipRole)
-        self.preset_combo.setCurrentIndex(self.preset_combo.findData(presets.DEFAULT_PRESET))
+        self.preset_combo.setCurrentIndex(self.preset_combo.findData(presets.default_preset()))
         self.prompt_edit = QLineEdit()
         self.prompt_edit.setPlaceholderText("Hints: names, terms (optional)")
         self.prompt_edit.setToolTip("Names and terms, separated by commas. ReazonSpeech favours them as hotwords "

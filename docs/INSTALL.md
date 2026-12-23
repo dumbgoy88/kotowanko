@@ -4,8 +4,11 @@ The source install gives you both the desktop app and CLI. The
 [AppImage](PACKAGING.md) replaces the app environment only. Both need the
 same external workers and models for automatic subtitles.
 
+For the most accurate Japanese, also run `kotowanko models install haas-ja` (0.6 GiB) once
+the Whisper environment of step 3 is ready: Kotowanko then recognises with Haas-ja by itself.
+
 For English subtitles follow all steps, skipping optional Whisper weights
-unless you want the Accurate preset or the automatic recheck (it also needs the
+unless you want the Accurate preset or, without Haas-ja, the automatic recheck (it also needs the
 anime-whisper pack: `kotowanko models install anime-whisper`). For Japanese alone skip the
 translator. To review imported subtitles you can start after step 2.
 
@@ -133,6 +136,7 @@ before it downloads.
 
 ```fish
 kotowanko models install separation    # voices apart from music first (Spleeter)
+kotowanko models install haas-ja       # the most accurate recogniser measured, used by default once installed (0.6 GiB)
 kotowanko models install anime-whisper # the automatic recheck, with large-v3 (1.4 GiB, MIT)
 kotowanko models install ten-vad       # second listen's voice detector (324 KiB)
 ```

@@ -125,6 +125,12 @@ def discover_models(cfg: dict | None = None) -> list[ModelEntry]:
                             license=_license_for(repo),
                             files={"encoder": str(snap / enc), "decoder": str(snap / dec),
                                    "joiner": str(snap / joi), "tokens": str(snap / "tokens.txt")}))
+    from ..services import speech_models
+    if speech_models.installed("haas-ja"):
+        d = speech_models.pack_dir("haas-ja")
+        out.append(ModelEntry(id="haas:ja-v1.5", engine="haas", name="Haas-ja v1.5", path=str(d),
+                              format="ONNX transducer", quantization="int8", size_bytes=_dir_size(d),
+                              source="data pack haas-ja", license="Apache-2.0"))
     for extra in cfg.get("model_dirs", []):
         root = paths.expand(extra)
         if not root.is_dir():
@@ -146,9 +152,12 @@ def engines(cfg: dict | None = None) -> list[EngineInfo]:
     specs = [
         ("faster-whisper", "faster-whisper (CTranslate2)", "fw_worker.py", ["cpu-int8"]),
         ("reazonspeech-k2", "ReazonSpeech k2 (sherpa-onnx)", "reazon_worker.py", ["cpu"]),
+        ("haas", "Haas-ja (ONNX Runtime)", "haas_worker.py", ["cpu"]),
     ]
     for eid, label, script, backends in specs:
-        py = paths.expand(cfg["workers"].get(eid, {}).get("python", ""))
+        # Haas needs only onnxruntime and NumPy, which the Whisper environment has
+        own = cfg["workers"].get(eid) or (cfg["workers"].get("faster-whisper", {}) if eid == "haas" else {})
+        py = paths.expand(own.get("python", ""))
         ok = py.is_file() and os.access(py, os.X_OK)
         result.append(EngineInfo(id=eid, label=label, python=str(py), worker=str(WORKER_DIR / script),
                                  available=ok, reason="" if ok else f"interpreter not found: {py}",

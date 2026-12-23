@@ -33,7 +33,7 @@ class SubtitleJob:
     media: Path
     target: str = "en"
     languages: tuple[str, ...] = ("en",)  # what to export; any of en, ja, romaji, hiragana
-    preset: str = presets.SUBTITLE_PRESET
+    preset: str = field(default_factory=presets.default_preset)
     output_dir: Path | None = None
     overwrite: bool = False
     stream_index: int | None = None
@@ -117,7 +117,7 @@ def _series(job: SubtitleJob) -> str:
 
 def _uses_hotwords(job: SubtitleJob) -> bool:
     try:
-        return job.names != "off" and presets.get(job.preset).engine == "reazonspeech-k2"
+        return job.names != "off" and presets.get(job.preset).engine in ("reazonspeech-k2", "haas")
     except KeyError:
         return False
 
@@ -162,7 +162,7 @@ def recognise(job: SubtitleJob, progress: ProgressFn | None = None,
     """Recognition step alone (skipped when the project already has it). Returns the backend or None.
 
     Batches run this for every episode first, so the series name glossary sees all episodes
-    before the first one is translated. Known series names are passed as hotwords (ReazonSpeech).
+    before the first one is translated. Known series names are passed as hotwords.
     """
     progress = progress or (lambda f, s: None)
     media = Path(job.media).resolve()

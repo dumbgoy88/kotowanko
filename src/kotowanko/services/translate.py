@@ -119,8 +119,10 @@ def _units(segs: list[Segment]) -> list[list[Segment]]:
     units: list[list[Segment]] = []
     for s in segs:
         prev = units[-1][-1] if units else None
+        # Haas hears 25 s at a time and writes punctuation: a finished sentence is not one unit with the next
         same_raw = (prev is not None and s.raw_segment_id and prev.raw_segment_id == s.raw_segment_id
-                    and "raw_span" in s.formatting and "raw_span" in prev.formatting)
+                    and "raw_span" in s.formatting and "raw_span" in prev.formatting
+                    and prev.text_ja.rstrip()[-1:] not in tuple("。！？!?…」』"))
         if prev is not None and len(units[-1]) < UNIT_MAX_PIECES and (same_raw or _continues(prev, s)):
             units[-1].append(s)
         else:

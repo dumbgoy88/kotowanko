@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **Haas-ja recognition** (`kotowanko models install haas-ja`, 0.6 GiB), the default once installed. On eight anime
+  episodes against Japanese captions it misheard 13.7% of the sounds and missed 320 lines, against 18.4% and 375 for
+  the old recognition with every extra pass, in one to two minutes instead of 5 to 25. The English scored higher on
+  all sixteen test episodes. It listens to the whole audio three times in pieces of different lengths, writes
+  punctuation (so lines end where sentences do), and uses the series' names as hints, only where they sound alike.
+  Second listen and the recheck still follow ReazonSpeech, which is used without the pack.
+- **Finished sentences are translated by themselves**: lines from one recognised piece were translated as one unit even
+  when each was a complete sentence.
 - **Overlong lines are cut**: lines that second listen or the recheck wrote could hold several sentences in one
   subtitle, up to 18 s long. They are now cut where a sentence ends or the voice pauses, by itself after recognition
   (editor and one-step subtitles) or with `kotowanko cut-lines PROJECT` for older projects. Words never change, and

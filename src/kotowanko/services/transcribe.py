@@ -32,7 +32,7 @@ class TranscribeRequest:
     stream_index: int | None = None
     start: Fraction = Fraction(0)
     end: Fraction | None = None
-    preset: str = presets.DEFAULT_PRESET
+    preset: str = field(default_factory=presets.default_preset)
     model: str | None = None
     language: str = "ja"
     channel_mode: str = "auto"  # media/extract.resolve_channel_mode: the centre channel of 5.1 audio
@@ -140,7 +140,10 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
         audio = extract_variant(info, stream, start, end, variant, channel_mode=channel_mode,
                                 progress=lambda f, s: progress(0.05 * f, s), cancel=cancel,
                                 separator_kind="spleeter" if music_removed else None)
+        plain = extract_audio(info, stream, start, end, channel_mode=channel_mode, cancel=cancel) \
+            if music_removed and preset.settings.get("hear") == "mix" else None
     else:
+        plain = None
         audio = extract_audio(info, stream, start, end, channel_mode=channel_mode,
                               progress=lambda f, s: progress(0.05 * f, s), cancel=cancel)
     timings = {"extract_s": round(time.monotonic() - t_start, 2)}
@@ -181,12 +184,16 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
             if kind == "progress":
                 progress(0.10 + 0.88 * float(ev.get("fraction", 0)), ev.get("stage", "recognising"))
             elif kind == "segment":
-                raw_events.append(ev)
+                if ev.get("plain"):
+                    ev["words"] = trust_hints(ev["words"], ev.pop("plain")["words"])
+                    ev["text"] = "".join(w["text"] for w in ev["words"]).strip()
+                if ev["text"]:
+                    raw_events.append(ev)
             elif kind == "info" and "backend" in ev:
                 backend.update(ev["backend"])
 
         try:
-            request = _build_request(eng.id, model, audio, settings, threads, cfg, cancel, progress)
+            request = _build_request(eng.id, model, audio, settings, threads, cfg, cancel, progress, plain)
             t_asr = time.monotonic()
             done = run_worker(eng.python, eng.worker, request, on_event, cancel, threads=threads)
             timings["asr_s"] = round(time.monotonic() - t_asr, 2)
@@ -212,7 +219,8 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
                 backend["vad_clip_error"] = str(exc)[:300]
         result = _store_results(proj, run_id, source_id, stream.index, seg_tb, audio, raw_events,
                                 settings, start, audio.origin + audio.duration, speech_spans,
-                                store_segments=not req.candidate_only, allow_fewer=req.allow_fewer)
+                                store_segments=not req.candidate_only, allow_fewer=req.allow_fewer,
+                                backend_engine=eng.id)
         proj.finish_run(run_id, "done", backend, model_version=done.get("model_version"))
         proj.checkpoint()
         progress(1.0, "done")
@@ -223,6 +231,45 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
                                 kept_manual=result[3], held_back=result[4])
     finally:
         proj.close()
+
+
+def trust_hints(hinted: list[dict], plain: list[dict], alike: float = 0.34) -> list[dict]:
+    """Haas's words heard with name hints, but each changed stretch only where it sounds like what was heard without
+    them: 律子先輩 → 節子先輩 is the name, 次! → ののみや! is a name forced onto another word. ``alike``: share of the sounds in common (0.34 kept 119 of 122
+    rightly spelled names on eight episodes and 2 of 8 forced ones)."""
+    import difflib
+    from ..japanese import morph
+
+    def reading(text, start, end):
+        """Of the dictionary words that touch text[start:end]: 悦 alone reads differently than in 悦子."""
+        try:
+            toks = morph.tokenize(text)
+        except morph.MorphUnavailable:
+            return text[start:end]
+        return "".join(t.reading or t.surface for t in toks
+                       if t.pos1 != "補助記号" and t.offset < end and t.offset + len(t.surface) > start)
+
+    def ends(words):
+        out, n = {0: 0}, 0
+        for i, w in enumerate(words):
+            n += len(w["text"])
+            out[n] = i + 1
+        return out
+    a, b = "".join(w["text"] for w in plain), "".join(w["text"] for w in hinted)
+    ea, eb = ends(plain), ends(hinted)
+    cuts = [(0, 0)]  # places where both texts agree and both are between two words
+    for m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        cuts += [(m.a + i, m.b + i) for i in range(m.size + 1) if m.a + i in ea and m.b + i in eb]
+    cuts = sorted(set(cuts) | {(len(a), len(b))})
+    out: list[dict] = []
+    for (i, j), (k, n) in zip(cuts, cuts[1:]):
+        ours, theirs = plain[ea[i]:ea[k]], hinted[eb[j]:eb[n]]
+        if a[i:k] != b[j:n]:
+            x, y = reading(a, i, k), reading(b, j, n)
+            if x and difflib.SequenceMatcher(None, x, y, autojunk=False).ratio() >= alike:
+                ours = theirs
+        out += ours
+    return out
 
 
 HOTWORDS_SCORE = 1.5  # sherpa-onnx default; 2.5 already changed unrelated spelling in tests (ねェ→ねえ)
@@ -242,7 +289,8 @@ def split_hotwords(value) -> list[str]:
 
 
 def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAudio, settings: dict,
-                   threads: int, cfg: dict, cancel, progress) -> dict:
+                   threads: int, cfg: dict, cancel, progress, plain: ExtractedAudio | None = None) -> dict:
+    """``plain``: the audio to hear where that is not the audio speech was found in (same start and rate)."""
     if engine_id == "faster-whisper":
         req = {k: v for k, v in settings.items()
                if k not in {"flag_review", "subtitle_split", "vad_clip", "segmentation"}}
@@ -256,6 +304,10 @@ def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAu
                 "max_active_paths": settings.get("max_active_paths", 8),
                 "hotwords": split_hotwords(settings.get("hotwords")),
                 "hotwords_score": float(settings.get("hotwords_score", HOTWORDS_SCORE))}
+    if engine_id == "haas":
+        # no voice detector: Haas stays silent where nobody speaks, and every detector hid speech from it
+        return {"audio": str((plain or audio).path), "model": model.path, "threads": threads,
+                "passes": settings.get("passes"), "hotwords": split_hotwords(settings.get("hotwords"))}
     raise RuntimeError(f"no request builder for {engine_id}")
 
 
@@ -305,6 +357,7 @@ def _ten_vad(audio: ExtractedAudio, p: dict, cancel=None) -> list[list[int]]:
     return spans
 
 
+GAP_OVERLAP = 0.2  # a line of a later pass is kept if at most this share of it lies under earlier lines
 HOLD_MIN_LINES = 6  # below this, any re-run may replace (short clips legitimately change a lot)
 HOLD_RATIO = 0.4  # a re-run hearing under 40 % as many lines as it would replace is held back
 
@@ -313,7 +366,8 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
                    audio: ExtractedAudio, raw_events: list[dict], settings: dict,
                    range_start: Fraction, range_end: Fraction,
                    speech_spans: list | None = None, store_segments: bool = True,
-                   allow_fewer: bool = True) -> tuple[int, int, int, int, dict | None]:
+                   allow_fewer: bool = True, backend_engine: str = "") -> tuple[int, int, int, int, dict | None]:
+    from . import lyrics
     sr = audio.sample_rate
     max_sample = audio.num_samples
 
@@ -339,7 +393,7 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
         lo, hi = range_start, range_end
         current = sum(1 for o in proj.segments(source_id) if o.stream_index == stream_index and o.end > lo
                       and o.start < hi and o.text_ja.strip() and o.review_state in ("new", "flagged") and not o.locks)
-        new = sum(1 for ev in raw_events for pc in pieces_of(ev) if pc.text.strip())
+        new = sum(1 for ev in raw_events if not ev.get("pass") for pc in pieces_of(ev) if pc.text.strip())
         if current >= HOLD_MIN_LINES and new < HOLD_RATIO * current:
             held, store_segments = {"new": new, "current": current}, False
     with proj.edit("Recognition run") as g:
@@ -357,6 +411,7 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
             else:
                 manual.append(old)
                 kept += 1
+        taken: list[tuple[float, float]] = []  # lines stored so far, for passes that only fill the gaps
         for seq, ev in enumerate(raw_events):
             s_ticks = to_ticks(ev["start"])
             e_ticks = to_ticks(ev["end"])
@@ -384,6 +439,11 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
                 p_start, p_end, has_speech = pc.start, pc.end, True
                 if speech is not None:
                     p_start, p_end, has_speech = segmentation.clip_to_speech(pc.start, pc.end, speech)
+                if ev.get("pass"):
+                    if sum(max(0.0, min(p_end, b) - max(p_start, a)) for a, b in taken) > GAP_OVERLAP * (p_end - p_start):
+                        continue  # an earlier pass heard this stretch
+                    if len(lyrics._reading(pc.text)) < (1 if has_speech else 2):
+                        continue  # a single sound where no voice was detected: a beep, a squeak
                 ps, pe = to_ticks(p_start), to_ticks(p_end)
                 if pe <= ps:
                     pe = min(ps + seg_tb.from_seconds_exact(Fraction(1, sr)), to_ticks(max_sample / sr))
@@ -392,9 +452,14 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
                 pwords = [w for w in (ev.get("words") or [])
                           if w.get("start") is not None and pc.start - 1e-6 <= float(w["start"]) < pc.end]
                 fl = flags.review_flags(pc.text, p_start, p_end, metrics, pwords)
-                if not has_speech:
+                # Haas's first pass: 90% of its lines without detected speech were right, so the mark meant nothing
+                if not has_speech and (backend_engine != "haas" or ev.get("pass")):
                     fl.append({"code": "no_speech", "heuristic": True,
                                "detail": "voice detection found no speech here: possible hallucination"})
+                if ev.get("pass"):
+                    fl.append({"code": "second_pass", "heuristic": True,
+                               "detail": "heard only when listening again in shorter pieces"})
+                taken.append((p_start, p_end))
                 s_sec, e_sec = seg_tb.to_seconds(ps), seg_tb.to_seconds(pe)
                 if any(m.start < e_sec and m.end > s_sec for m in manual):
                     fl.append({"code": "overlaps_manual", "heuristic": False,

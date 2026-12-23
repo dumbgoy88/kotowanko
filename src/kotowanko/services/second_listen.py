@@ -457,7 +457,9 @@ def pending(project: Path) -> bool:
     """True when the latest finished recognition has not had its second listen yet."""
     with Project.open(project) as proj:
         runs = _recognitions(proj)
-        return bool(runs) and proj.get_meta("second_listen_run") != runs[-1]["id"]
+        if not runs or runs[-1]["engine"] == "haas":  # it listens to everything, several times over, by itself; what
+            return False  # ReazonSpeech adds to it is mostly misheard (12.1 → 14.5% of the sounds on one episode)
+        return proj.get_meta("second_listen_run") != runs[-1]["id"]
 
 
 def _mark_done(project: Path) -> None:

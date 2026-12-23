@@ -51,7 +51,15 @@ The waveform along the bottom shows the audio with each line as a block. Drag a 
 Click to seek, use the wheel to zoom, and Shift+wheel to scroll. Right-click a block to lock its timing or text
 against automation, or to split or merge it. Every change is a normal edit, so Ctrl+Z undoes it.
 
-### Second listen (automatic)
+### Recognition with Haas
+
+With the **Haas-ja** pack installed (Models page, or `kotowanko models install haas-ja`), recognition uses it by
+default. It listens to the whole episode three times, cut into pieces of different lengths, and a later pass only adds
+lines where the earlier ones heard nothing; those are flagged (press **N**). It writes punctuation, uses the series'
+names as hints, and takes one to two minutes an episode. Second listen and the recheck below belong to ReazonSpeech
+and do not run after Haas.
+
+### Second listen (automatic, after ReazonSpeech)
 
 After recognition, Kotowanko listens again to two kinds of place, using the audio only:
 
