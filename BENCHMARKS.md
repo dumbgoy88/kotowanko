@@ -40,12 +40,27 @@ JSON batches that say some words may be misheard.
   wording, not more often right).
 - Eight sampled versions of PLaMo 8B voting: +0.1 / -0.1 (nothing). It is so certain that samples barely differ.
 - Several lines per request for PLaMo 8B (4, 8, 16): never clearly better, up to twice as fast. Not used.
-- As built, one held-out episode (380 lines): 343 s, 36.5 / 45.0 → 39.6 / 49.0, at least 8 GB of RAM left free.
+- As built, two held-out episodes (380 lines): 343 s, 36.5 / 45.0 → 39.6 / 49.0, and (421 lines) 455 s,
+  43.6 / 46.1 → 45.0 / 47.5; at least 7.7 GB of RAM left free.
 
 **A trained add-on (pilot).** LoRA (r 16) for PLaMo 8B from 73 episodes of other series in the user's library: what Haas
 heard, paired by time with the English subtitle (17,621 pairs), in PLaMo's own prompt format with the lines before as
 context. 49 minutes, 6.6 GB of GPU memory, a 77 MB file. On eight held-back series it picks the subtitle's next word
 58.1 → 63.0% of the time. No test series was used.
+
+Twice the material (144 episodes, 34,068 pairs, 94 minutes) was no better, so the first add-on stays. The gain on
+held-back series had levelled off early (56.6 → 61.0%; another set of series, not comparable with the pilot's).
+
+| | Perfect | Our lines | Held out |
+|---|---|---|---|
+| 8B + first add-on | 38.1 / 44.4 | 34.3 / 41.3 | 38.0 / 43.6 |
+| 8B + second add-on | 37.5 / 43.8 | 34.6 / 41.4 | 37.9 / 43.4 |
+| Vote with the first (the bold row above) | 40.2 / 46.2 | 35.7 / 43.4 | 39.0 / 45.1 |
+| Vote with the second | 40.2 / 46.0 | 35.8 / 43.4 | 38.9 / 45.0 |
+| Vote with both (five voters) | 40.0 / 46.2 | 35.9 / 43.4 | 39.2 / 45.2 |
+
+Five voters against four, paired by window: +0.6 (-0.5 to +2.0) on our lines, -0.1 (-0.8 to +0.6) on perfect ones. Not
+worth another pass.
 
 **llama-server's memory.** By default it keeps old prompt states in RAM. PLaMo 8B over 200 lines: 4.6 GB at most, over 8 GB
 within an episode; with `--cache-ram 0 --ctx-checkpoints 1` 0.5 GB, 22 → 19 s, the same English on all 200 lines.

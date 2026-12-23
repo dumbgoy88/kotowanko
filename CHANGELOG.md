@@ -3,7 +3,7 @@
 ## Unreleased (songs, romaji, icon)
 - **Best quality…** (Translate menu, `kotowanko translate --model ID`): several local translators translate the lines one
   after the other and the version they agree on is kept. On eight test episodes it scored higher than the default
-  translator on every one, and won a blind reading 15 to 7. About six minutes an episode on a 16 GB card. Set it up with
+  translator on every one, and won a blind reading 15 to 7. Six to eight minutes an episode on a 16 GB card. Set it up with
   `kotowanko models add-translator ID --vote A,B,C`. A model that would leave too little free memory sits out.
 - **Translators can have a trained add-on** (`--lora`) and extra server options (`--server-arg`).
 - **Fixed: the translator could take over 8 GB of memory** during an episode, because llama-server keeps old prompts by

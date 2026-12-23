@@ -193,7 +193,7 @@ Check export details for these fallbacks even when verification succeeds.
 ## Best quality: several translators vote
 
 **Translate → Best quality…** translates every line (or the lines you selected) with several translators on this
-computer, one after the other, and keeps the version they agree on. It is slow (about six minutes an episode) and
+computer, one after the other, and keeps the version they agree on. It is slow (six to eight minutes an episode) and
 everything stays here. Approved and hand-edited lines are not touched, and Ctrl+Z undoes the whole pass. The entry
 appears once a vote is set up, with at least three different translators:
 

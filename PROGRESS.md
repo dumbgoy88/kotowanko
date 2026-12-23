@@ -4,7 +4,7 @@ Current state only; keep this file short. Replace what changed, don't append a d
 to [docs/history/PROGRESS-LOG.md](docs/history/PROGRESS-LOG.md) (newest first), lessons that still apply go to
 the component's note (see the component table in [AGENTS.md](AGENTS.md)), numbers go to BENCHMARKS.md.
 
-## State (2026-12-22)
+## State (2026-12-23)
 - Milestones 1–8 done except a built Flatpak (manifest written, SDK not installed). ROADMAP.md has the table.
 - Recognition reference: Japanese caption tracks of streaming releases in the user's library (8 episodes,
   `scratch/audit/jaref/`, not in Git): kana CER and missed caption cues. Fansub on-screen chrF + blank share
@@ -20,10 +20,14 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
   misheard sounds on all eight caption episodes (458 → 411 missed cues), about half an hour an episode.
 - **Haas-ja is the default recogniser** (pack installed here): 13.7% kana CER, 320 missed cues, better English on all 16
   test episodes, 1-2 minutes an episode. ReazonSpeech + second listen + recheck (18.4%, 375) stays as the fallback.
+- **Best quality…** (`services/vote.py`, a translator of kind `vote`): PLaMo 8B, PLaMo 8B with the trained add-on,
+  Index-Translate 35B and Gemma 4 26B translate in turn, the version they agree on is kept. Better than PLaMo 8B on 8 of
+  8 held-out episodes, blind reading 15 to 7, six to eight minutes an episode. Training on twice the material changed nothing.
 - Branch `quality-phase1` holds this work, pushed, not merged. Full suite: `.venv/bin/python -m pytest -q`, passing.
 
 ## The user's machine (decisions in force)
-- Translator: PLaMo-3-translate-8B (default, local). Claude/Codex only when the user picks them, per run.
+- Translator: PLaMo-3-translate-8B (default, local). `best` (the vote) is set up beside it; its models are in
+  the data folder under `models/translators/`. Claude/Codex only when the user picks them, per run.
 - Installed optional packs: diarization, enhancement, Spleeter, RoFormer (kept by the user, opt-in in config),
   karaoke-timing (on: refines pasted lyrics).
 - The user's Kaze wo Nuke project: second listen and translation done; **not** sent to any hosted service
