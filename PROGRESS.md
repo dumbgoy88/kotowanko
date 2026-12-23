@@ -29,6 +29,7 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 ## The user's machine (decisions in force)
 - Translator: PLaMo-3-translate-8B (default, local). `best` (the vote) is set up beside it; its models are in
   the data folder under `models/translators/`. Claude/Codex only when the user picks them, per run.
+- A name said where English would say "you" stays a name (the user: fine as it was said). Don't turn it into "you".
 - Installed optional packs: diarization, enhancement, Spleeter, RoFormer (kept by the user, opt-in in config),
   karaoke-timing (on: refines pasted lyrics).
 - The user's Kaze wo Nuke project: second listen and translation done; **not** sent to any hosted service
@@ -39,8 +40,7 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 
 ## Open tasks
 1. `quality-phase1` is pushed (not merged). The audit report (outside Git) lists what remains, ranked.
-2. Next: a name used for "you" (the human subtitles often write "you"; ours repeats the name); a word or two stretched
-   over long pauses; for ReazonSpeech, faster consensus (several lines per Whisper
+2. Next: a word or two stretched over long pauses; for ReazonSpeech, faster consensus (several lines per Whisper
    window).
    Japanese Wikipedia readings: not needed (AniList's romanised names already give the readings).
 3. Wordplay notes: called-out puns and twisted idioms are now marked (`wordplay` flags, `kotowanko notes`) and
