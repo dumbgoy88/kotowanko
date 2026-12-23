@@ -12,6 +12,7 @@ from .data import cmd_dict, cmd_get_unidic, cmd_install_pack
 from .output import cmd_burn, cmd_export, cmd_mux, cmd_romanize
 from .recognition import (
     cmd_consensus,
+    cmd_cut_lines,
     cmd_crosscheck,
     cmd_diagnose,
     cmd_diarize,
@@ -190,6 +191,12 @@ def build_parser() -> argparse.ArgumentParser:
     cs.add_argument("--fast", action="store_true",
                     help="Whisper large-v3 hears several lines at once: ~3x faster, keeps ~85%% of the gain")
     cs.set_defaults(func=cmd_consensus)
+
+    lc = sub.add_parser("cut-lines", parents=[common],
+                        help="cut overlong lines where a sentence ends or the voice pauses (runs by itself after "
+                             "recognition; for older projects)")
+    lc.add_argument("project")
+    lc.set_defaults(func=cmd_cut_lines)
 
     dg = sub.add_parser("diagnose", parents=[common],
                         help="why is a sentence missing? what recognition and second listen did at a time")

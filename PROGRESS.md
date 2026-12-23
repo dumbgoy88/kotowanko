@@ -34,8 +34,10 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 
 ## Open tasks
 1. `quality-phase1` is pushed (not merged). The audit report (outside Git) lists what remains, ranked.
-2. Next, measured: **punctuation before translation** (worth up to +1.9 on-screen, +1.1 on 30 s windows; ReazonSpeech
-   writes none), then half-heard lines (45% of what perfect Japanese would gain). Also: faster consensus (several lines per Whisper
+2. Measured (BENCHMARKS.md): on screen, better words and better cuts would each bring about +3; punctuation and
+   joining lines do not help. Next: words of half-heard lines (30–90% right: 45% of the gain from perfect
+   Japanese); a word or two stretched over 8–18 s of pause (still shown that long, flagged `density`);
+   faster consensus (several lines per Whisper
    window); suggest looking up the cast when a series has none (it is what fixes misheard leads).
    Japanese Wikipedia readings: not needed (AniList's romanised names already give the readings).
 3. Wordplay notes: called-out puns and twisted idioms are now marked (`wordplay` flags, `kotowanko notes`) and

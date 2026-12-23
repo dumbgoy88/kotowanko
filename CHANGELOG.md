@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **Overlong lines are cut**: lines that second listen or the recheck wrote could hold several sentences in one
+  subtitle, up to 18 s long. They are now cut where a sentence ends or the voice pauses, by itself after recognition
+  (editor and one-step subtitles) or with `kotowanko cut-lines PROJECT` for older projects. Words never change, and
+  lines you edited, approved or locked are left alone. Two to twelve lines an episode on three checked episodes.
 - **Calmer editor**: two rows of buttons became four menus at the top (**Recognise**, **Translate**, **Export**,
   **More**), a **File** menu, and **Replay / Loop / Approve / Line** beside the line being edited. Recognition and
   export options open only when asked for (recognition opens by itself for media without lines); progress and

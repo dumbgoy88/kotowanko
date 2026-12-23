@@ -75,6 +75,9 @@ lines and the stretches ReazonSpeech heard no words in. The rules:
 On a one-hour 1988 OVA it added 18 missed lines, restored 12 English lines and ignored 13 noise stretches, in
 about 6 minutes on the CPU. Run it on an older project with `kotowanko second-listen Show.koto`.
 
+After it (and the recheck), lines too long for one subtitle are cut where a sentence ends or the voice pauses. For
+an older project: `kotowanko cut-lines Show.koto`.
+
 ### Try harder, speakers
 
 **Try harder** (H, or the Line menu) re-recognises a hard line from cleaned-up audio, using each recogniser on each version:

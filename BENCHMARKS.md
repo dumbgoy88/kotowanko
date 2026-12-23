@@ -173,9 +173,34 @@ all-capitals sign text left out; times are each version's own, so the captions a
 - Dialogue time with nothing shown: 5.1% → 0.8%.
 - Where the on-screen gain comes from, by how much of the caption's kana we had: under 30% 14%, 30–90% 45%, 90–99%
   15%, all of it 27% (punctuation, timing and neighbouring lines, not separated).
-- So a quarter of what better Japanese would bring is punctuation: only 11–20% of our lines have any, because
-  ReazonSpeech writes none. For scale, on one drama episode Claude instead of PLaMo gave +3.6 on 30 s windows.
+- Only 11–20% of our lines have any punctuation, because ReazonSpeech writes none (but see below: adding it did not
+  help). For scale, on one drama episode Claude instead of PLaMo gave +3.6 on 30 s windows.
   (`scratch/perfect/`)
+
+**What would close that gap?** (same eight caption episodes and scores; translating our lines twice moves the mean by
+0.03, single episodes by up to 0.3)
+
+| | On-screen | 30 s windows |
+|---|---|---|
+| Our lines | 30.0 | 41.1 |
+| + marks copied from the captions onto our words | 30.2 | 41.2 |
+| + marks by grammar alone | 29.7 | 40.8 |
+| The captions' cuts and times, words heard by our recognisers (agreed version) | 33.2 | 41.6 |
+| Our cuts and times, the captions' words | 33.0 | 44.3 |
+| Every line cut at its sentence ends | 29.7 | 41.0 |
+| Only overlong lines cut (over 6 s or 28 characters): **shipped** | 30.0 | 41.3 |
+| Lines that stop in mid-sentence joined to the next | 30.1 | 40.9 |
+| … and short neighbours that fit in 4 s | 30.6 | 41.3 |
+
+- **Punctuation is not the lever**: even the captions' own marks add almost nothing to words heard wrong. Not added.
+- Words and cuts matter about equally on screen (+3 each, and they add up); on 30 s windows only the words do.
+- **Overlong lines**: second listen and the recheck write whole lines, which were never cut (one of 18 s held seven
+  captions), and ReazonSpeech's character times leave no gaps, so its lines were never cut at a pause. `services/
+  line_cuts.py` cuts only lines too long for one subtitle: 30 s windows +0.3 (95% interval 0.0 to 0.6). On the
+  eight fansub episodes, not used for tuning: 33.95 → 33.98 on-screen, 41.71 → 41.70.
+- **Joining, not shipped**: joining short neighbours gained on the tuning episodes (+0.6 on-screen; 30 s windows
+  +0.55, 0.1 to 1.0) but not on the fansub ones (+0.1; 30 s windows 41.7 → 41.5, lower on six of eight). Of its
+  joins 56% are lines the captions also keep together.
 
 **Names** (eight fansub episodes, 224 switched-on automatic entries judged by hand): 31% right before; copies
 of one episode counted once, numbers/laughs/cut-off syllables dropped, doubtful kinds listed but off, possessive

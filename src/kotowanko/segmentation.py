@@ -13,6 +13,7 @@ Times come from the recogniser's word timestamps; no text is altered.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 SENT_END = "。！？!?"
@@ -134,22 +135,51 @@ def clip_to_speech(start: float, end: float, spans: list[tuple[float, float]],
     return s, e, True
 
 
-def segment(text: str, words: list[dict], seg_start: float, seg_end: float,
-            settings: Settings | None = None) -> list[Piece]:
+def sentence_ends(text: str) -> dict[int, int]:
+    """Character offsets inside ``text`` where a sentence ends → how sure: 3 written punctuation, 2 grammar (a final
+    particle or closing verb form, then something new), 1 a comma, a space or an interjection."""
+    out: dict[int, int] = {}
+    for m in re.finditer(r"[。！？!?…]+[」』）)]*|[、,\s]+", text):
+        if 0 < m.end() < len(text):
+            out[m.end()] = 1 if m.group()[0] in "、," or m.group().isspace() else 3
+    try:
+        from .japanese.morph import tokenize
+        toks = [t for t in tokenize(text) if t.offset >= 0]
+    except Exception:  # no morphology: written marks only
+        return out
+    for t, nxt in zip(toks, toks[1:]):
+        if nxt.pos1 in NO_START_POS or t.pos1 in ("接頭辞", "補助記号") or nxt.offset in out:
+            continue
+        if nxt.pos2.startswith("非自立") and t.cform.startswith(("連用形", "未然形", "語幹")):
+            continue  # inside one verb: 気にし|ない, わかり|やすい
+        if nxt.lemma.split("-")[0] in ("言う", "という"):
+            continue
+        if (t.pos1 == "助詞" and t.pos2 == "終助詞") or t.cform.startswith(("終止形", "命令形", "意志推量形")):
+            out[nxt.offset] = 2
+        elif "感動詞" in (t.pos1, nxt.pos1):
+            out[nxt.offset] = 1
+    return out
+
+
+def segment(text: str, words: list[dict], seg_start: float, seg_end: float, settings: Settings | None = None,
+            times: list[tuple[float, float]] | None = None, cuts: list[int] | None = None) -> list[Piece]:
+    """``times`` (per character of the stripped text) and ``cuts`` replace the word times and the hard breaks."""
     s = settings or Settings()
     raw = text
     lead = len(raw) - len(raw.lstrip())
     text = raw.strip()
     if not text:
         return []
-    times = char_times(text, words, seg_start, seg_end)
+    times = times or char_times(text, words, seg_start, seg_end)
     bounds = safe_boundaries(text)
 
     def gap_at(i: int) -> float:
         return max(0.0, times[i][0] - times[i - 1][1]) if 0 < i < len(text) else 0.0
 
     # 1. hard breaks
-    cuts = sorted(i for i, b in bounds.items() if b >= 5.0 or gap_at(i) >= s.hard_gap)
+    if cuts is None:
+        cuts = [i for i, b in bounds.items() if b >= 5.0 or gap_at(i) >= s.hard_gap]
+    cuts = sorted(cuts)
 
     def piece(a: int, b: int) -> Piece:
         return Piece(times[a][0], times[b - 1][1], text[a:b], a + lead, b + lead)

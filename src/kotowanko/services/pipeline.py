@@ -251,6 +251,17 @@ def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
             except Exception as exc:  # an optional recheck never costs the subtitles (lines stay as heard)
                 res.backend["consensus"] = {"error": str(exc)[:200]}
             res.timings["consensus_s"] = round(time.monotonic() - t3, 1)
+    if job.second_listen or job.consensus:  # both write whole lines, some far too long for one subtitle
+        from . import line_cuts
+        project = _project_path(job)
+        if project.exists() and line_cuts.pending(project):
+            try:
+                lc = line_cuts.run(project, progress=lambda f, s: progress(0.70, s), cancel=cancel)
+                res.backend["line_cuts"] = {"cut": lc.cut, "into": lc.lines}
+            except Cancelled:
+                raise
+            except Exception as exc:  # long lines are still subtitles
+                res.backend["line_cuts"] = {"error": str(exc)[:200]}
     if needs_translation and job.theme_songs:
         from . import theme_songs
         t4 = time.monotonic()

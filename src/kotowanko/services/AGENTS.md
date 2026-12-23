@@ -4,7 +4,7 @@ Shared by the GUI and the CLI: put new behaviour here first. Which component own
 
 | Component | Files | Note |
 |---|---|---|
-| Recognition | `transcribe`, `pipeline`, `escalate`, `second_listen`, `crosscheck`, `diarize`, `variants`, `speech_models`, `resegment` | `asr/AGENTS.md` |
+| Recognition | `transcribe`, `pipeline`, `escalate`, `second_listen`, `consensus`, `line_cuts`, `crosscheck`, `diarize`, `variants`, `speech_models`, `resegment` | `asr/AGENTS.md` |
 | Translation | `translate`, `review`, `glossary`, `cast_lookup`, `theme_songs` | `translate/AGENTS.md`; below |
 | Songs | `lyrics`, `lyric_align`, `karaoke_timing`, `lyric_video` | below |
 | Import/export | `importer`, `export`, `video` (mux, burn-in), `queue` (batch), `study` (Anki), `romanize` | below |

@@ -151,8 +151,9 @@ class RecognitionMixin:
         first: about a quarter of an hour an episode). Cancel keeps the second listen's lines."""
         if not self.project_path or self.running or not self.info:
             return
-        from ..services import consensus
+        from ..services import consensus, line_cuts
         from ..services import second_listen as SL
+        from ..services.transcribe import Cancelled
         listen = SL.pending(self.project_path)
         recheck = consensus.pending(self.project_path) and consensus.available()[0]
         if not listen and not recheck:
@@ -164,16 +165,24 @@ class RecognitionMixin:
                 if listen else None
             cr = consensus.run(path, progress=lambda f, s: progress(0.15 + 0.85 * f, f"recheck: {s}"), cancel=cancel) \
                 if recheck else None
-            return sl, cr
+            try:
+                cuts = line_cuts.run(path, progress=lambda f, s: progress(0.99, s), cancel=cancel)
+            except Cancelled:
+                raise
+            except Exception:  # long lines are still lines
+                cuts = None
+            return sl, cr, cuts
 
         def done(r):
-            sl, cr = r
+            sl, cr, cuts = r
             out = []
             if sl is not None:
                 out.append(f"Second listen: added {sl.added} missed line(s), fixed {sl.replaced} thin line(s) "
                            f"({sl.english} English), ignored {sl.skipped_noise} noise.")
             if cr is not None:
                 out.append(f"Recheck: {cr.changed} of {cr.lines} line(s) changed to the agreed version.")
+            if cuts is not None and cuts.cut:
+                out.append(f"Cut {cuts.cut} overlong line(s) into {cuts.lines}.")
             return " ".join(out) + " They are flagged: press N to review."
         self._run_job(FunctionJob(work, done), "listen")
 

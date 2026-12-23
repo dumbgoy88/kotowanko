@@ -1,4 +1,4 @@
-"""Commands: doctor, models list, presets, probe, transcribe, diarize, escalate, second-listen, consensus, diagnose, segments, edit, resegment, crosscheck."""
+"""Commands: doctor, models list, presets, probe, transcribe, diarize, escalate, second-listen, consensus, cut-lines, diagnose, segments, edit, resegment, crosscheck."""
 
 from __future__ import annotations
 
@@ -238,6 +238,21 @@ def cmd_consensus(args) -> int:
     lines = [f"{res.lines} line(s) heard by {', '.join(res.recognisers)} · {res.elapsed_s} s",
              f"changed {res.changed} to the version the recognisers agree on (flagged for review: N in the editor)"]
     lines += [f"  {d['at']:8.2f}  {d['text']}   (was {d['was']!r})" for d in res.details]
+    _print(args, res.to_json(), "\n".join(lines))
+    return EXIT_OK
+
+
+def cmd_cut_lines(args) -> int:
+    from ..services import line_cuts
+    cancel, previous = _cancel_on_sigint()
+    try:
+        res = line_cuts.run(Path(args.project), progress=_progress_printer(args), cancel=cancel)
+    except Cancelled:
+        return EXIT_CANCEL
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    lines = [f"cut {res.cut} overlong line(s) into {res.lines}"]
+    lines += [f"  {d['at']:8.2f}  {' | '.join(d['text'])}" for d in res.details]
     _print(args, res.to_json(), "\n".join(lines))
     return EXIT_OK
 
