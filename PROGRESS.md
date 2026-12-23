@@ -4,7 +4,7 @@ Current state only; keep this file short. Replace what changed, don't append a d
 to [docs/history/PROGRESS-LOG.md](docs/history/PROGRESS-LOG.md) (newest first), lessons that still apply go to
 the component's note (see the component table in [AGENTS.md](AGENTS.md)), numbers go to BENCHMARKS.md.
 
-## State (2026-12-21)
+## State (2026-12-22)
 - Milestones 1–8 done except a built Flatpak (manifest written, SDK not installed). ROADMAP.md has the table.
 - Recognition reference: Japanese caption tracks of streaming releases in the user's library (8 episodes,
   `scratch/audit/jaref/`, not in Git): kana CER and missed caption cues. Fansub on-screen chrF + blank share
@@ -16,9 +16,11 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
   hotwords only from yours, the looked-up cast, or high entries in 2+ episodes, and never allowed to delete
   speech (decoded with and without them).
 - Looked-up cast (AniList) now pays off end to end: wrong name uses 61 → 36 on three name-heavy episodes,
-  on-screen score unchanged. Consensus recognition (opt-in **Recheck all…** / `kotowanko consensus`) lowers
+  on-screen score unchanged. Consensus recognition (automatic with its pack; **More → Recheck all…** / `kotowanko consensus`) lowers
   misheard sounds on all eight caption episodes (458 → 411 missed cues), about half an hour an episode.
-- Branch `quality-phase1` holds this work, not pushed. Full suite: `.venv/bin/python -m pytest -q`, passing.
+- With the TEN and anime-whisper packs: 375 missed cues, 18.4% kana CER. Only 30 cues of five kana or more have
+  nothing at all; the gap to human subtitles is now wording and mishearing, not missing lines (BENCHMARKS.md).
+- Branch `quality-phase1` holds this work, pushed, not merged. Full suite: `.venv/bin/python -m pytest -q`, passing.
 
 ## The user's machine (decisions in force)
 - Translator: PLaMo-3-translate-8B (default, local). Claude/Codex only when the user picks them, per run.
@@ -41,4 +43,4 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 4. Put the on-screen score into `kotowanko evaluate`. Done: the editor defaults to vocals-first ReazonSpeech
    and the consensus recheck runs on its own when installed (the user: accuracy over everything).
    `hallucination_silence_threshold`: measured, no clear effect.
-5. Flatpak build (needs the Freedesktop 25.08 SDK); "Try harder" on a real degraded TV capture; GUI polish.
+5. Flatpak build (needs the Freedesktop 25.08 SDK); "Try harder" on a real degraded TV capture.

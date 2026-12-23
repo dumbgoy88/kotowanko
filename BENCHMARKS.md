@@ -125,10 +125,10 @@ from the same first pass, mix channel, against the shipped second listen (Silero
 
 Lower or equal everywhere. TEN's tighter speech edges leave fewer slivers beside lines that are already there:
 second listen added 13 lines on B instead of 44, yet missed fewer cues. Lines away from captions 13 → 18;
-the five new ones are breaths and fillers (はあ, フッ) and two real uncaptioned words. TEN at 0.65 (first five
-episodes) missed more than at 0.5 (39/26/25/69 against 36/25/23/60); 0.35 (A1) more again with a higher CER. As the
+the five new ones are breaths and fillers (はあ, フッ) and two real uncaptioned words. TEN at 0.65 (A1, A2, B, C1)
+missed more than at 0.5 (39/26/25/69 against 36/25/23/60); 0.35 (A1 only) missed 37 against 36, with a higher CER. As the
 **first** pass's detector (0.75, replacing Silero 0.3) it missed fewer cues (A1 37 → 31, A2 25 → 23) but kana CER rose
-(22.4 → 29.1%, 20.2 → 23.3%): its longer regions cut sentences badly, so the first pass keeps Silero.
+(22.4 → 29.1%, 20.2 → 23.3%), so the first pass keeps Silero (perhaps its longer regions cut sentences badly; not tested).
 Second listen uses TEN when the pack is installed.
 
 **The whole default stack** (TEN second listen, then the automatic consensus recheck on the slower half):
@@ -140,6 +140,22 @@ Second listen uses TEN when the pack is installed.
 
 The gains add up: Silero second listen 22.6% / 458 missed; + recheck 20.1% / 410; TEN instead 21.1% / 423; both
 18.4% / 375. Lines away from captions 18 → 18. 4–22 min an episode for the recheck (two episodes at a time).
+
+**TEN second listen as the viewer sees it** (the eight fansub episodes; the same project with second listen run
+again by each detector and every line retranslated by PLaMo, no recheck): on-screen chrF up on seven by 0.2–0.9 and
+level on one, mean 33.5 → 34.0. Time with dialogue and nothing shown is the same in total (337 → 335 s over eight
+episodes) but moves about: one episode 48 → 34 s, another 53 → 64 s. One run an arm, so single episodes are within
+reach of chance; the direction is consistent.
+
+**What is left of the 375 missed cues** (of 2,582): 222 are four kana or fewer (ah, eh, names called out); 123 longer
+ones have a line of ours over them that was heard too badly to match; 30 longer ones have nothing at all (1.2% of
+all cues). Finding speech is nearly done; hearing it right is what remains.
+
+**How far from a human translation?** Same on-screen score, one human translation against another, and ours against
+the same reference. On the three episodes whose translations look independent of each other: human 37.1, ours 30.6
+(ten pairs). On the other four the human versions agree at 46–93, so they probably share a script and say nothing
+about the ceiling. Dialogue time with nothing shown, all seven episodes with two or more references: human 4.5%,
+ours 2.7%. (`scratch/tq/human.py`)
 
 **Names** (eight fansub episodes, 224 switched-on automatic entries judged by hand): 31% right before; copies
 of one episode counted once, numbers/laughs/cut-off syllables dropped, doubtful kinds listed but off, possessive
