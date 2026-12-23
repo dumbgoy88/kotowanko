@@ -160,6 +160,10 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
             settings["audio_variant"] = "vocals"
             settings["vad_parameters"] = vocals_vad or settings.get("vad_parameters", {})
         settings["language"] = req.language
+        if req.candidate_only:  # second listen, the recheck and diagnose must not take it for the recognition
+            settings["candidate_only"] = True
+        if req.candidate_only and settings.get("passes"):
+            settings["passes"] = settings["passes"][:1]  # one hearing to compare; later passes only fill gaps
         if req.initial_prompt:
             settings["initial_prompt"] = req.initial_prompt
         if req.hotwords:
@@ -293,7 +297,7 @@ def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAu
     """``plain``: the audio to hear where that is not the audio speech was found in (same start and rate)."""
     if engine_id == "faster-whisper":
         req = {k: v for k, v in settings.items()
-               if k not in {"flag_review", "subtitle_split", "vad_clip", "segmentation"}}
+               if k not in {"flag_review", "subtitle_split", "vad_clip", "segmentation", "candidate_only"}}
         req.update({"mode": "transcribe", "audio": str(audio.path), "model": model.path, "threads": threads})
         return req
     if engine_id == "reazonspeech-k2":
@@ -430,6 +434,8 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
                 words.append(wd)
             metrics = {k: ev.get(k) for k in ("avg_logprob", "no_speech_prob", "compression_ratio",
                                               "temperature", "tokens")}
+            if ev.get("pass"):
+                metrics["pass"] = ev["pass"]
             text = (ev.get("text") or "").strip()
             raw_id = proj.add_raw_segment(run_id, seq, s_ticks, e_ticks, seg_tb, text, words, metrics)
             if not store_segments:

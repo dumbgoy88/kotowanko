@@ -17,7 +17,7 @@ from ..asr import flags
 from ..media.extract import ExtractedAudio
 from ..project.store import Project, ProjectError, Segment, new_id
 from ..timebase import TimeBase
-from .transcribe import CLIP_VAD, run_vad
+from .transcribe import CLIP_VAD, GAP_OVERLAP, run_vad
 
 
 @dataclass
@@ -81,7 +81,8 @@ def resegment(project_path: Path, run_id: str | None = None, split: bool = True,
                 else:
                     manual.append(old)
                     kept += 1
-            for raw in proj.raw_segments(run["id"]):
+            taken: list[tuple[float, float]] = []
+            for raw in proj.raw_segments(run["id"], every_pass=True):
                 words = json.loads(raw["words_json"] or "[]")
                 metrics = json.loads(raw["metrics_json"] or "{}")
                 r_start = float(tb.to_seconds(raw["start_ticks"]) - audio.origin)
@@ -94,9 +95,12 @@ def resegment(project_path: Path, run_id: str | None = None, split: bool = True,
                     s, e, has_speech = pc.start, pc.end, True
                     if speech is not None:
                         s, e, has_speech = segmentation.clip_to_speech(pc.start, pc.end, speech)
+                    if metrics.get("pass") and sum(max(0.0, min(e, y) - max(s, x)) for x, y in taken) > GAP_OVERLAP * (e - s):
+                        continue  # a later pass of Haas only fills gaps, as when the lines were first made
                     ps, pe = to_ticks(s), to_ticks(e)
                     if pe <= ps:
                         continue
+                    taken.append((s, e))
                     s_sec, e_sec = tb.to_seconds(ps), tb.to_seconds(pe)
                     if any(m.start < e_sec and m.end > s_sec for m in manual):
                         continue  # a kept manual line already covers this span

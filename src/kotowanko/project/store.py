@@ -389,8 +389,11 @@ class Project:
     def raw_segment(self, raw_id: str) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM raw_segments WHERE id=?", (raw_id,)).fetchone()
 
-    def raw_segments(self, run_id: str) -> list[sqlite3.Row]:
-        return self.db.execute("SELECT * FROM raw_segments WHERE run_id=? ORDER BY seq", (run_id,)).fetchall()
+    def raw_segments(self, run_id: str, every_pass: bool = False) -> list[sqlite3.Row]:
+        """What a run heard, in order. Haas hears everything several times (``pass`` in the metrics); only the first
+        time unless ``every_pass``, so that joining the texts gives the audio once."""
+        rows = self.db.execute("SELECT * FROM raw_segments WHERE run_id=? ORDER BY seq", (run_id,)).fetchall()
+        return rows if every_pass else [r for r in rows if not json.loads(r["metrics_json"] or "{}").get("pass")]
 
     # -- segments ----------------------------------------------------------------
     def insert_segment(self, seg: Segment) -> Segment:

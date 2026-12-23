@@ -88,7 +88,7 @@ an older project: `kotowanko cut-lines Show.koto`.
 
 ### Try harder, speakers
 
-**Try harder** (H, or the Line menu) re-recognises a hard line from cleaned-up audio, using each recogniser on each version:
+**Try harder** (H, or the Line menu) re-recognises a hard line from cleaned-up audio, using each recogniser (Haas first, when installed) on each version:
 
 - the original audio;
 - voice band only;

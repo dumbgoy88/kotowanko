@@ -7,6 +7,10 @@
   all sixteen test episodes. It listens to the whole audio three times in pieces of different lengths, writes
   punctuation (so lines end where sentences do), and uses the series' names as hints, only where they sound alike.
   Second listen and the recheck still follow ReazonSpeech, which is used without the pack.
+- **Try harder** asks Haas too, first, when it is installed. **Why no line here?** explains what Haas heard, pass by
+  pass. **Recheck all** is not offered for lines recognised with Haas: it made them worse.
+- **Fixed**: after Try harder, its last trial counted as the project's recognition, so second listen could start again
+  and explanations looked at the wrong run.
 - **Subtitles stay 0.8 s after the voice** instead of 0.3 s: less dialogue time with nothing on screen (5.4 → 3.4% on
   eight test episodes) and a better on-screen score on both test sets.
 - **Finished sentences are translated by themselves**: lines from one recognised piece were translated as one unit even

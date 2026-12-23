@@ -22,7 +22,12 @@ from . import transcribe as tsvc
 from .variants import VARIANTS, available
 
 ProgressFn = Callable[[float, str], None]
-DEFAULT_PRESETS = ("reazon", "accurate")
+
+
+def default_presets() -> tuple[str, ...]:
+    """Every recogniser worth asking about one line; Haas first when it is installed."""
+    from . import speech_models
+    return (("haas",) if speech_models.installed("haas-ja") else ()) + ("reazon", "accurate")
 
 
 @dataclass
@@ -70,7 +75,7 @@ def _map_span(original: str, a: int, b: int, hearing: str) -> str:
 
 
 def escalate(project: Path, segment_id: str, variants: tuple[str, ...] | None = None,
-             presets: tuple[str, ...] = DEFAULT_PRESETS, window: float = 5.0,
+             presets: tuple[str, ...] | None = None, window: float = 5.0,
              progress: ProgressFn | None = None, cancel: threading.Event | None = None) -> EscalateResult:
     progress = progress or (lambda f, s: None)
     t0 = time.monotonic()
@@ -96,7 +101,7 @@ def escalate(project: Path, segment_id: str, variants: tuple[str, ...] | None = 
     ws = max(0.0, float(context[0].start) - 0.3)
     we = max(float(context[-1].end) + 0.3, ws + window)
     use_variants = [None] + [v for v in (variants or VARIANTS) if available(v)]
-    use_presets = [p for p in presets if p in P.PRESETS and P.PRESETS[p].available]
+    use_presets = [p for p in presets or default_presets() if p in P.PRESETS and P.PRESETS[p].available]
     if not use_presets:
         raise ProjectError("no recogniser preset available")
     res = EscalateResult(segment_id, (round(ws, 3), round(we, 3)))

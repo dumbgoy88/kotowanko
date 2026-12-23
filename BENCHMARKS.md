@@ -271,6 +271,17 @@ where the other two agree against it 14.4%, against 13.7% for its first hearing.
 vote had looked like a gain (14.8 → 13.1%): with our lines, neighbouring words leak in, and Haas loses the 25 s of
 context that make it good. Its own three passes voting: no change (14.8%).
 
+**whisper-ja-1.5B beside Haas, on the same long pieces** (≤ 25 s, full mix, 4-8 minutes an episode; aligned to Haas's
+lines by sound): in Haas's place 15.1%; used where it agrees with one of Haas's later passes against the first 13.6%;
+vote of all 13.6%, against 13.7%. Filling Haas's gaps with it: 320 → 206-250 missed but CER 15.5-16.6%, and it writes
+the sounds of adult games over breaths and noise. Not used.
+
+**Gaps filled word by word** from Haas's later passes instead of line by line: 320 → 310-317 missed, CER 13.9-14.4%,
+mostly fragments (この, 大). Not used.
+
+**What Haas still misses** (2,582 cues): 64% are heard at least 90% right. Of the sounds not found, 43% are in cues
+missed altogether; in a sample of 16 of the worst, most were laughter, panting and sound effects.
+
 **A new episode through the real command** (`kotowanko subtitle`, 24 min, never used before): 205 s in all (131 s
 recognition with voice separation, 18 s opening and ending, 51 s translation), 418 lines, nothing flagged.
 

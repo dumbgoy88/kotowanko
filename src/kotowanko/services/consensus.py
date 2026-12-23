@@ -79,6 +79,17 @@ def available() -> tuple[bool, str]:
     return True, ""
 
 
+def advisable(project: Path) -> tuple[bool, str]:
+    """False after Haas: heard one at a time, lines lose the context Haas had, and on eight episodes every vote with
+    other hearings raised the misheard sounds from 13.7 to 14.4-17.2%."""
+    from .second_listen import _recognitions
+    with Project.open(project) as proj:
+        runs = _recognitions(proj)
+    if runs and runs[-1]["engine"] == "haas":
+        return False, "these lines were recognised with Haas, and the recheck made Haas's lines worse in every test"
+    return True, ""
+
+
 def pending(project: Path) -> bool:
     """True when the latest recognition was ReazonSpeech (the first hearing this was measured with) and the
     automatic recheck has not run on it yet. Whisper-first recognition (the editor's "accurate") would be

@@ -228,7 +228,7 @@ def build_parser() -> argparse.ArgumentParser:
     es.add_argument("project")
     es.add_argument("segment", help="segment id (see `kotowanko segments P --json`)")
     es.add_argument("--variants", help="comma list: voice-band,denoise-gtcrn,denoise-dpdfnet,vocals (default: all installed)")
-    es.add_argument("--presets", default="reazon,accurate")
+    es.add_argument("--presets", help="comma list (default: haas if installed, reazon, accurate)")
     es.add_argument("--window", type=float, default=5.0, help="minimum passage length in seconds")
     es.set_defaults(func=cmd_escalate)
 

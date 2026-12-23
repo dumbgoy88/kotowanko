@@ -190,7 +190,7 @@ def cmd_escalate(args) -> int:
     cancel, previous = _cancel_on_sigint()
     try:
         res = escalate(Path(args.project), args.segment, tuple(args.variants.split(",")) if args.variants else None,
-                       tuple(args.presets.split(",")), args.window, progress=_progress_printer(args), cancel=cancel)
+                       tuple(args.presets.split(",")) if args.presets else None, args.window, progress=_progress_printer(args), cancel=cancel)
     except Cancelled:
         return EXIT_CANCEL
     finally:
@@ -227,6 +227,9 @@ def cmd_consensus(args) -> int:
     if not ok:
         print(f"error: {why}", file=sys.stderr)
         return EXIT_MISSING
+    good, why = consensus.advisable(Path(args.project))
+    if not good:  # asked for by name: say so, then do it (Ctrl+Z in the editor undoes it)
+        print(f"warning: {why}", file=sys.stderr)
     cancel, previous = _cancel_on_sigint()
     try:
         res = consensus.run(Path(args.project), progress=_progress_printer(args), cancel=cancel,

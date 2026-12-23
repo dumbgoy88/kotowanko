@@ -9,8 +9,11 @@ import pytest
 
 from kotowanko.asr import engines, presets
 from kotowanko.project.store import Project
-from kotowanko.services import second_listen, speech_models, transcribe
+from kotowanko.services import (consensus, diagnose, escalate, resegment, second_listen, speech_models,
+                                transcribe)
 from kotowanko.timebase import TimeBase
+
+from .conftest import make_offset_media, needs_ffmpeg
 
 
 @pytest.fixture(scope="module")
@@ -75,22 +78,33 @@ def _event(which, start, text, step=0.2):
     return {"start": start, "end": start + len(text) * step, "text": text, "words": words, **({"pass": which} if which else {})}
 
 
-def test_later_passes_only_fill_gaps(tmp_path):
+def test_later_passes_only_fill_gaps(tmp_path, monkeypatch):
     audio = SimpleNamespace(sample_rate=16000, num_samples=16000 * 30, sample_to_seconds=lambda s: Fraction(s, 16000))
     with Project.create(tmp_path / "p.koto") as p:
         sid = p.add_source(tmp_path / "p.koto", "x", {})
         tb = TimeBase(1, 16000)
         run = p.start_run(source_id=sid, stream_index=0, range_start_ticks=0, range_end_ticks=16000 * 30, tb=tb,
                           engine="haas", model="m", preset="haas", settings={}, audio={})
+        audio_file = SimpleNamespace(**audio.__dict__, origin=Fraction(0))
         events = [_event(0, 1.0, "海に行こうよ"), _event(1, 1.1, "海へ行こう"), _event(1, 10.0, "待って"),
                   _event(2, 10.1, "まって"), _event(2, 20.0, "。")]
         n, flagged, *_ = transcribe._store_results(p, run, sid, 0, tb, audio, events, {}, Fraction(0), Fraction(30))
         lines = p.segments()
         assert [s.text_ja for s in lines] == ["海に行こうよ", "待って"] and n == 2
         assert [[f["code"] for f in s.flags] for s in lines] == [[], ["second_pass"]] and flagged == 1
-        assert len(p.raw_segments(run)) == 5  # everything heard is kept as evidence
+        assert len(p.raw_segments(run, every_pass=True)) == 5 and len(p.raw_segments(run)) == 1  # everything heard is kept as evidence
         p.finish_run(run, "done")
-    assert not second_listen.pending(tmp_path / "p.koto")
+    path = tmp_path / "p.koto"
+    assert not second_listen.pending(path) and not consensus.advisable(path)[0]
+    assert "a line covers" in diagnose.diagnose(path, 1.5).verdict
+    d = diagnose.diagnose(path, 20.1)
+    assert [x["pass"] for x in d.heard] == [3] and "on pass 3" in d.verdict
+    assert "listened here three times" in diagnose.diagnose(path, 28).verdict
+
+    monkeypatch.setattr(resegment, "_audio_for", lambda run: audio_file)
+    r = resegment.resegment(path, vad_clip=False)
+    with Project.open(path) as p:  # rebuilt from every pass, and still each stretch once
+        assert [s.text_ja for s in p.segments()][:2] == ["海に行こうよ", "待って"] and r.replaced == 2
 
 
 def test_no_speech_mark_only_where_it_means_something(tmp_path):
@@ -134,11 +148,13 @@ def test_the_pack_is_an_engine_of_its_own(monkeypatch, tmp_path):
     preset = presets.get("haas")
     assert preset.engine == "haas" and len(preset.settings["passes"]) == 3
     monkeypatch.setattr(speech_models, "pack_dir", lambda pack: tmp_path / pack)
+    assert "haas" not in escalate.default_presets() and presets.default_preset() == "reazon"
     assert "haas:ja-v1.5" not in [m.id for m in engines.discover_models({"hf_cache": str(tmp_path)})]
     for name in speech_models.PACKS["haas-ja"]["assets"]:
         f = tmp_path / "haas-ja" / name
         f.parent.mkdir(parents=True, exist_ok=True)
         f.touch()
+    assert escalate.default_presets()[0] == "haas" and presets.default_preset() == "haas"
     assert "haas:ja-v1.5" in [m.id for m in engines.discover_models({"hf_cache": str(tmp_path)})]
     py = tmp_path / "python"
     py.touch(mode=0o755)
@@ -154,3 +170,28 @@ def test_finished_sentences_are_translated_by_themselves():
                        formatting={"raw_span": [i, i + 1]})
     lines = [seg(0, "今日は特別だ。"), seg(1, "いっぱい"), seg(2, "食ってけよ!"), seg(3, "はい")]
     assert [[s.text_ja for s in u] for u in _units(lines)] == [["今日は特別だ。"], ["いっぱい", "食ってけよ!"], ["はい"]]
+
+
+@needs_ffmpeg
+def test_a_trial_run_is_not_the_recognition(tmp_path, monkeypatch):
+    asked = []
+
+    def worker(python, script, request, on_event, cancel, threads=None):
+        asked.append(request)
+        for ev in (_event(0, 0.1, "はい"), _event(1, 0.1, "はい")):
+            on_event(dict(ev, event="segment"))
+        return {}
+    monkeypatch.setattr(transcribe, "run_worker", worker)
+    monkeypatch.setattr(transcribe, "run_vad", lambda *a, **k: [[0, 160000]])
+    monkeypatch.setattr(speech_models, "installed", lambda pack: False)
+    monkeypatch.setattr(engines, "find_model", lambda *a: SimpleNamespace(id="haas:ja-v1.5", engine="haas", path="pack"))
+    monkeypatch.setattr(engines, "engine", lambda *a: SimpleNamespace(id="haas", available=True, python="", worker=""))
+    path = tmp_path / "p.koto"
+    media = make_offset_media(tmp_path, "mkv")
+    first = transcribe.transcribe(transcribe.TranscribeRequest(media, path, preset="haas", hotwords="ノノ"))
+    trial = transcribe.transcribe(transcribe.TranscribeRequest(media, path, preset="haas", candidate_only=True))
+    assert [r["passes"] for r in asked] == [[25, 15, 8], [25]] and asked[0]["hotwords"] == ["ノノ"]
+    with Project.open(path) as p:
+        assert [r["id"] for r in p.runs()] == [first.run_id, trial.run_id]
+        assert [r["id"] for r in second_listen._recognitions(p)] == [first.run_id]
+        assert [s.text_ja for s in p.segments()] == ["はい"]

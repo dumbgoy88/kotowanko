@@ -195,6 +195,11 @@ class RecognitionMixin:
         if not ok:
             QMessageBox.information(self, "Kotowanko", f"Recheck all needs more: {why}.\n\nModels page → Data packs.")
             return
+        ok, why = consensus.advisable(self.project_path)
+        if not ok:
+            QMessageBox.information(self, "Kotowanko", f"Recheck all is for ReazonSpeech: {why}.\n\nFor a single "
+                                    "doubtful line, use Try harder (H).")
+            return
         if QMessageBox.question(self, "Recheck all lines",
                                 "The slower half of the lines (fewest sounds for their length) is heard again by two more recognisers (anime-whisper and Whisper "
                                 "large-v3); where they agree with each other better than with the first hearing, "

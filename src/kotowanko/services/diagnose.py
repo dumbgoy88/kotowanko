@@ -25,6 +25,7 @@ class Diagnosis:
     speech: list | None = None  # first recognition's voice-detector spans (None: not cached)
     second_listen: list = field(default_factory=list)  # decisions near the time
     second_listen_ran: bool = False
+    engine: str = ""  # what made the latest recognition
     verdict: str = ""
 
     def to_json(self) -> dict:
@@ -75,10 +76,22 @@ def diagnose(project: Path, at: float, window: float = 3.0, source_id: str | Non
                             "flags": [f.get("code") for f in s.flags]})
         if runs:
             run = runs[-1]
-            for r in proj.raw_segments(run["id"]):
+            d.engine = run["engine"]
+            for r in proj.raw_segments(run["id"], every_pass=d.engine == "haas"):
                 a, b = r["start_ticks"] * r["tb_num"] / r["tb_den"], r["end_ticks"] * r["tb_num"] / r["tb_den"]
-                if _near(a, b, lo, hi):
-                    d.heard.append({"start": round(a, 2), "end": round(b, 2), "text": r["text"]})
+                if not _near(a, b, lo, hi):
+                    continue
+                if d.engine == "haas":  # it hears 25 s at a time: show the words near this moment, not the whole piece
+                    scale = r["tb_num"] / r["tb_den"]
+                    near = [w for w in json.loads(r["words_json"] or "[]") if w.get("start_ticks") is not None
+                            and _near(w["start_ticks"] * scale, (w.get("end_ticks") or w["start_ticks"]) * scale, lo, hi)]
+                    if near:
+                        d.heard.append({"start": round(near[0]["start_ticks"] * scale, 2),
+                                        "end": round((near[-1].get("end_ticks") or near[-1]["start_ticks"]) * scale, 2),
+                                        "text": "".join(w["text"] for w in near),
+                                        "pass": json.loads(r["metrics_json"] or "{}").get("pass", 0) + 1})
+                    continue
+                d.heard.append({"start": round(a, 2), "end": round(b, 2), "text": r["text"]})
             spans = _cached_speech(run)
             if spans is not None:
                 d.speech = [(round(a, 2), round(b, 2)) for a, b in spans if _near(a, b, lo, hi)]
@@ -100,6 +113,12 @@ def _verdict(d: Diagnosis) -> str:
     here = [x for x in d.lines if x["start"] - 0.3 <= t <= x["end"] + 0.3]
     if here:
         return "a line covers this time: " + " / ".join(x["text"] for x in here)
+    if d.engine == "haas":
+        near = [x for x in d.heard if x["start"] - 0.3 <= t <= x["end"] + 0.3]
+        if near:
+            return "Haas heard " + "; ".join(f"{x['text']!r} on pass {x['pass']}" for x in near) + (
+                "; a later pass is used only where the first left a gap, and lines may have been removed or edited since")
+        return "Haas listened here three times and heard no words (noise, a shout, or very quiet speech)"
     reasons = []
     if d.speech is not None:
         detected = any(a - 0.2 <= t <= b + 0.2 for a, b in d.speech)
