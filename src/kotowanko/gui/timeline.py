@@ -49,7 +49,7 @@ class Timeline(QWidget):
     lock = Signal(str, str, bool)  # id, field, locked
     split = Signal()
     merge = Signal()
-    _peaks_ready = Signal(object)
+    _peaks_ready = Signal(int, object)
 
     def __init__(self, colors: dict | None = None, parent=None):
         super().__init__(parent)
@@ -65,6 +65,8 @@ class Timeline(QWidget):
         self.span = 20.0
         self.duration = 0.0
         self.peaks = None
+        self._load = 0  # a slower, older waveform must not replace a newer one
+        self.note = ""  # shown in place of the waveform
         self._drag: tuple[str, str, float, float] | None = None  # id, edge, start, end
         self._peaks_ready.connect(self._set_peaks)
         self.setToolTip("Drag a line's edge to retime · click to seek · wheel to zoom · S split · M merge · "
@@ -92,19 +94,33 @@ class Timeline(QWidget):
             self.view_start = max(0.0, t - self.span * 0.2)
         self.update()
 
+    def clear_waveform(self) -> None:
+        self._load += 1
+        self.peaks, self.note = None, ""
+        self.update()
+
     def load_waveform(self, path_fn) -> None:
         """``path_fn()`` returns the 16 kHz WAV path (may extract audio first); runs off the GUI thread."""
-        self.peaks = None
+        self.peaks, self.note = None, "loading waveform…"
+        self._load += 1
+        load = self._load
+        self.update()
 
         def work():
             try:
-                self._peaks_ready.emit(load_peaks(str(path_fn())))
-            except Exception:  # no audio (text project) or extraction failed: blocks still work
-                self._peaks_ready.emit(None)
+                peaks = load_peaks(str(path_fn()))
+            except Exception:  # extraction failed: blocks still work
+                peaks = None
+            try:
+                self._peaks_ready.emit(load, peaks)
+            except RuntimeError:  # the window closed meanwhile
+                pass
         threading.Thread(target=work, daemon=True).start()
 
-    def _set_peaks(self, peaks) -> None:
-        self.peaks = peaks
+    def _set_peaks(self, load: int, peaks) -> None:
+        if load != self._load:
+            return
+        self.peaks, self.note = peaks, ""
         if peaks is not None:
             self.duration = max(self.duration, len(peaks) / BINS_PER_S)
         self.update()
@@ -154,7 +170,7 @@ class Timeline(QWidget):
                     p.drawLine(QPointF(x, mid - a), QPointF(x, mid + a))
         else:
             p.setPen(QColor(self.colors.get("muted", "#888")))
-            p.drawText(QRectF(0, 0, w, wave_h), Qt.AlignCenter, "loading waveform…" if self.duration else "")
+            p.drawText(QRectF(0, 0, w, wave_h), Qt.AlignCenter, self.note)
         # second ticks
         p.setPen(QColor(self.colors.get("border", "#ccc")))
         step = 1 if self.span <= 30 else 5 if self.span <= 120 else 30

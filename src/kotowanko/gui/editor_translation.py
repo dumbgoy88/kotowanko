@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QThread, QTimer
+import re
+
+from PySide6.QtCore import QThread
 
 from ..project.store import Project, ProjectError
 from ..services import translate as trsvc
 from ..translate.server import get_model
 from .jobs import FunctionJob, TranslateJob
 from .video_dialog import VideoJob
+
+JAPANESE = re.compile(r"[\u3005-\u3007\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff66-\uff9f]")  # half-width kana too
 
 
 class TranslationMixin:
@@ -61,8 +65,8 @@ class TranslationMixin:
         self._run_job(TranslateJob(req, session), "study")
 
     def _romaji_for(self, seg) -> str:
-        if seg is None or not seg.text_ja.strip():
-            return ""
+        if seg is None or not ("romaji" in seg.locks or JAPANESE.search(seg.text_ja)):
+            return ""  # an English line has no reading, unless someone locked one
         try:
             from ..services import romanize as rz
             opt = rz.options_from(self.project)
@@ -73,7 +77,7 @@ class TranslationMixin:
             return f"(romaji unavailable: {exc})"
 
     def start_translation(self, only_current: bool) -> None:
-        if not self.project_path or not self.model.segs or self.running:
+        if not self.project_path or not self.model.segs or self.running or (only_current and not self.current):
             return
         self.commit_edit(advance=False)
         try:
@@ -113,9 +117,7 @@ class TranslationMixin:
             sig.connect(self.thread.quit)
         self.thread.finished.connect(self._thread_cleanup)
         self.progress.setValue(0)
-        self.progress.show()
-        self.run_btn.hide()
-        self.cancel_btn.show()
+        self.job_bar.show()
         self.puppy_state.emit(puppy)
         self._update_enabled(running=True)
         self.thread.start()
@@ -131,7 +133,7 @@ class TranslationMixin:
                f"kept {res.skipped_protected} approved/manual; {len(res.flagged)} flagged · {res.elapsed_s} s")
         self.status.emit(msg)
         self.puppy_state.emit("warn" if res.flagged else "wag")
-        QTimer.singleShot(4000, lambda: self.puppy_state.emit("nap"))
+        self._nap_later()
 
     def approve_translation(self) -> None:
         self.commit_edit(advance=False)

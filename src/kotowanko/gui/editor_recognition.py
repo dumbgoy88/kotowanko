@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox
 
 from ..asr import presets
@@ -48,7 +47,9 @@ class RecognitionMixin:
             initial_prompt=None if reazon else hints, hotwords=hints if reazon else None)
         self._run_job(TranscribeJob(req), "listen")
 
-    def _script_changed(self) -> None:
+    def set_script(self, script: str) -> None:
+        """Show the list's Japanese as written, in romaji or in hiragana (the lines are not changed)."""
+        self.script = script
         opt = None
         if self.project is not None:
             try:
@@ -56,7 +57,7 @@ class RecognitionMixin:
                 opt = rz.options_from(self.project)
             except Exception:
                 opt = None
-        self.model.set_script(self.script_combo.currentData(), opt)
+        self.model.set_script(script, opt)
         if self.current is not None:
             row = self.model.row_of(self.current.id)
             if row >= 0:
@@ -81,24 +82,27 @@ class RecognitionMixin:
         self.project = Project.open(res.project)
         self.source_id = res.source_id
         self.reload_segments()
+        self.setup_btn.setChecked(not self.model.segs)
+        if self.timeline.peaks is None:  # first recognition: the project now exists to read the audio from
+            self._load_waveform()
         if res.held_back:
-            QTimer.singleShot(300, lambda: self._ask_replace(res.held_back))
+            self._later(300, lambda: self._ask_replace(res.held_back))
             self.status.emit(f"Kept your {res.held_back['current']} lines: the new recognition heard only "
                              f"{res.held_back['new']}.")
             self.puppy_state.emit("warn")
             return
         if self.preset_combo.currentData() == "lyrics":
             # second hearing, uncertain lines, repeats — queued right after the thread winds down
-            QTimer.singleShot(300, self.analyze_lyrics)
+            self._later(300, self.analyze_lyrics)
         else:
-            QTimer.singleShot(300, self.second_listen)
+            self._later(300, self.second_listen)
         b = res.backend
         dev = b.get("device", "?")
         note = "" if b.get("gpu") else " (CPU)"
         self.status.emit(f"{res.segments} lines, {res.flagged} flagged · {b.get('engine')} {dev}{note} · "
                          f"RTF {b.get('rtf')} · saved to {res.project.name}")
         self.puppy_state.emit("wag")
-        QTimer.singleShot(4000, lambda: self.puppy_state.emit("nap"))
+        self._nap_later()
 
     def _ask_replace(self, held: dict) -> None:
         answer = QMessageBox.question(
@@ -122,10 +126,8 @@ class RecognitionMixin:
             self._error(msg)
 
     def _thread_cleanup(self) -> None:
-        self.progress.hide()
+        self.job_bar.hide()
         self.stage_label.setText("")
-        self.cancel_btn.hide()
-        self.run_btn.show()
         if self.job:
             self.job.deleteLater()
         if self.thread:
@@ -135,7 +137,7 @@ class RecognitionMixin:
         self._update_enabled()
 
     def try_harder(self) -> None:
-        if not self.current or not self.project_path or self.running:
+        if not self.current or not self.project_path or self.running or not self.info:
             return
         self.commit_edit(advance=False)
         from ..services.escalate import escalate
@@ -176,7 +178,7 @@ class RecognitionMixin:
         self._run_job(FunctionJob(work, done), "listen")
 
     def recheck_all(self) -> None:
-        if not self.project_path or self.running:
+        if not self.project_path or self.running or not self.info:
             return
         from PySide6.QtWidgets import QMessageBox
         from ..services import consensus
@@ -208,7 +210,7 @@ class RecognitionMixin:
                                              "Export → Karaoke for timed lyrics.")), "listen")
 
     def label_speakers(self) -> None:
-        if not self.project_path or self.running:
+        if not self.project_path or self.running or not self.info:
             return
         self.commit_edit(advance=False)
         from ..services.diarize import diarize_project
@@ -226,4 +228,4 @@ class RecognitionMixin:
         self.reload_segments(keep)
         self.status.emit(self._fn_describe(res) if getattr(self, "_fn_describe", None) else "Done.")
         self.puppy_state.emit("wag")
-        QTimer.singleShot(4000, lambda: self.puppy_state.emit("nap"))
+        self._nap_later()

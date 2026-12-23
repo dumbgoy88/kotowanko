@@ -39,6 +39,16 @@ class SettingsPage(QWidget):
         form.addRow(self.puppy)
         form.addRow(self.motion)
         lay.addWidget(box)
+        play = QGroupBox("Playback")
+        pf = QFormLayout(play)
+        self.preroll = QDoubleSpinBox()
+        self.preroll.setRange(0, 3)
+        self.preroll.setSingleStep(0.1)
+        self.preroll.setSuffix(" s")
+        self.preroll.setValue(float(settings.value("preroll", 0.2)))
+        self.preroll.setToolTip("Playing a line starts this much earlier and stops this much later")
+        pf.addRow("Extra time around a replayed line", self.preroll)
+        lay.addWidget(play)
         res = QGroupBox("Resources")
         rf = QFormLayout(res)
         self.idle = QDoubleSpinBox()
@@ -56,9 +66,11 @@ class SettingsPage(QWidget):
         info = QGroupBox("Storage && privacy")
         il = QVBoxLayout(info)
         lbl = QLabel(f"Projects: {paths.projects_dir()}\nAudio cache: {paths.audio_cache_dir()}\n"
-                     f"Config: {paths.config_path()}\n\nKotowanko sends nothing over the network, with one exception "
-                     "you start yourself: Names… → Look up cast online sends the show title you confirm to AniList. "
-                     "Recognition and translation run offline.")
+                     f"Config: {paths.config_path()}\n\nRecognition and translation run on this computer. Only things "
+                     "you start yourself use the network: Claude or Codex (sends the lines to Anthropic or OpenAI), "
+                     "Names… → Look up cast online (sends the show title to AniList), Jisho ↗, and downloads on the "
+                     "Models page.")
+        lbl.setWordWrap(True)
         lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
         il.addWidget(lbl)
         lay.addWidget(info)
@@ -66,6 +78,7 @@ class SettingsPage(QWidget):
         for w in (self.theme,):
             w.currentIndexChanged.connect(self._save)
         self.scale.valueChanged.connect(self._save)
+        self.preroll.valueChanged.connect(self._save)
         self.puppy.toggled.connect(self._save)
         self.motion.toggled.connect(self._save)
         self.idle.editingFinished.connect(self._save_idle)
@@ -87,6 +100,7 @@ class SettingsPage(QWidget):
     def _save(self) -> None:
         self.settings.setValue("theme", self.theme.currentData())
         self.settings.setValue("font_scale", self.scale.value())
+        self.settings.setValue("preroll", self.preroll.value())
         self.settings.setValue("puppy", self.puppy.isChecked())
         self.settings.setValue("reduced_motion", self.motion.isChecked())
         self.changed.emit()

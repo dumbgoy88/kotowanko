@@ -119,6 +119,14 @@ class Player(QWidget):
         self.player.command("loadfile", path, "replace")
         self.set_audio_track(audio_type_index)
 
+    def unload(self) -> None:
+        """Stop and forget the current file (a text project has nothing to play)."""
+        if self.ok:
+            self.path = self._stop_at = None
+            self.stop_loop()
+            self.player["pause"] = True
+            self.player.command("stop")
+
     def show_subtitles(self, on: bool) -> None:
         """Embedded subtitles are off by default so they cannot bias the transcriber."""
         if self.ok:

@@ -128,8 +128,7 @@ class MainWindow(QMainWindow):
 
     def _open_text_project(self, path, translate: bool) -> None:
         self.nav.setCurrentRow(1)
-        self.transcribe.open_project(Path(path))
-        if translate:
+        if self.transcribe.open_project(Path(path)) and translate:
             self.transcribe.start_translation(only_current=False)
 
     def _settings_changed(self) -> None:
@@ -138,6 +137,7 @@ class MainWindow(QMainWindow):
         self.puppy.setVisible(self.settings.value("puppy", True, type=bool))
         self.puppy.set_reduced_motion(self.settings.value("reduced_motion", False, type=bool))
         self.transcribe.table.viewport().update()
+        self.transcribe.apply_padding()
         limit = paths.idle_seconds()
         self.idle.limit = limit
         if not self.idle.timer.isActive():

@@ -24,7 +24,10 @@ class WordsPanel(QWidget):
         self.jisho_btn = QPushButton("Jisho ↗")
         self.jisho_btn.setToolTip("Open this word on jisho.org in your browser (the only online part of this panel)")
         self.jisho_btn.clicked.connect(self._open_jisho)
-        self.jisho_btn.setEnabled(False)
+        keep = self.jisho_btn.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)  # appearing with a word must not move the panel
+        self.jisho_btn.setSizePolicy(keep)
+        self.jisho_btn.hide()
         head.addWidget(self.jisho_btn)
         lay.addLayout(head)
         chips = QWidget()
@@ -41,6 +44,7 @@ class WordsPanel(QWidget):
         lay.addWidget(scroll)
         self.view = QTextBrowser()
         self.view.setOpenLinks(False)
+        self.view.setObjectName("quiet")
         self.view.setPlaceholderText("Click a word above to look it up (offline).")
         lay.addWidget(self.view, 1)
         self._word = ""
@@ -62,7 +66,7 @@ class WordsPanel(QWidget):
                 item.widget().hide()  # gone at once, even before the deferred delete runs
                 item.widget().deleteLater()
         self.view.clear()
-        self.jisho_btn.setEnabled(False)
+        self.jisho_btn.hide()
         if not text.strip():
             return
         try:
@@ -78,8 +82,9 @@ class WordsPanel(QWidget):
             if t.pos1 in _SKIP or not t.surface.strip():
                 continue
             b = QPushButton(t.surface)
+            b.setObjectName("chip")
             b.ensurePolished()  # the theme's font and padding must be applied before measuring
-            b.setMinimumWidth(max(b.sizeHint().width(), b.fontMetrics().horizontalAdvance(t.surface) + 30))
+            b.setMinimumWidth(max(b.sizeHint().width(), b.fontMetrics().horizontalAdvance(t.surface) + 18))
             b.setFlat(t.pos1 not in _CONTENT)
             b.setToolTip(f"{t.reading or ''} · {t.pos1}")
             b.clicked.connect(lambda _=False, tok=t: self.show_token(tok))
@@ -117,7 +122,7 @@ class WordsPanel(QWidget):
     def show_token(self, token) -> None:
         from ..japanese.romaji import to_hiragana
         self._word = token.lemma.split("-")[0] if token.lemma else token.surface
-        self.jisho_btn.setEnabled(True)
+        self.jisho_btn.show()
         if not self._dict_ok():
             return
         from ..japanese import dictionary as D

@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor
 from ..project.store import Segment
 from ..timebase import fmt_clock
 
-COLUMNS = ("#", "Start", "End", "Japanese", "English", "Review")
+COLUMNS = ("", "Time", "End", "Japanese", "English", "Review")
 TARGET = "en"
 
 STATE_MARK = {"new": "", "flagged": "⚑ check", "edited": "✎ edited", "approved": "✓ approved",
@@ -76,6 +76,8 @@ class SegmentsModel(QAbstractTableModel):
             if section == 3 and self.script != "ja":
                 return {"romaji": "Romaji", "hiragana": "Hiragana"}.get(self.script, COLUMNS[3])
             return COLUMNS[section]
+        if role == Qt.TextAlignmentRole and orientation == Qt.Horizontal and section >= 3:
+            return int(Qt.AlignLeft | Qt.AlignVCenter)
         return None
 
     def data(self, index, role=Qt.DisplayRole):
@@ -87,7 +89,7 @@ class SegmentsModel(QAbstractTableModel):
             if col == 0:
                 return index.row() + 1
             if col == 1:
-                return fmt_clock(s.start)
+                return fmt_clock(s.start, ms=False)
             if col == 2:
                 return fmt_clock(s.end)
             if col == 3:
@@ -97,7 +99,7 @@ class SegmentsModel(QAbstractTableModel):
                 if not isinstance(tr, dict) or not tr.get("text"):
                     return ""
                 mark = ("⟳ " if tr.get("stale") else "") + ("⚑ " if tr.get("problems") else "")
-                mark += "✓ " if tr.get("state") == "approved" else ("✎ " if tr.get("state") == "manual" else "")
+                mark += "✓ " if tr.get("state") == "approved" else ""
                 return mark + tr["text"].replace("\n", " ⏎ ")
             if col == 5:
                 mark = STATE_MARK.get(s.review_state, s.review_state)
@@ -114,15 +116,19 @@ class SegmentsModel(QAbstractTableModel):
                     bits += tr.get("problems") or []
                     return "\n".join(bits)
                 return None
+            if col == 1:
+                return f"{fmt_clock(s.start)} → {fmt_clock(s.end)}"
             if col == 3 and self.script != "ja":
                 return s.text_ja
             if s.flags:
                 return "\n".join(("(heuristic) " if f.get("heuristic") else "") + f.get("detail", f["code"])
                                  for f in s.flags)
             return None
-        if role == Qt.BackgroundRole:
+        if role == Qt.BackgroundRole and col == 5:  # only the mark: a tinted row for every flag is a patchwork
             key = {"flagged": "flag", "approved": "approved", "edited": "edited"}.get(s.review_state)
             return QColor(self.colors[key]) if key else None
+        if role == Qt.ForegroundRole and col in (0, 1, 2) and "muted" in self.colors:
+            return QColor(self.colors["muted"])
         if role == Qt.TextAlignmentRole and col in (0, 1, 2):
             return int(Qt.AlignRight | Qt.AlignVCenter)
         if role == Qt.AccessibleTextRole:

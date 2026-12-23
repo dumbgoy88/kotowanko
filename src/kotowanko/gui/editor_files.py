@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from .. import paths
@@ -31,18 +30,31 @@ class FilesMixin:
             self.open_project(p) if p.suffix == ".koto" else self.open_media(p)
 
     def choose_media(self) -> None:
+        if self._busy():
+            return
         start = self.settings.value("last_dir", str(Path.home()))
         path, _ = QFileDialog.getOpenFileName(self, "Open media", start, MEDIA_FILTER)
         if path:
             self.open_media(Path(path))
 
     def choose_project(self) -> None:
+        if self._busy():
+            return
         path, _ = QFileDialog.getOpenFileName(self, "Open project", str(paths.projects_dir()),
                                               "Kotowanko project (*.koto)")
         if path:
             self.open_project(Path(path))
 
+    def _busy(self) -> bool:
+        """True (and says so) while a job runs: its result would land in the newly opened project."""
+        if self.running:
+            self.status.emit("Something is still running here. Cancel it or let it finish, then open another file.")
+        return self.running
+
     def open_media(self, path: Path, project_path: Path | None = None) -> bool:
+        if self._busy():
+            return False
+        self.commit_edit(advance=False)
         try:
             info = probe(path)
             if not info.audio_streams():
@@ -71,33 +83,38 @@ class FilesMixin:
         self.status.emit(f"Opened {info.path.name}")
         return True
 
-    def open_project(self, path: Path) -> None:
+    def open_project(self, path: Path) -> bool:
+        if self._busy():
+            return False
+        self.commit_edit(advance=False)
         try:
             proj = Project.open(path)
         except ProjectError as exc:
             self._error(str(exc))
-            return
+            return False
         srcs = proj.sources()
         proj.close()
         if not srcs:
             self._error("this project has no media yet")
-            return
+            return False
         src = srcs[0]
         import json as _json
         kind = (_json.loads(src["probe_json"] or "{}") or {}).get("kind")
         if kind in ("srt", "text"):
             self.open_text_project(path, Path(src["path"]).name)
-            return
+            return True
         media = Path(src["path"])
         if not media.is_file():
             media = self._relink(path, src)
             if media is None:
-                return
-        self.open_media(media, path)
+                return False
+        return self.open_media(media, path)
 
     def open_text_project(self, path: Path, name: str) -> None:
         """A project imported from subtitles/text: no media, editing and translation only."""
         self.info = None
+        self.loop_btn.setChecked(False)
+        self.player.unload()
         self.stream_combo.clear()
         self.media_label.setText(f"Text project · {name} (no media)")
         self.media_label.setToolTip(str(path))
@@ -124,14 +141,14 @@ class FilesMixin:
         if self.project:
             self.project.close()
             self.project = None
+        self._opened += 1
         self.project_path = target
         self.source_id = None
-        if self.info is not None:
-            def wav(path=target):
-                from ..services.diarize import source_audio
-                with Project.open(path) as p:
-                    return source_audio(p)[1].path
-            self.timeline.load_waveform(wav)
+        self.exportbar_btn.setChecked(False)
+        self.preview_btn.setChecked(False)
+        self.timeline.clear_waveform()
+        if self.info is not None and existing:  # without a project there is nothing to read yet: _on_done loads it
+            self._load_waveform()
         if existing:
             self.project = Project.open(existing)
             for s in self.project.sources():
@@ -140,6 +157,16 @@ class FilesMixin:
             if self.source_id is None and self.project.sources():
                 self.source_id = self.project.sources()[0]["id"]
         self.reload_segments()
+        # media without lines yet: show how to recognise it; a text project has nothing to play
+        self.setup_btn.setChecked(self.info is not None and not self.model.segs)
+        self.video_pane.setVisible(self.info is not None)
+
+    def _load_waveform(self) -> None:
+        def wav(path=self.project_path):
+            from ..services.diarize import source_audio
+            with Project.open(path) as p:
+                return source_audio(p)[1].path
+        self.timeline.load_waveform(wav)
 
     def export(self, fmt: str) -> None:
         self.commit_edit(advance=False)
@@ -172,7 +199,7 @@ class FilesMixin:
             self._error(f"Export written but verification failed: {res.detail}")
 
     def _preview_toggled(self, on: bool) -> None:
-        if not on or not self.project:
+        if not on or not self.project or not self.info:
             self.player.preview_subtitles(None)
             return
         import tempfile
@@ -201,7 +228,7 @@ class FilesMixin:
             return
         self.status.emit(f"Saved {self.project_path.name} — all changes are on disk.")
         self.puppy_state.emit("wag")
-        QTimer.singleShot(2500, lambda: self.puppy_state.emit("nap"))
+        self._nap_later(2500)
 
     def make_video(self) -> None:
         self.commit_edit(advance=False)
@@ -225,7 +252,7 @@ class FilesMixin:
         self.reload_segments(self.current.id if self.current else None)
         self.status.emit(f"✓ {res.path.name}: {res.detail}")
         self.puppy_state.emit("wag")
-        QTimer.singleShot(4000, lambda: self.puppy_state.emit("nap"))
+        self._nap_later()
 
     def export_anki(self) -> None:
         self.commit_edit(advance=False)

@@ -18,6 +18,9 @@ Also `segments_model.py` (line list model), `timeline.py` (waveform), `player.py
 - Anything sent to Claude/Codex needs an explicit choice and the consent tick each time.
 - Shortcuts must stay IME-safe (Japanese input); Wayland is the target (mpv renders into the window there).
 
+- Keep the editor quiet: a new action goes into the menu it belongs to (`_menu_button`) or an option strip
+  (`_panel`), not a new visible button. Text whose length varies goes below the two editors, so they never move.
+
 ## Tests
 `QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest tests/test_gui_smoke.py tests/test_idle.py`.
 Manual scripts for real playback and pages are in `scratch/gui_*.py`. Screenshots:

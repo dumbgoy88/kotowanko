@@ -79,7 +79,7 @@ class Puppy(QWidget):
         self.update()
 
     def _tick(self) -> None:
-        if self.reduced_motion or not self.isVisible():
+        if self.reduced_motion or self.state == "nap" or not self.isVisible():  # asleep means still
             return
         self.frame = (self.frame + 1) % 4
         self.update()

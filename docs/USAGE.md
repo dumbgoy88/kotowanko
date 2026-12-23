@@ -2,8 +2,11 @@
 
 ## Review an episode
 
-Click a line to seek or double-click to play. Set pre-roll, post-roll, loop
-and speed for difficult passages. **Ctrl+Enter** saves and advances in the
+At the top of the editor: **File**, **Recognise** (track, range, preset, hints), **Translate**, **Export** and
+**More**. What concerns the line you are on is beside it: **Replay**, **Loop**, **Approve** and the **Line** menu.
+
+Click a line to seek or double-click to play. Use loop and speed for difficult passages; Settings has the extra
+time played around a line. **Ctrl+Enter** saves and advances in the
 Japanese editor. Editing Japanese marks existing readings and translations
 stale. Check manual and approved lines yourself when you see ⟳. A ⚑ on a
 translation means validation found a possible problem.
@@ -14,7 +17,7 @@ kotowanko translate clip.ja.srt --target en --export srt
 kotowanko romanize --text '昨日、学校に行かなかった。' --system hepburn
 ```
 
-**List shows** (next to Export) switches the Japanese column of the line list to romaji or hiragana; the
+**More → List shows** switches the Japanese column of the line list to romaji or hiragana; the
 lines themselves don't change, and hovering a line shows the original. In **Translate Text**, paste Japanese
 and press **→ Romaji** or **→ Hiragana** to get it converted below, with **Copy**. Readings come from the
 offline dictionary, so names and rare words can be read wrong.
@@ -44,7 +47,7 @@ with macrons, circumflexes, kana-faithful or ASCII long vowels.
 
 ### Timeline
 
-The waveform under the video shows the audio with each line as a block. Drag a block's edge to retime it.
+The waveform along the bottom shows the audio with each line as a block. Drag a block's edge to retime it.
 Click to seek, use the wheel to zoom, and Shift+wheel to scroll. Right-click a block to lock its timing or text
 against automation, or to split or merge it. Every change is a normal edit, so Ctrl+Z undoes it.
 
@@ -74,7 +77,7 @@ about 6 minutes on the CPU. Run it on an older project with `kotowanko second-li
 
 ### Try harder, speakers
 
-**Try harder** (H) re-recognises a hard line from cleaned-up audio, using each recogniser on each version:
+**Try harder** (H, or the Line menu) re-recognises a hard line from cleaned-up audio, using each recogniser on each version:
 
 - the original audio;
 - voice band only;
@@ -85,7 +88,7 @@ The passage it uses spans whole neighbouring lines. Each distinct hearing become
 who heard it. Nothing is replaced, and the evidence is kept as candidate-only runs. It takes about a minute per
 line on the CPU.
 
-**Speakers** labels every line "Speaker 1, 2…" by voice. This is a heuristic. On our test episode, about 4 in
+**More → Label speakers** labels every line "Speaker 1, 2…" by voice. This is a heuristic. On our test episode, about 4 in
 5 lines in a group belonged to that group's main speaker, measured against the official speaker names.
 Speakers you type yourself are never replaced.
 
@@ -179,7 +182,7 @@ Check export details for these fallbacks even when verification succeeds.
 ## Polish the translation (second pass)
 
 PLaMo translates a few lines at a time and can't follow instructions, so it sometimes translates idioms word
-for word, loses who is talking to whom, or misreads a line. **Polish…** (next to Translate missing) gives the
+for word, loses who is talking to whom, or misreads a line. **Translate → Polish…** gives the
 whole episode to a stronger model that reads scenes in context and fixes only what is wrong.
 
 - **Claude** or **Codex** use your own installed `claude` / `codex` CLI and its login. The episode's Japanese
@@ -203,7 +206,7 @@ JMdict). PLaMo doesn't: it copies such notes word for word.
 
 ## Translate with Claude or Codex
 
-**Claude/Codex…** (next to Polish…) has your installed `claude` or `codex` CLI translate the Japanese itself,
+**Translate → Translate with Claude/Codex…** has your installed `claude` or `codex` CLI translate the Japanese itself,
 instead of PLaMo. Choose **Whole episode**, or select lines in the list first (Shift+click for a range,
 Ctrl+click for single lines) and choose **Selected lines**. The dialog says what will be sent and asks you to
 confirm every time: the Japanese lines, about 20 lines around them as context (with the English you are
@@ -291,7 +294,7 @@ JSON run reports `done` and `failed` arrays.
 ## Series names
 
 The series normally comes from the filename. For example, `[Group] Show - 01
-(1080p).mkv` becomes “Show”. Use **Names… → Change series…** to correct it.
+(1080p).mkv` becomes “Show”. Use **Translate → Names… → Change series…** to correct it.
 In automatic mode a translated batch recognises episodes before translation,
 so names found later can help earlier dialogue.
 
@@ -340,10 +343,10 @@ recognition. Your own entries survive imports.
 
 ## Dictionary
 
-In the editor, the **Words** panel under the line shows each word as a chip. Click one to see its
+In the editor, the **Words** panel under the video shows each word as a chip. Click one to see its
 dictionary entry, the meanings of its kanji and, for names, their readings. Compounds the dictionary
 knows (計算高い) are joined into one chip. **Jisho ↗** opens the word on jisho.org in your browser. That is
-the panel's only online action, and it happens only when you click it. **Anki…** exports the project's
+the panel's only online action, and it happens only when you click it. **Export → Anki…** exports the project's
 vocabulary.
 
 Install the dictionary from the **Models** page (**Data packs**), or run `kotowanko dict install` once to download JMdict (English), KANJIDIC2 and
@@ -373,16 +376,16 @@ A guess contradicted by the translation stays disabled.
 
 ## Subtitle formats and video
 
-**Preview** shows the selected export language in the built-in player as styled ASS, exactly as libass
+**Export → Preview** shows the selected export language in the built-in player as styled ASS, exactly as libass
 will render it. **Furigana** exports kanji with their readings in parentheses: 計算(けいさん)高(たか)い.
 
-**Export…** in the editor writes SRT, ASS, WebVTT, LRC or text. Each file is read back and compared with
+**Export → Save subtitles…** in the editor writes SRT, ASS, WebVTT, LRC or text. Each file is read back and compared with
 the project. Choose **English + Japanese** in the language list for a bilingual ASS: English at the bottom
 and Japanese at the top, or `--layout stacked` for Japanese just above the English. **English + Japanese +
 romaji** adds small romaji. Text from a model or a file can never turn into ASS styling tags or WebVTT
 markup.
 
-**Video…** makes a copy of the video with subtitles:
+**Export → Video…** makes a copy of the video with subtitles:
 
 - **Add subtitle tracks** writes a new MKV in seconds. The picture and sound are copied unchanged, and
   players let you switch tracks. The result is checked: every original stream is present, packet counts

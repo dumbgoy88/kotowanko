@@ -25,7 +25,7 @@ THEMES = {
 
 
 def colors(name: str) -> dict:
-    return THEMES.get(name, THEMES["light"])
+    return dict(THEMES.get(name, THEMES["light"]))  # a copy: the window updates its colours in place
 
 
 def apply_theme(app: QApplication, name: str = "light", font_scale: float = 1.0) -> dict:
@@ -54,12 +54,20 @@ def apply_theme(app: QApplication, name: str = "light", font_scale: float = 1.0)
     app.setStyleSheet(f"""
         QPushButton {{ padding: 4px 12px; border: 1px solid {c['border']}; border-radius: {radius};
                       background: {c['button']}; }}
+        QPushButton:checked {{ background: {c['highlight']}; color: {c['hl_text']}; }}
+        QPushButton#small {{ padding: 4px 8px; }}
+        QPushButton#chip {{ padding: 2px 6px; background: {c['base']}; }}
+        QPushButton#chip:flat {{ border-color: transparent; background: transparent; }}
+        QPushButton:disabled {{ color: {c['muted']}; }}
         QPushButton:hover {{ border-color: {c['accent']}; }}
         QPushButton:focus {{ border: 2px solid {c['accent2']}; }}
         QPushButton#primary {{ background: {c['accent']}; color: white; border-color: {c['accent']};
                                font-weight: bold; }}
         QPushButton#primary:disabled {{ background: {c['border']}; color: {c['muted']}; }}
-        QListWidget#nav {{ background: {c['alt']}; border: none; border-right: 1px solid {c['border']};
+        QListView, QTableView, QTextBrowser {{ border: 1px solid {c['border']}; border-radius: {radius};
+                                               outline: 0; }}
+        QTextBrowser#quiet {{ border: none; background: transparent; }}
+        QListWidget#nav {{ background: {c['alt']}; border: none; border-radius: 0; border-right: 1px solid {c['border']};
                            padding-top: 6px; }}
         QListWidget#nav::item {{ padding: 8px 12px; border-radius: {radius}; margin: 1px 6px; }}
         QListWidget#nav::item:selected {{ background: {c['highlight']}; color: {c['hl_text']}; }}
@@ -74,7 +82,7 @@ def apply_theme(app: QApplication, name: str = "light", font_scale: float = 1.0)
                       selection-color: {c['hl_text']}; }}
         QHeaderView::section {{ background: {c['alt']}; border: none; border-bottom: 1px solid {c['border']};
                                 padding: 4px; }}
-        QPlainTextEdit, QLineEdit, QComboBox {{ border: 1px solid {c['border']}; border-radius: {radius};
+        QPlainTextEdit, QLineEdit {{ border: 1px solid {c['border']}; border-radius: {radius};
                                                 padding: 3px; background: {c['base']}; }}
         QPlainTextEdit:focus, QLineEdit:focus {{ border: 2px solid {c['accent2']}; }}
     """)

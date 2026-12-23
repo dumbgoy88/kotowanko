@@ -1,6 +1,18 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **Calmer editor**: two rows of buttons became four menus at the top (**Recognise**, **Translate**, **Export**,
+  **More**), a **File** menu, and **Replay / Loop / Approve / Line** beside the line being edited. Recognition and
+  export options open only when asked for (recognition opens by itself for media without lines); progress and
+  Cancel appear only while something runs. The words of the line moved under the video, the timeline runs the full
+  width, only the Review mark is coloured instead of whole rows, and the puppy lies still when idle. Every action and
+  key is still there. Extra time around a replayed line is now in Settings. The window fits smaller screens:
+  the button rows used to force it to about 1,900 pixels wide.
+- **Fixed**: switching the theme to dark or beige and back to light kept the old colours until a restart; a text
+  project's timeline said "loading waveform…" for ever; Settings said only the cast lookup uses the network.
+  Opening a file while a job ran could put its result into the newly opened project (opening now waits for the job
+  or Cancel). **T** with no line selected retranslated the whole project. Using an alternative left the old notes
+  beside the line. An edit still being typed was lost when another file was opened.
 - **TEN VAD add-on** (`kotowanko models install ten-vad`, 324 KiB; Models page → Data packs): a voice detector
   that, used by second listen in place of Silero, found more missed speech and wrote less junk beside existing
   lines. On eight anime episodes against Japanese captions: missed lines 458 → 423, misheard sounds lower on
