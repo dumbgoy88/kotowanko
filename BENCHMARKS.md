@@ -35,7 +35,7 @@ some too: they then write words over noises). Through the app itself, same eight
 | Before | 13.42% | 315 of 2,582 | 23 |
 | **Shipped** | **12.94%** (better on 6, level on 1) | **292** | 24 |
 
-**Episodes not used to choose it**: Japanese captions of four, 12.60 → 12.38% (better or level on all). English on the eight
+**Episodes not used to choose it**: Japanese captions of four, 9.6 → 9.2% (better on three, 14.2 → 14.3% on the other). English on the eight
 fansub episodes, both recognised and translated afresh: on-screen 36.99 → **37.79** (up on 7 of 8), 30 s windows
 43.18 → 43.76, dialogue with nothing shown 3.5 → 3.1%.
 
