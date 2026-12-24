@@ -40,7 +40,7 @@ def season(tmp_path, monkeypatch):
                                      verified=True, detail="fixture check", events=1))
         return result
 
-    monkeypatch.setattr(pipeline, "preflight", lambda job: None)
+    monkeypatch.setattr(pipeline, "preflight", lambda job, model=None: None)
     monkeypatch.setattr(pipeline, "recognise", recognise)
     monkeypatch.setattr(pipeline, "make_subtitles", make)
     monkeypatch.setattr(queue, "get_model", lambda name: TranslatorModel(name or "fake", "endpoint", "plamo"))
@@ -166,6 +166,27 @@ def test_failure_retry_and_changed_input(season, monkeypatch):
     assert q.get(2)["state"] == "recognised"
     assert len(q.run()["done"]) == 1
     assert calls == [("recognise", files[1].name), ("export", files[1].name)]
+
+
+def test_deleted_subtitles_are_made_again_and_one_failure_can_be_retried(season, monkeypatch):
+    files, opts, calls = season
+    q = Queue()
+    q.add(files, opts)
+    q.run()
+    gone = pipeline.subtitle_path(files[0], "en", opts["output_dir"])
+    gone.unlink()
+    pipeline.subtitle_path(files[0], "ja", opts["output_dir"]).unlink()
+    assert q.add(files, opts)["skipped"] == [2] and q.get(3)["media"] == str(files[0])
+    assert q.run()["done"] and gone.is_file()
+
+    def fail(*args):
+        raise RuntimeError("offline")
+    with monkeypatch.context() as patch:
+        patch.setattr(pipeline, "make_subtitles", fail)
+        q.add(files, {**opts, "languages": ["romaji"]})
+        q.run()
+    assert q.retry_failed(4) == 1
+    assert [q.get(i)["state"] for i in (4, 5)] == ["recognised", "failed"]
 
 
 def test_cancel_and_lock(season, monkeypatch):

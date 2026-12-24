@@ -40,6 +40,7 @@ class SubtitleJob:
     stream_index: int | None = None
     project: Path | None = None
     recognise: str = "if-needed"  # "if-needed" | "always"
+    retranslate: bool = False  # also lines that have a machine translation (never approved or hand-edited ones)
     context_lines: int = 20
     names: str = "auto"  # series name glossary: auto | use | off
     second_listen: bool = True  # catch missed speech and English after recognition
@@ -84,8 +85,8 @@ def _has_recognition(project: Path) -> bool:
         return any(r["status"] == "done" for r in p.runs()) and bool(p.segments())
 
 
-def preflight(job: SubtitleJob) -> None:
-    """Fail before minutes of work if a requested output cannot be produced."""
+def preflight(job: SubtitleJob, model: str | None = None) -> None:
+    """Fail before minutes of work if a requested output cannot be produced. ``model``: translator id."""
     if any(l in ("romaji", "hiragana", "katakana", "furigana") for l in job.languages):
         from ..japanese import morph
         ok, why = morph.available()
@@ -94,7 +95,13 @@ def preflight(job: SubtitleJob) -> None:
     if any(l not in ("ja", "romaji", "hiragana", "katakana", "furigana") for l in job.languages):
         from ..translate.runtime import runtime_root
         from ..translate.server import get_model
-        m = get_model(None)
+        m = get_model(model)
+        if m.kind == "vote":
+            from .vote import MIN_VOTERS, voters
+            ready, missing = voters(m)
+            if len(ready) < MIN_VOTERS:
+                raise RuntimeError(f"{m.label or m.id} needs at least {MIN_VOTERS} translators, {len(ready)} are "
+                                   "ready. " + "; ".join(missing))
         if m.kind == "gguf":
             if not Path(m.gguf or "").is_file():
                 raise RuntimeError(f"translation model weights missing: {m.gguf} (is the drive mounted?)")
@@ -243,7 +250,7 @@ def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
     for d in dests.values():
         if d.resolve() == media:
             raise FileExistsError("refusing to overwrite the source media")
-    preflight(job)
+    preflight(job, session.model.id if session else None)
     t0 = time.monotonic()
     rb = recognise(job, lambda f, s: progress(0.45 * f, s), cancel)
     if rb is not None:
@@ -315,7 +322,8 @@ def make_subtitles(job: SubtitleJob, progress: ProgressFn | None = None,
     if needs_translation:
         t1 = time.monotonic()
         tr = trsvc.translate_project(trsvc.TranslateRequest(project=project, target=job.target,
-                                                            context_lines=job.context_lines, names=job.names),
+                                                            context_lines=job.context_lines, names=job.names,
+                                                            force=job.retranslate),
                                      lambda f, s: progress(0.70 + 0.27 * f, f"translating: {s}"), cancel,
                                      session)
         res.translated = tr.translated

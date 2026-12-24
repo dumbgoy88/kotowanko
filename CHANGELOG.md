@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **Make subtitles… asks what to make** after you choose the episodes: languages, translator (now also **Best quality**),
+  polishing, the characters, and what to do with episodes done before and files that already exist. The Home page only
+  has the button now. Sending lines to Claude or Codex needs a tick every time.
+- `kotowanko subtitle`, `batch` and `queue add` have `--retranslate`: translate machine lines again, e.g. with `--model`.
+- **Fixed: choosing an episode again after it failed did nothing**, and one whose subtitle files were deleted counted as
+  done.
 - **Fixed: the window froze in the file picker when you opened a cloud folder.** Qt's picker read the start of every file
   there to label it, also of files it does not show, and waited for each download. It goes by the file names now.
 - **Kotowanko asks once per series whether to look up its characters** on AniList before listening for the first time

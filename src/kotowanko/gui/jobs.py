@@ -71,11 +71,10 @@ class SubtitleBatchJob(QObject):
     file_failed = Signal(str, str)
     finished = Signal(bool)  # cancelled?
 
-    def __init__(self, files: list[Path], languages: tuple[str, ...], overwrite: bool,
-                 review: str = "", review_model: str | None = None):
+    def __init__(self, files: list[Path], options: dict):
+        """``options``: what ``Queue.add`` takes (``SubtitleJob`` fields and ``model``, the translator's id)."""
         super().__init__()
-        self.files, self.languages, self.overwrite = files, languages, overwrite
-        self.review, self.review_model = review, review_model
+        self.files, self.options = files, options
         self.cancel = threading.Event()
 
     @staticmethod
@@ -91,9 +90,9 @@ class SubtitleBatchJob(QObject):
         from ..services.queue import Queue
         session = None
         try:
-            if any(l not in ("ja", "romaji", "hiragana", "katakana", "furigana") for l in self.languages):
+            if any(l not in ("ja", "romaji", "hiragana", "katakana", "furigana") for l in self.options["languages"]):
                 try:
-                    session = trsvc.TranslationSession(get_model(None))
+                    session = trsvc.TranslationSession(get_model(self.options.get("model")))
                 except KeyError as exc:
                     for f in self.files:
                         self.file_failed.emit(str(f), str(exc))
@@ -101,10 +100,7 @@ class SubtitleBatchJob(QObject):
                     return
             q = Queue()
             try:
-                opts = {"languages": tuple(self.languages), "overwrite": self.overwrite}
-                if self.review:
-                    opts.update(review=self.review, review_model=self.review_model)
-                added = q.add(self.files, opts)
+                added = q.add(self.files, self.options)
             except Exception as exc:
                 for f in self.files:
                     self.file_failed.emit(str(f), f"{type(exc).__name__}: {exc}")
@@ -115,8 +111,10 @@ class SubtitleBatchJob(QObject):
                 item = q.get(item_id)
                 if item["state"] == "done":
                     self.file_done.emit(self._result(item))  # finished earlier: nothing to redo
-                else:
-                    ids.append(item_id)
+                    continue
+                if item["state"] == "failed":
+                    q.retry_failed(item_id)  # picking it again means try again
+                ids.append(item_id)
             index = {str(Path(f).resolve()): k for k, f in enumerate(self.files)}
             current = [0]
 

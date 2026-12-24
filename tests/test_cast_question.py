@@ -238,5 +238,5 @@ def test_one_step_asks_once_for_all_episodes(app, haas, tmp_path, monkeypatch):
     files = [tmp_path / f"Show - 0{i}.mkv" for i in (1, 2, 3)]
     for _ in range(2):
         with pytest.raises(Stop):
-            h.run(files, ("en",))
+            h.run(files, {"languages": ("en",)})
     assert asked == ["Show"]

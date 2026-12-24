@@ -295,8 +295,20 @@ resume, including after a crash or an interrupted `kotowanko batch`.
 Saved recognition and current translations are reused by default. Only
 one runner can work at a time. Jobs added during a run wait for the next run.
 
-**Make subtitles** on the Home page uses the same queue. If it is interrupted, pick the same files again (or run
-`kotowanko queue run`): finished episodes are skipped and the rest continue.
+**Make subtitles…** on the Home page uses the same queue. After you choose the episodes it asks:
+
+- **Subtitles**: English, Japanese, romaji.
+- **English**: the normal translator, or **Best quality** once a vote is set up (see above).
+- **Polish with**: nobody, a local model, or Claude/Codex. Those two need a tick every time, because the lines are sent.
+- **Characters**: whether the series' characters were looked up, and a button to do it.
+- **Done before** (only when some were): keep the lines and do what is missing, translate again, or listen and translate
+  again. Lines you edited or approved are always kept. In the terminal: `--retranslate` and `--redo-recognition`.
+- **Existing files** (only when there are some): those episodes are left out unless you tick **Replace them**.
+
+![The Make subtitles window](screenshots/make-subtitles.png)
+
+If it is interrupted, pick the same files again (or run `kotowanko queue run`): finished episodes are left out and the
+rest continue.
 
 `batch` adds and runs just the requested folder. `subtitle` remains a
 standalone command. Queue jobs accept the same options as `batch`, including

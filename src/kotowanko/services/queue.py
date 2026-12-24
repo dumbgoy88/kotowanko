@@ -79,6 +79,11 @@ def _destinations(item, job):
             for fmt in item["options"]["formats"] for lang in job.languages]
 
 
+def _files_gone(item):
+    """A finished item whose subtitle files were deleted or moved since: adding it again makes them again."""
+    return not all(d.exists() for d in _destinations(item, _job(item)))
+
+
 def _stage(item, job):
     return (job.output_dir or job.media.parent) / item["staging"]
 
@@ -244,9 +249,9 @@ class Queue:
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             for path, digest in inputs:
-                row = db.execute("""SELECT id,state FROM items WHERE media=? AND fingerprint=?
+                row = db.execute("""SELECT * FROM items WHERE media=? AND fingerprint=?
                                     AND options=? ORDER BY id DESC LIMIT 1""", (path, digest, opts)).fetchone()
-                if row and not (row["state"] == "done" and options.get("overwrite")):
+                if row and not (row["state"] == "done" and (options.get("overwrite") or _files_gone(_decode(row)))):
                     skipped.append(row["id"])
                     continue
                 stamp = now()
@@ -280,10 +285,12 @@ class Queue:
         with self._locked():
             return self._execute("DELETE FROM items WHERE state='done'")
 
-    def retry_failed(self):
+    def retry_failed(self, item_id=None):
+        """Queue the failed items again, or only the one given."""
         with self._locked():
             return self._execute("""UPDATE items SET state=CASE WHEN recognised THEN 'recognised'
-                                    ELSE 'queued' END,error=NULL,updated_at=? WHERE state='failed'""", (now(),))
+                                    ELSE 'queued' END,error=NULL,updated_at=? WHERE state='failed'
+                                    AND (? IS NULL OR id=?)""", (now(), item_id, item_id))
 
     def _state(self, item, state, error=None):
         self._execute("""UPDATE items SET state=?,error=?,updated_at=?,recognised=?,attempts=?,result=?
@@ -346,7 +353,7 @@ class Queue:
                         job = _job(item)
                         _check_input(item, job)
                         if phase == "recognising":
-                            pipeline.preflight(job)
+                            pipeline.preflight(job, item["options"]["model"])
                             pipeline.recognise(job, progress, None)
                             item["recognised"] = True
                             self._state(item, "recognised")

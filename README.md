@@ -20,10 +20,10 @@ The tested PLaMo setup used about 5.2 GiB of additional VRAM.
 See [benchmarks](BENCHMARKS.md) and [model notes](MODEL_RESEARCH.md).
 
 **Desktop** — Run `./scripts/kotowanko-gui` from the checkout. On **Home**,
-leave **English** checked, click **Make subtitles…** and select your files.
+click **Make subtitles…**, select your files, leave **English** checked and click **Start**.
 For `Episode 01.mkv` you get `Episode 01.en.srt` beside the video. The video
-stays untouched. Choose **Replace existing subtitle files** only to replace an
-earlier export.
+stays untouched. Files that already exist are left alone unless you tick
+**Replace them**.
 
 **Terminal** — With the app environment activated, try one of these commands.
 Use `--output-dir` for read-only media folders.

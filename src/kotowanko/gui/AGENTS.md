@@ -4,7 +4,8 @@ One file per page: `editor_page.py` (`TranscribePage`, the Transcribe & Edit wor
 timeline, review keys) with its actions in mixins — `editor_recognition.py`, `editor_translation.py`,
 `editor_files.py` (open, save, export, video, Anki) — then `home_page.py`, `translate_text_page.py`,
 `models_page.py`, `settings_page.py`. `main_window.py` is only the window, page stack and menu; `jobs.py` has the
-QThread jobs. Dialogs: `review_dialog.py`, `lyric_video_dialog.py`, `video_dialog.py`, `names_dialog.py`,
+QThread jobs. Dialogs: `subtitles_dialog.py` (what **Make subtitles…** asks; its `options()` go to the queue),
+`review_dialog.py`, `lyric_video_dialog.py`, `video_dialog.py`, `names_dialog.py`,
 `cast_dialog.py` (characters from AniList; `ask_cast` once per series before its first recognition).
 Also `segments_model.py` (line list model), `timeline.py` (waveform), `player.py` (libmpv), `words_panel.py`
 (dictionary), `file_picker.py`, `idle.py` (idle shutdown), `app.py` (startup, icon). Read only the files you are changing.

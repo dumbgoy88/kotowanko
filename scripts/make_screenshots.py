@@ -35,6 +35,7 @@ def capture(root):
     from PySide6.QtWidgets import QApplication
     from kotowanko.gui.main_window import MainWindow
     from kotowanko.gui.names_dialog import NamesDialog
+    from kotowanko.gui.subtitles_dialog import SubtitlesDialog
     from kotowanko.project.store import Project
     from kotowanko.services import glossary, importer, translate
 
@@ -51,6 +52,10 @@ def capture(root):
     win.resize(1280, 800)
     win.show()
     save(win, "home")
+    ask = SubtitlesDialog([root / f"First Train - {n:02}.mkv" for n in range(1, 7)], win.settings, win)
+    ask.show()
+    save(ask, "make-subtitles")
+    ask.close()
     source = root / "Sample - First Train.ja.srt"
     source.write_text("".join(
         f"{i+1}\n00:00:{3*i:02},000 --> 00:00:{3*i+2:02},800\n{ja}\n\n"

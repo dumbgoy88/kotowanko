@@ -73,6 +73,7 @@ class MainWindow(QMainWindow):
         self.transcribe.puppy_state.connect(self.puppy.set_state)
         self.home.puppy_state.connect(self.puppy.set_state)
         self.home.lyrics_video.connect(self._lyrics_video)
+        self.home.starting.connect(self._free_translator)
 
         self._actions()
         self.statusBar().showMessage("Ready. わんこ is napping.")
@@ -107,6 +108,11 @@ class MainWindow(QMainWindow):
                 if i >= 0:
                     self.transcribe.preset_combo.setCurrentIndex(i)
         LyricVideoDialog(self, edit, self.settings).exec()
+
+    def _free_translator(self) -> None:
+        """Make subtitles loads its own translators: the editor's idle one must not hold the GPU memory meanwhile."""
+        if self.transcribe.tr_session and not self.transcribe.running:
+            self.transcribe.tr_session.close()
 
     def _open_media(self) -> None:
         self.nav.setCurrentRow(1)

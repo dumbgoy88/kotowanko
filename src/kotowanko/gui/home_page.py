@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QThread, QTimer, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel, QListWidget,
+from PySide6.QtWidgets import (QDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from .. import paths
@@ -16,6 +16,7 @@ from .jobs import MEDIA_FILTER, SubtitleBatchJob
 class HomePage(QWidget):
     lyrics_video = Signal()
     puppy_state = Signal(str)
+    starting = Signal()  # a batch is about to load its own translator
 
     def __init__(self, open_media, open_project, parent=None, settings: QSettings | None = None):
         super().__init__(parent)
@@ -35,33 +36,11 @@ class HomePage(QWidget):
         lay.addSpacing(10)
         box = QGroupBox("Make subtitles in one step")
         bl = QVBoxLayout(box)
-        hint = QLabel("Pick one or more episodes. The subtitle files are saved next to each video.")
+        hint = QLabel("Pick one or more episodes, then the languages and the quality. The subtitle files are saved next "
+                      "to each video.")
         hint.setWordWrap(True)
         hint.setObjectName("muted")
         bl.addWidget(hint)
-        langs = QHBoxLayout()
-        self.lang_boxes = {}
-        for code, label in (("en", "English"), ("ja", "Japanese"), ("romaji", "Romaji")):
-            cb = QCheckBox(label)
-            cb.setChecked(self.settings.value(f"oneclick_{code}", code == "en", type=bool))
-            cb.toggled.connect(lambda on, c=code: self.settings.setValue(f"oneclick_{c}", on))
-            self.lang_boxes[code] = cb
-            langs.addWidget(cb)
-        self.overwrite_cb = QCheckBox("Replace existing subtitle files")
-        langs.addWidget(self.overwrite_cb)
-        langs.addStretch(1)
-        bl.addLayout(langs)
-        prow = QHBoxLayout()
-        prow.addWidget(QLabel("Polish English with"))
-        self.polish = QComboBox()
-        self.polish.setToolTip("After translating, a stronger model reads each episode and fixes mistranslations "
-                               "and literal idioms (see Polish… in the editor). Claude and Codex send the lines to "
-                               "Anthropic / OpenAI through your installed CLI.")
-        self._fill_polish()
-        self.polish.activated.connect(self._polish_chosen)
-        prow.addWidget(self.polish)
-        prow.addStretch(1)
-        bl.addLayout(prow)
         brow = QHBoxLayout()
         self.go_btn = QPushButton("Make subtitles…")
         self.go_btn.setObjectName("primary")
@@ -120,58 +99,27 @@ class HomePage(QWidget):
         self.refresh()
 
     # -- one-step subtitles -------------------------------------------------------------
-    def _fill_polish(self) -> None:
-        from ..services import review as RV
-        found = RV.available()
-        self.polish.addItem("nobody (PLaMo only)", "")
-        if found.get("claude"):
-            self.polish.addItem("Claude Opus (sends lines to Anthropic)", "claude|opus")
-        if found.get("codex"):
-            self.polish.addItem("Codex (sends lines to OpenAI)", "codex|")
-        try:
-            from ..translate.server import list_models
-            for m in list_models():
-                if m.format != "plamo" and m.kind != "vote":
-                    self.polish.addItem(f"local: {m.label or m.id}", f"local:{m.id}|")
-        except Exception:
-            pass
-        i = self.polish.findData(self.settings.value("oneclick_polish", "", type=str))
-        self.polish.setCurrentIndex(max(0, i))
-
-    def _polish_chosen(self, _index: int) -> None:
-        value = self.polish.currentData() or ""
-        name = value.split("|")[0]
-        from ..services import review as RV
-        if name in RV.HOSTED:
-            ok = QMessageBox.question(
-                self, "Polish with a hosted model",
-                f"From now on, every episode you make subtitles for here will have its Japanese lines, their "
-                f"English, the series names and the show description sent to {RV.HOSTED[name]}, under your own "
-                "login and quota. You can switch this back to “nobody” at any time.\n\nTurn it on?")
-            if ok != QMessageBox.Yes:
-                self.polish.setCurrentIndex(max(0, self.polish.findData(
-                    self.settings.value("oneclick_polish", "", type=str))))
-                return
-        self.settings.setValue("oneclick_polish", value)
-
     def choose_and_run(self) -> None:
-        langs = tuple(c for c, cb in self.lang_boxes.items() if cb.isChecked())
-        if not langs:
-            QMessageBox.information(self, "Kotowanko", "Tick at least one subtitle language.")
-            return
         start = self.settings.value("last_dir", str(Path.home()))
         files = file_picker.open_files(self, "Choose episodes", start, MEDIA_FILTER)
-        if files:
-            self.settings.setValue("last_dir", str(Path(files[0]).parent))
-            self.run([Path(f) for f in files], langs)
+        if not files:
+            return
+        self.settings.setValue("last_dir", str(Path(files[0]).parent))
+        from .subtitles_dialog import SubtitlesDialog
+        ask = SubtitlesDialog([Path(f) for f in files], self.settings, self)
+        if ask.exec() == QDialog.Accepted:
+            self.run(ask.chosen_files(), ask.options())
+        ask.deleteLater()
 
-    def run(self, files: list[Path], langs: tuple[str, ...]) -> None:
+    def run(self, files: list[Path], options: dict) -> None:
+        """``options``: what ``Queue.add`` takes (see SubtitlesDialog.options)."""
         from ..services.pipeline import SubtitleJob, series_to_ask
         from .cast_dialog import ask_cast
-        ask_cast(self, series_to_ask([SubtitleJob(media=f) for f in files]))
+        ask_cast(self, series_to_ask([SubtitleJob(media=f, recognise=options.get("recognise", "if-needed"))
+                                      for f in files]))
         self.files = files
-        reviewer, _, review_model = (self.polish.currentData() or "").partition("|")
-        self.job = SubtitleBatchJob(files, langs, self.overwrite_cb.isChecked(), reviewer, review_model or None)
+        self.starting.emit()
+        self.job = SubtitleBatchJob(files, options)
         self.thread = QThread(self)
         self.job.moveToThread(self.thread)
         self.thread.started.connect(self.job.run)
