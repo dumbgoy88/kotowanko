@@ -272,8 +272,8 @@ def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAu
     if engine_id == "haas":
         # no voice detector: Haas stays silent where nobody speaks, and every detector hid speech from it
         return {"audio": str((plain or audio).path), "model": model.path, "threads": threads,
-                "passes": settings.get("passes"), "hotwords": split_hotwords(settings.get("hotwords")),
-                "hint_strength": heard_names.STRENGTH}
+                "passes": settings.get("passes"), "silence_cost": settings.get("silence_cost"),
+                "hotwords": split_hotwords(settings.get("hotwords")), "hint_strength": heard_names.STRENGTH}
     raise RuntimeError(f"no request builder for {engine_id}")
 
 

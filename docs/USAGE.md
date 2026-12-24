@@ -56,7 +56,7 @@ against automation, or to split or merge it. Every change is a normal edit, so C
 With the **Haas-ja** pack installed (Models page, or `kotowanko models install haas-ja`), recognition uses it by
 default. It listens to the whole episode three times, cut into pieces of different lengths, and a later pass only adds
 lines where the earlier ones heard nothing; those are flagged (press **N**). It writes punctuation, uses the series'
-names as hints, and takes one to two minutes an episode. Second listen and the recheck below belong to ReazonSpeech
+names as hints, is made to leave out less than it would by itself, and takes one to two minutes an episode. Second listen and the recheck below belong to ReazonSpeech
 and do not run after Haas.
 
 ### Second listen (automatic, after ReazonSpeech)

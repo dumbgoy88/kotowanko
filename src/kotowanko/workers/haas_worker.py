@@ -2,10 +2,11 @@
 has onnxruntime and NumPy. The model pack brings Haas's own runtime (``ondevice``) beside the weights.
 
 Request: audio, model (pack folder), spans [[start, end] samples] (default: all of it), passes [seconds, …], hotwords,
-hint_strength, threads. Each pass hears the spans again in pieces of at most that length, divided where it is quietest: other cuts
-let it hear other words. Emits one ``segment`` per piece with its ``pass`` and ``words``: each bit of text and when it
+hint_strength, silence_cost, threads. Each pass hears the spans again in pieces of at most that length, divided where it
+is quietest: other cuts let it hear other words. Emits one ``segment`` per piece with its ``pass`` and ``words``: each bit of text and when it
 is spoken (the decoder's frames, 80 ms); with hotwords also ``hinted``, the same piece heard with them where that differs
-(``hint_strength``: how hard they pull)."""
+(``hint_strength``: how hard they pull). ``silence_cost``: per pass, how much is taken from the score of "nothing said
+here": of its mistakes, three in four are words left out, not words misheard."""
 import os
 import sys
 import time
@@ -43,6 +44,13 @@ def decode(session, projected):
     return labels, at
 
 
+def charge_silence(weights, blank_id, plain_bias, cost):
+    """Make "nothing said here" win only where it leads by more than ``cost`` (0: Haas as it comes)."""
+    bias = plain_bias.copy()
+    bias[blank_id] -= cost
+    weights.joint_out_b = bias
+
+
 def pieces(tokenizer, labels, at):
     """(text, frame) of each label: characters written over several labels appear with the last of them."""
     out, done = [], ""
@@ -68,6 +76,9 @@ def main(req: dict) -> None:
     mode = asr._mode_index("verbatim")
     words = [w for w in req.get("hotwords") or [] if w]
     boost = asr._boosting_tree(Vocabulary(words, alpha=req.get("hint_strength"))) if words else None
+    weights = asr._native_dec
+    plain_bias = weights.joint_out_b.copy()
+    costs = [float(c) for c in req.get("silence_cost") or []]
     load_s = time.monotonic() - t0
     backend = {"engine": "haas", "device": "cpu", "provider": "cpu", "gpu": False, "hotwords": len(words)}
     emit("info", backend=backend, load_s=round(load_s, 2), audio_s=round(total, 3))
@@ -84,6 +95,7 @@ def main(req: dict) -> None:
             # it mishear more (16.7 → 20.4% of the sounds on one episode)
             mel = asr.frontend(piece)
             projected, _ = asr._run_encoder(mel, None)
+            charge_silence(weights, asr.config["blank_id"], plain_bias, costs[which] if which < len(costs) else 0.0)
             labels, at = decode(asr._make_decoder_session(mode, None), projected)
             text, timed = pieces(asr.tokenizer, labels, at)
             hinted = None

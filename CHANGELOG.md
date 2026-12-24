@@ -6,6 +6,9 @@
   instead (`names lookup --never` stops it).
 - **Fixed: Recognise in the editor ignored the series' names.** Only one-step subtitles gave them to the recogniser. The
   editor and `kotowanko transcribe` do now too (`--names off` leaves them out).
+- **Fewer lines left out.** Haas dropped three times as many sounds as it misheard. It now needs a clearer reason to
+  decide that nobody is speaking: fewer missing lines at no extra time, and better English on seven of eight test
+  episodes that were not used to set it.
 - **Haas makes far better use of known names.** It listens a second time with the names in mind, and a name is written only
   where something that sounds like it was heard. A misheard name confirmed twice is fixed all through the episode. On
   eight episodes with Japanese captions, names heard right rose from 123 to 133 of 185, spelled right from 119 to 137.

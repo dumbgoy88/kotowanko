@@ -4,6 +4,45 @@ Everything below is a **local measurement** on this machine: a Ryzen 9 7950X3D w
 with all recognition engines running on the CPU. Agreement between models is not treated as accuracy. Since
 2026-12-21, Japanese caption tracks of streaming releases serve as a reference transcript (kana CER below).
 
+## What Haas gets wrong, and a setting that helps, 2026-12-24
+
+**Where its mistakes are** (eight caption episodes, 30,810 sounds; every sound given to its caption):
+
+| | Captions | Sounds wrong | Share of all mistakes |
+|---|---|---|---|
+| With real words (3+ sounds of nouns, verbs …) | 1,961 | 10.1% | 68% |
+| Shouts, laughter, fillers | 621 | 58.0% | 32% |
+| Two captions at once | 37 | 55.3% | 6% |
+| Voice quieter than the background | 206 | 34.5% | 11% |
+
+- **It leaves out, it does not mishear**: 3,032 sounds dropped, 907 wrong, 277 added. 515 captions hold 59% of the mistakes.
+- Of the 1,209 captions with every sound right, about 3% have a word written as another that sounds the same.
+
+**"Nothing said here" has to win by more** (`silence_cost`, taken from the blank's score; only the decoding changes):
+
+| First pass alone | Wrong | Real words | Missed | Dropped / added | Away |
+|---|---|---|---|---|---|
+| 0 (as Haas comes) | 13.92% | 10.01% | 392 | 3,558 / 133 | 13 |
+| **1** | 13.25% | 9.63% | 353 | 3,095 / 215 | 15 |
+| 2 | 13.84% | 10.18% | 300 | 2,605 / 661 | 42 |
+| 3 / 4 / 6 | 18.9 / 26.8 / 36.7% | | | | |
+
+With all three passes, 1 on the first only is best (12.72%, against 13.17% without; 12.83-12.93% when the later ones get
+some too: they then write words over noises). Through the app itself, same eight episodes:
+
+| | Wrong | Missed | Away |
+|---|---|---|---|
+| Before | 13.42% | 315 of 2,582 | 23 |
+| **Shipped** | **12.94%** (better on 6, level on 1) | **292** | 24 |
+
+**Episodes not used to choose it**: Japanese captions of four, 12.60 → 12.38% (better or level on all). English on the eight
+fansub episodes, both recognised and translated afresh: on-screen 36.99 → **37.79** (up on 7 of 8), 30 s windows
+43.18 → 43.76, dialogue with nothing shown 3.5 → 3.1%.
+
+**Not worth it**: Haas's uncompressed weights (four episodes: 13.68% against 13.34% for the compressed ones). Choosing word
+by word between Haas and the old chain (ReazonSpeech, second listen, recheck): of 1,744 places where they differ the old one is
+nearer in 279, and a perfect chooser would gain 1.4 points.
+
 ## Names in what Haas hears, 2026-12-23
 
 **Haas ignored most of the names it was given.** Three name-heavy fansub episodes, recognised afresh and translated by

@@ -17,6 +17,9 @@ Owns: `asr/` (engine/model discovery, `runner.py`, `presets.py`, heuristic `flag
   time lines. No second listen after it (12.1 → 14.5% kana CER on the one episode tried). No recheck of single
   lines either: any vote with other hearings of a line on its own made it worse (13.7 → 14.4-17.2%). No padding around pieces (+3.7 points of
   kana CER on one episode). Its decoder writes words 0.4 s late (`LATENCY`).
+- **Haas leaves out, it does not mishear** (dropped : wrong = 3 : 1). `silence_cost` in the preset takes 1.0 from the score
+  of "nothing said here", on the first pass only: 13.4 → 12.9% of the sounds wrong, 315 → 292 captions missed, English on-screen
+  +0.8 on held-out episodes. 2 and more invents words; so does any of it on the later passes.
 - **Names in Haas** (`services/heard_names.py`): each piece is decoded without hints and with very strong ones
   (`STRENGTH`); only the names are taken from the second, only where the first has something that sounds like them, and
   a misheard word confirmed twice before さん/君 is that person all through the episode. Haas's own guard and gentle hints

@@ -65,7 +65,10 @@ PRESETS: dict[str, Preset] = {
         "haas", "haas:ja-v1.5",
         # the voices, separated from the music, show where someone speaks; Haas itself hears the full audio better
         # (14.0% of the sounds wrong against 15.4% on the voices)
-        {"language": "ja", "hear": "mix", "prefer_vocals": True, "passes": [25, 15, 8]}),
+        # silence_cost: Haas leaves out three times as many sounds as it mishears; 1.0 on the first pass finds more of
+        # them and invents none, on the others or higher it writes words over noises
+        {"language": "ja", "hear": "mix", "prefer_vocals": True, "passes": [25, 15, 8],
+         "silence_cost": [1.0, 0.0, 0.0]}),
     "forensic": Preset("forensic", "Forensic", "Independent models, variants and evidence comparison",
                        "", "", available=False, missing="candidate reconciliation (milestone 5)"),
     "lyrics": Preset(

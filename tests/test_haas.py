@@ -66,6 +66,15 @@ def test_decode_cannot_loop_on_one_frame(worker):
     assert labels == [7, 7, 7] and at == [1, 1, 1]
 
 
+def test_silence_wins_only_by_more_than_its_cost(worker):
+    import numpy as np
+    weights, bias = SimpleNamespace(joint_out_b=None), np.array([0.0, 1.0, 2.0])  # the last is "nothing said here"
+    worker.charge_silence(weights, 2, bias, 1.5)
+    assert weights.joint_out_b.tolist() == [0.0, 1.0, 0.5]
+    worker.charge_silence(weights, 2, bias, 0.0)  # the next pass starts from the model's own again
+    assert weights.joint_out_b.tolist() == bias.tolist() == [0.0, 1.0, 2.0]
+
+
 def test_characters_written_over_several_labels(worker):
     raw = "犬だ".encode()
     parts = [raw[:1], raw[1:3], raw[3:]]
@@ -168,6 +177,7 @@ def test_a_trial_run_is_not_the_recognition(tmp_path, monkeypatch):
     first = transcribe.transcribe(transcribe.TranscribeRequest(media, path, preset="haas", hotwords="ノノ"))
     trial = transcribe.transcribe(transcribe.TranscribeRequest(media, path, preset="haas", candidate_only=True))
     assert [r["passes"] for r in asked] == [[25, 15, 8], [25]] and asked[0]["hotwords"] == ["ノノ"]
+    assert asked[0]["silence_cost"] == presets.get("haas").settings["silence_cost"] and asked[0]["silence_cost"][0] > 0
     with Project.open(path) as p:
         assert [r["id"] for r in p.runs()] == [first.run_id, trial.run_id]
         assert [r["id"] for r in second_listen._recognitions(p)] == [first.run_id]
