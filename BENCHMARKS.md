@@ -21,12 +21,19 @@ wrote nothing. The recurrent text part is left alone; encoder and joint are trai
 | … 30 s windows / dialogue with nothing shown | 43.18 / 3.5% | 43.76 / 3.1% | **44.11 / 2.6%** |
 | Four of those against Japanese captions | 9.6% | 9.2% | **8.3%** |
 
+- **Names** (three name-heavy episodes with the cast known, recognised and translated afresh): a character named in the human
+  subtitles is named in ours 69.6 → **83.2%** of the time (309 places); names no reference has 17 of 150 → 18 of 173.
+- **With Best quality** (four translators vote, 6-9 minutes an episode), the eight fansub episodes: on-screen **40.3**, 30 s windows
+  45.9 (39.0 and 45.1 with the hearing before today). On the three with independent human translations: ours 34.8, another
+  human 37.1.
 - **More material does not help**: 32, 74 and 100 hours and the average of the three (which ships) score 6.58-6.67% on 18
   episodes used for choosing, against 6.96% untrained. All of the change instead of 70%: 6.7-6.9%.
 - What is left there is mostly characters' names (these runs had no cast) and spelling (わたし/私). Of 6,884 captions about 150
   with five or more sounds are still missing: background voices, songs, people talking over each other.
 - **Without gain**: a fresh start of the text part after a pause (clearly worse), carrying the text over between
   pieces or starting with a sentence (the same), the separated voices as a pass that fills gaps (13.46 → 13.43%).
+- **A language model as proofreader** (Gemma 4 26B sees the lines in order and may swap words for ones that sound nearly the
+  same): ten episodes, 115 changes, words right 10,108 → 10,103. Not used.
 - Two traps: on this card PyTorch's MIOpen convolutions overwrote weights in memory now and then (4 of 38 batches; none of 240
   with `torch.backends.cudnn.enabled = False`), and a scorer that takes "no caption here" from unsorted captions throws away lines.
 

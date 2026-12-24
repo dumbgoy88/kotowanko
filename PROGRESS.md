@@ -4,7 +4,7 @@ Current state only; keep this file short. Replace what changed, don't append a d
 to [docs/history/PROGRESS-LOG.md](docs/history/PROGRESS-LOG.md) (newest first), lessons that still apply go to
 the component's note (see the component table in [AGENTS.md](AGENTS.md)), numbers go to BENCHMARKS.md.
 
-## State (2026-12-23)
+## State (2026-12-24)
 - Milestones 1–8 done except a built Flatpak (manifest written, SDK not installed). ROADMAP.md has the table.
 - Recognition reference: Japanese caption tracks of streaming releases in the user's library (8 episodes,
   `scratch/audit/jaref/`, not in Git): kana CER and missed caption cues. Fansub on-screen chrF + blank share
@@ -17,18 +17,26 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
   speech (decoded with and without them).
 - Looked-up cast (AniList): offered once per series before its first recognition (`cast_dialog.py`), and Haas now uses it
   (`services/heard_names.py`): on three name-heavy episodes a character named in the human subtitles is named in ours
-  70% of the time, 56% before, 53% without the cast. The editor and `transcribe` pass the series' names too. Consensus recognition (automatic with its pack; **More → Recheck all…** / `kotowanko consensus`) lowers
-  misheard sounds on all eight caption episodes (458 → 411 missed cues), about half an hour an episode.
-- **Haas-ja is the default recogniser** (pack installed here): 13.7% kana CER, 320 missed cues, better English on all 16
-  test episodes, 1-2 minutes an episode. ReazonSpeech + second listen + recheck (18.4%, 375) stays as the fallback.
+  83% of the time with the trained weights (70% without them, 53% without the cast). The editor and `transcribe` pass
+  the series' names too.
+- Consensus recognition after ReazonSpeech (automatic with its pack; **More → Recheck all…** / `kotowanko consensus`)
+  lowers misheard sounds on all eight caption episodes (458 → 411 missed cues), about half an hour an episode.
+- **Haas-ja is the default recogniser** (pack installed here), 1-2 minutes an episode. Since 2026-12-24 it needs a clearer
+  lead to write nothing (`silence_cost`), and this machine uses weights trained further on anime (`haas_weights`): 12.1% kana
+  CER, 233 missed cues (13.4%, 315 before that day), English on-screen 37.0 → 38.3, 40.3 with Best quality.
+  ReazonSpeech + second listen + recheck (18.4%, 375) stays as the fallback.
 - **Best quality…** (`services/vote.py`, a translator of kind `vote`): PLaMo 8B, PLaMo 8B with the trained add-on,
   Index-Translate 35B and Gemma 4 26B translate in turn, the version they agree on is kept. Better than PLaMo 8B on 8 of
   8 held-out episodes, blind reading 15 to 7, six to eight minutes an episode. Training on twice the material changed nothing.
-- Branch `quality-phase1` holds this work, pushed, not merged. Full suite: `.venv/bin/python -m pytest -q`, passing.
+- Branch `quality-phase1` holds this work, not merged; pushed up to the KWin rule (`b51b9d3`), the hearing work of
+  2026-12-24 is local. Full suite: `.venv/bin/python -m pytest -q`, passing.
 
 ## The user's machine (decisions in force)
 - Translator: PLaMo-3-translate-8B (default, local). `best` (the vote) is set up beside it; its models are in
   the data folder under `models/translators/`. Claude/Codex only when the user picks them, per run.
+- Haas weights trained on anime: `models/haas-ja-anime` in the data folder, on in the settings; back with `kotowanko models
+  haas-weights --original` (settings before: `config.json.before-trained-haas`). More training hours gave nothing; what is
+  left to hear is names without a cast, background voices and overlaps.
 - A name said where English would say "you" stays a name (the user: fine as it was said). Don't turn it into "you".
 - Installed optional packs: diarization, enhancement, Spleeter, RoFormer (kept by the user, opt-in in config),
   karaoke-timing (on: refines pasted lyrics).
@@ -39,7 +47,7 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
   prints the aligner's proposal per line, `shift.py` tries constant shifts).
 
 ## Open tasks
-1. `quality-phase1` is pushed (not merged). The audit report (outside Git) lists what remains, ranked.
+1. `quality-phase1` is not merged. The audit report (outside Git) lists what remains, ranked.
 2. Next: a word or two stretched over long pauses; for ReazonSpeech, faster consensus (several lines per Whisper
    window).
    Japanese Wikipedia readings: not needed (AniList's romanised names already give the readings).
