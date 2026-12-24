@@ -59,6 +59,10 @@ lines where the earlier ones heard nothing; those are flagged (press **N**). It 
 names as hints, is made to leave out less than it would by itself, and takes one to two minutes an episode. Second listen and the recheck below belong to ReazonSpeech
 and do not run after Haas.
 
+Weights of the same model trained further can take the place of the original ones: `kotowanko models haas-weights FOLDER`
+(the files of the pack without its `ondevice` folder), `kotowanko models haas-weights` to see which are used, and
+`--original` to go back. The pack stays installed: its code runs both.
+
 ### Second listen (automatic, after ReazonSpeech)
 
 After recognition, Kotowanko listens again to two kinds of place, using the audio only:

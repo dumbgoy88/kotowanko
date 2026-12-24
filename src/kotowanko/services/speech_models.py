@@ -168,6 +168,9 @@ PACKS["haas-ja"] = {
 }
 
 
+HAAS_WEIGHTS = tuple(name for name, *_ in _HAAS_FILES)  # what a folder of other weights for the same model must hold
+
+
 def pack_dir(pack: str) -> Path:
     return paths.data_dir() / "models" / "sherpa" / pack
 

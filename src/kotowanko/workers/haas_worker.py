@@ -1,10 +1,11 @@
 """Haas-ja worker (Parakeet-style transducer, ONNX Runtime on the CPU). Runs in the faster-whisper environment, which
 has onnxruntime and NumPy. The model pack brings Haas's own runtime (``ondevice``) beside the weights.
 
-Request: audio, model (pack folder), spans [[start, end] samples] (default: all of it), passes [seconds, …], hotwords,
-hint_strength, silence_cost, threads. Each pass hears the spans again in pieces of at most that length, divided where it
-is quietest: other cuts let it hear other words. Emits one ``segment`` per piece with its ``pass`` and ``words``: each bit of text and when it
-is spoken (the decoder's frames, 80 ms); with hotwords also ``hinted``, the same piece heard with them where that differs
+Request: audio, model (folder of the weights), runtime (the pack, whose code runs them; default: model), spans
+[[start, end] samples] (default: all of it), passes [seconds, …], hotwords, hint_strength, silence_cost, threads. Each
+pass hears the spans again in pieces of at most that length, divided where it is quietest: other cuts let it hear other
+words. Emits one ``segment`` per piece with its ``pass`` and ``words``: each bit of text and when it is spoken (the
+decoder's frames, 80 ms); with hotwords also ``hinted``, the same piece heard with them where that differs
 (``hint_strength``: how hard they pull). ``silence_cost``: per pass, how much is taken from the score of "nothing said
 here": of its mistakes, three in four are words left out, not words misheard."""
 import os
@@ -64,7 +65,7 @@ def pieces(tokenizer, labels, at):
 
 
 def main(req: dict) -> None:
-    sys.path.insert(0, req["model"])
+    sys.path.insert(0, req.get("runtime") or req["model"])
     from ondevice.onnx.boosting import Vocabulary, has_speech
     from ondevice.onnx.run import OnnxTranscriber
 

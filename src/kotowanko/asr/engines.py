@@ -127,10 +127,18 @@ def discover_models(cfg: dict | None = None) -> list[ModelEntry]:
                                    "joiner": str(snap / joi), "tokens": str(snap / "tokens.txt")}))
     from ..services import speech_models
     if speech_models.installed("haas-ja"):
-        d = speech_models.pack_dir("haas-ja")
-        out.append(ModelEntry(id="haas:ja-v1.5", engine="haas", name="Haas-ja v1.5", path=str(d),
+        pack = d = speech_models.pack_dir("haas-ja")
+        name, source = "Haas-ja v1.5", "data pack haas-ja"
+        if cfg.get("haas_weights"):  # the same model trained further: its weights, still run by the pack's own code
+            own = paths.expand(cfg["haas_weights"])
+            missing = [f for f in speech_models.HAAS_WEIGHTS if not (own / f).is_file()]
+            if missing:
+                name += f" (own weights unusable, {missing[0]} missing in {own}: the original)"
+            else:
+                d, name, source = own, "Haas-ja v1.5, own weights", "haas_weights in the settings"
+        out.append(ModelEntry(id="haas:ja-v1.5", engine="haas", name=name, path=str(d),
                               format="ONNX transducer", quantization="int8", size_bytes=_dir_size(d),
-                              source="data pack haas-ja", license="Apache-2.0"))
+                              source=source, license="Apache-2.0", files={"runtime": str(pack)}))
     for extra in cfg.get("model_dirs", []):
         root = paths.expand(extra)
         if not root.is_dir():

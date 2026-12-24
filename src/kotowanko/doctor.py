@@ -132,6 +132,8 @@ def inference_check(model_id: str, sample: Path | None = None, seconds: float = 
             req = {"mode": "transcribe", "audio": str(wav), "model": model.path, "language": "ja",
                    "compute_type": "int8", "device": "cpu", "beam_size": 1, "best_of": 1,
                    "temperature": [0.0], "vad": False, "word_timestamps": False, "threads": threads}
+        elif model.engine == "haas":
+            req = {"audio": str(wav), "model": model.path, "runtime": model.files.get("runtime"), "threads": threads}
         else:
             req = {"audio": str(wav), "model": model.files, "threads": threads,
                    "decoding_method": "greedy_search"}

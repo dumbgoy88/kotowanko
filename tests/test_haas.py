@@ -147,6 +147,41 @@ def test_the_pack_is_an_engine_of_its_own(monkeypatch, tmp_path):
     assert engines.engine("haas", {"workers": {"faster-whisper": {"python": str(py)}}}).available
 
 
+def test_further_trained_weights_are_run_by_the_packs_code(monkeypatch, tmp_path, capsys):
+    from kotowanko import paths
+    from kotowanko.cli import main
+    monkeypatch.setattr(speech_models, "pack_dir", lambda pack: tmp_path / pack)
+    pack, own = tmp_path / "haas-ja", tmp_path / "trained"
+    for name in speech_models.PACKS["haas-ja"]["assets"]:
+        f = pack / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.touch()
+    own.mkdir()
+    assert main(["models", "haas-weights", str(own)]) != 0  # not a folder of weights: nothing is changed
+    assert "missing" in capsys.readouterr().err and "haas_weights" not in paths.load_config()
+    for name in speech_models.HAAS_WEIGHTS:
+        (own / name).touch()
+    assert main(["models", "haas-weights", str(own)]) == 0
+    m = engines.find_model("haas:ja-v1.5")
+    assert m.path == str(own) and m.files["runtime"] == str(pack) and "own weights" in m.name
+    (own / "decoder.bin").unlink()  # gone since: the original, and it says so
+    m = engines.find_model("haas:ja-v1.5")
+    assert m.path == str(pack) and "decoder.bin missing" in m.name
+    assert main(["models", "haas-weights", "--original"]) == 0
+    assert engines.find_model("haas:ja-v1.5").name == "Haas-ja v1.5"
+
+
+def test_doctor_can_check_haas(monkeypatch):
+    from kotowanko import doctor
+    asked = []
+    monkeypatch.setattr(engines, "find_model", lambda *a: SimpleNamespace(id="haas:ja-v1.5", engine="haas", path="own",
+                                                                          files={"runtime": "pack"}))
+    monkeypatch.setattr(engines, "engine", lambda *a: SimpleNamespace(id="haas", available=True, python="", worker=""))
+    monkeypatch.setattr(doctor, "run_worker", lambda py, script, req, *a, **k: asked.append(req) or {})
+    assert doctor.inference_check("haas:ja-v1.5")["ok"]
+    assert (asked[0]["model"], asked[0]["runtime"]) == ("own", "pack")
+
+
 def test_finished_sentences_are_translated_by_themselves():
     from kotowanko.project.store import Segment, new_id
     from kotowanko.services.translate import _units
@@ -170,13 +205,14 @@ def test_a_trial_run_is_not_the_recognition(tmp_path, monkeypatch):
     monkeypatch.setattr(transcribe, "run_worker", worker)
     monkeypatch.setattr(transcribe, "run_vad", lambda *a, **k: [[0, 160000]])
     monkeypatch.setattr(speech_models, "installed", lambda pack: False)
-    monkeypatch.setattr(engines, "find_model", lambda *a: SimpleNamespace(id="haas:ja-v1.5", engine="haas", path="pack"))
+    monkeypatch.setattr(engines, "find_model", lambda *a: SimpleNamespace(id="haas:ja-v1.5", engine="haas", path="own", files={"runtime": "pack"}))
     monkeypatch.setattr(engines, "engine", lambda *a: SimpleNamespace(id="haas", available=True, python="", worker=""))
     path = tmp_path / "p.koto"
     media = make_offset_media(tmp_path, "mkv")
     first = transcribe.transcribe(transcribe.TranscribeRequest(media, path, preset="haas", hotwords="ノノ"))
     trial = transcribe.transcribe(transcribe.TranscribeRequest(media, path, preset="haas", candidate_only=True))
     assert [r["passes"] for r in asked] == [[25, 15, 8], [25]] and asked[0]["hotwords"] == ["ノノ"]
+    assert (asked[0]["model"], asked[0]["runtime"]) == ("own", "pack")
     assert asked[0]["silence_cost"] == presets.get("haas").settings["silence_cost"] and asked[0]["silence_cost"][0] > 0
     with Project.open(path) as p:
         assert [r["id"] for r in p.runs()] == [first.run_id, trial.run_id]

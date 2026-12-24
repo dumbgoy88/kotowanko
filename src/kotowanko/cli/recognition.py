@@ -1,4 +1,4 @@
-"""Commands: doctor, models list, presets, probe, transcribe, diarize, escalate, second-listen, consensus, cut-lines, diagnose, segments, edit, resegment, crosscheck."""
+"""Commands: doctor, models list/haas-weights, presets, probe, transcribe, diarize, escalate, second-listen, consensus, cut-lines, diagnose, segments, edit, resegment, crosscheck."""
 
 from __future__ import annotations
 
@@ -84,6 +84,29 @@ def cmd_models_list(args) -> int:
         print(f"{'':<16} {m.path}\n{'':<16} {m.license} · {m.source}")
     if not models:
         print("No recognition weights found.")
+    return EXIT_OK
+
+
+def cmd_haas_weights(args) -> int:
+    from .. import paths
+    from ..services import speech_models
+    cfg = paths.load_config()
+    if args.original:
+        cfg.pop("haas_weights", None)
+        paths.save_config(cfg)
+    elif args.folder:
+        own = Path(args.folder).expanduser().resolve()
+        missing = [f for f in speech_models.HAAS_WEIGHTS if not (own / f).is_file()]
+        if missing:
+            print(f"{own} is not a folder of Haas weights: {', '.join(missing)} missing", file=sys.stderr)
+            return EXIT_USAGE
+        cfg["haas_weights"] = str(own)
+        paths.save_config(cfg)
+    entry = next((m for m in engines.discover_models(cfg) if m.engine == "haas"), None)
+    if entry is None:
+        print("The haas-ja pack is not installed (kotowanko models install haas-ja).", file=sys.stderr)
+        return EXIT_MISSING
+    _print(args, entry.to_json()) if args.json else print(f"{entry.name}\n{entry.path}")
     return EXIT_OK
 
 

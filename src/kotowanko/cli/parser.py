@@ -19,6 +19,7 @@ from .recognition import (
     cmd_doctor,
     cmd_edit,
     cmd_escalate,
+    cmd_haas_weights,
     cmd_models_list,
     cmd_presets,
     cmd_probe,
@@ -72,6 +73,11 @@ def build_parser() -> argparse.ArgumentParser:
     msub = m.add_subparsers(dest="mcmd", required=True)
     ml = msub.add_parser("list", parents=[common], help="list installed engines and weights")
     ml.set_defaults(func=cmd_models_list)
+    mh = msub.add_parser("haas-weights", parents=[common],
+                         help="recognise with further trained Haas weights (no folder: say which are used)")
+    mh.add_argument("folder", nargs="?", help="folder with the weights, in the haas-ja pack's format")
+    mh.add_argument("--original", action="store_true", help="back to the weights of the haas-ja pack")
+    mh.set_defaults(func=cmd_haas_weights)
     mr = msub.add_parser("import-runtime", parents=[common],
                          help="copy an existing llama.cpp build into Kotowanko's runtime dir")
     mr.add_argument("source", help="directory containing llama-server")

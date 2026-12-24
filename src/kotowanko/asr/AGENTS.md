@@ -20,6 +20,9 @@ Owns: `asr/` (engine/model discovery, `runner.py`, `presets.py`, heuristic `flag
 - **Haas leaves out, it does not mishear** (dropped : wrong = 3 : 1). `silence_cost` in the preset takes 1.0 from the score
   of "nothing said here", on the first pass only: 13.4 → 12.9% of the sounds wrong, 315 → 292 captions missed, English on-screen
   +0.8 on held-out episodes. 2 and more invents words; so does any of it on the later passes.
+- **Further trained weights** (`haas_weights` in the settings, `models haas-weights`): ours cut the sounds wrong from 12.9 to
+  12.1% and missed captions from 292 to 233. More hours changed nothing (32 = 100); the scripts are in `scratch/hft/` (not in
+  Git). The pack's code always runs them. Never commit weights.
 - **Names in Haas** (`services/heard_names.py`): each piece is decoded without hints and with very strong ones
   (`STRENGTH`); only the names are taken from the second, only where the first has something that sounds like them, and
   a misheard word confirmed twice before さん/君 is that person all through the episode. Haas's own guard and gentle hints

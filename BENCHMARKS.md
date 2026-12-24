@@ -4,6 +4,32 @@ Everything below is a **local measurement** on this machine: a Ryzen 9 7950X3D w
 with all recognition engines running on the CPU. Agreement between models is not treated as accuracy. Since
 2026-12-21, Japanese caption tracks of streaming releases serve as a reference transcript (kana CER below).
 
+## Haas trained further on anime, 2026-12-24
+
+The user's library and public Japanese caption files: 331 episodes of 61 series (110 hours, 9% of the sounds corrected by
+the captions), learned on the RX 9070 XT in 39 minutes. No test series and nothing related to one was in it. Labels: Haas's
+own words wherever the captions have the same sounds (its punctuation stays), the captions' where they differ or Haas
+wrote nothing. The recurrent text part is left alone; encoder and joint are trained, 70% of the change is kept.
+
+**Through the app, episodes never used for training or for choosing anything**:
+
+| | Before | Silence setting | **+ trained** |
+|---|---|---|---|
+| Caption episodes: sounds wrong | 13.42% | 12.94% | **12.09%** (better on all 8) |
+| … captions missed, of 2,582 / stray lines | 315 / 23 | 292 / 24 | **233 / 15** |
+| Fansub episodes: English on-screen | 36.99 | 37.79 | **38.30** |
+| … 30 s windows / dialogue with nothing shown | 43.18 / 3.5% | 43.76 / 3.1% | **44.11 / 2.6%** |
+| Four of those against Japanese captions | 9.6% | 9.2% | **8.3%** |
+
+- **More material does not help**: 32, 74 and 100 hours and the average of the three (which ships) score 6.58-6.67% on 18
+  episodes used for choosing, against 6.96% untrained. All of the change instead of 70%: 6.7-6.9%.
+- What is left there is mostly characters' names (these runs had no cast) and spelling (わたし/私). Of 6,884 captions about 150
+  with five or more sounds are still missing: background voices, songs, people talking over each other.
+- **Without gain**: a fresh start of the text part after a pause (clearly worse), carrying the text over between
+  pieces or starting with a sentence (the same), the separated voices as a pass that fills gaps (13.46 → 13.43%).
+- Two traps: on this card PyTorch's MIOpen convolutions overwrote weights in memory now and then (4 of 38 batches; none of 240
+  with `torch.backends.cudnn.enabled = False`), and a scorer that takes "no caption here" from unsorted captions throws away lines.
+
 ## What Haas gets wrong, and a setting that helps, 2026-12-24
 
 **Where its mistakes are** (eight caption episodes, 30,810 sounds; every sound given to its caption):

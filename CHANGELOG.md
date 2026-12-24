@@ -6,6 +6,9 @@
   instead (`names lookup --never` stops it).
 - **Fixed: Recognise in the editor ignored the series' names.** Only one-step subtitles gave them to the recogniser. The
   editor and `kotowanko transcribe` do now too (`--names off` leaves them out).
+- **Haas can use weights trained further on anime** (`kotowanko models haas-weights FOLDER`, `--original` to go back). Ours,
+  trained on 110 hours with Japanese captions, miss a fifth fewer lines than the original and make the English better again.
+- **Fixed: `kotowanko doctor` could not check Haas.**
 - **Fewer lines left out.** Haas dropped three times as many sounds as it misheard. It now needs a clearer reason to
   decide that nobody is speaking: fewer missing lines at no extra time, and better English on seven of eight test
   episodes that were not used to set it.
