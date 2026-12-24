@@ -5,10 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QThread, QTimer, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from .. import paths
+from . import file_picker
 from .jobs import MEDIA_FILTER, SubtitleBatchJob
 
 
@@ -159,7 +160,7 @@ class HomePage(QWidget):
             QMessageBox.information(self, "Kotowanko", "Tick at least one subtitle language.")
             return
         start = self.settings.value("last_dir", str(Path.home()))
-        files, _ = QFileDialog.getOpenFileNames(self, "Choose episodes", start, MEDIA_FILTER)
+        files = file_picker.open_files(self, "Choose episodes", start, MEDIA_FILTER)
         if files:
             self.settings.setValue("last_dir", str(Path(files[0]).parent))
             self.run([Path(f) for f in files], langs)

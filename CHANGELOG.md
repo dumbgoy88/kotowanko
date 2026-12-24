@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **Fixed: the window froze in the file picker when you opened a cloud folder.** Qt's picker read the start of every file
+  there to label it, also of files it does not show, and waited for each download. It goes by the file names now.
 - **Kotowanko asks once per series whether to look up its characters** on AniList before listening for the first time
   (editor and one-step subtitles). Only the title you confirm is sent; a no is remembered. `kotowanko` prints a tip
   instead (`names lookup --never` stops it).

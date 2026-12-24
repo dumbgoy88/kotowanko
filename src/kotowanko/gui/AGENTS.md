@@ -7,11 +7,13 @@ timeline, review keys) with its actions in mixins — `editor_recognition.py`, `
 QThread jobs. Dialogs: `review_dialog.py`, `lyric_video_dialog.py`, `video_dialog.py`, `names_dialog.py`,
 `cast_dialog.py` (characters from AniList; `ask_cast` once per series before its first recognition).
 Also `segments_model.py` (line list model), `timeline.py` (waveform), `player.py` (libmpv), `words_panel.py`
-(dictionary), `idle.py` (idle shutdown), `app.py` (startup, icon). Read only the files you are changing.
+(dictionary), `file_picker.py`, `idle.py` (idle shutdown), `app.py` (startup, icon). Read only the files you are changing.
 
 ## Rules
 - Inference, downloads and file work never run on the GUI thread: use the `*Job` QObjects / `FunctionJob` on a
   thread and signals back. Cancel via a `threading.Event` passed to the service.
+- File pickers only through `file_picker.py`: Qt's own `QFileDialog.get…` functions read the listed files on the GUI
+  thread, which froze the window in a cloud folder.
 - Behaviour lives in `services/`; the GUI only collects choices and shows results (the CLI must offer the same).
 - Every edit goes through the project's undoable edit groups; never write segments directly.
 - Editor mixins are plain classes: Qt `Signal`s stay on `TranscribePage` (a QObject); put a new editor action

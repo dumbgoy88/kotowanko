@@ -5,10 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMessageBox,
+from PySide6.QtWidgets import (QApplication, QComboBox, QHBoxLayout, QLabel, QMessageBox,
                                QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
 from ..project.store import ProjectError
+from . import file_picker
 
 
 class TranslateTextPage(QWidget):
@@ -96,8 +97,8 @@ class TranslateTextPage(QWidget):
         self.copy_btn.show()
 
     def choose_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Open Japanese text or subtitles", str(Path.home()),
-                                              "Text and subtitles (*.txt *.srt);;All files (*)")
+        path = file_picker.open_file(self, "Open Japanese text or subtitles", str(Path.home()),
+                                     "Text and subtitles (*.txt *.srt);;All files (*)")
         if path:
             self.load_file(Path(path))
 

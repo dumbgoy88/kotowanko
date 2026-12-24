@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtWidgets import QMessageBox
 
 from .. import paths
 from ..media.probe import MediaError, fingerprint, probe
@@ -12,6 +12,7 @@ from ..project.store import Project, ProjectError
 from ..services import export as export_svc
 from ..services import transcribe as tsvc
 from ..timebase import fmt_clock
+from . import file_picker
 from .jobs import MEDIA_FILTER
 from .video_dialog import VideoDialog, VideoJob
 
@@ -33,15 +34,15 @@ class FilesMixin:
         if self._busy():
             return
         start = self.settings.value("last_dir", str(Path.home()))
-        path, _ = QFileDialog.getOpenFileName(self, "Open media", start, MEDIA_FILTER)
+        path = file_picker.open_file(self, "Open media", start, MEDIA_FILTER)
         if path:
             self.open_media(Path(path))
 
     def choose_project(self) -> None:
         if self._busy():
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Open project", str(paths.projects_dir()),
-                                              "Kotowanko project (*.koto)")
+        path = file_picker.open_file(self, "Open project", str(paths.projects_dir()),
+                                     "Kotowanko project (*.koto)")
         if path:
             self.open_project(Path(path))
 
@@ -125,7 +126,7 @@ class FilesMixin:
     def _relink(self, project_path: Path, src) -> Path | None:
         QMessageBox.information(self, "Media moved",
                                 f"The original media is missing:\n{src['path']}\n\nPlease locate it.")
-        new, _ = QFileDialog.getOpenFileName(self, "Locate original media", str(Path.home()), MEDIA_FILTER)
+        new = file_picker.open_file(self, "Locate original media", str(Path.home()), MEDIA_FILTER)
         if not new:
             return None
         try:
@@ -178,8 +179,8 @@ class FilesMixin:
             self.export_fmt.setCurrentIndex(self.export_fmt.findData("ass"))
         name = export_svc.default_name(self.project, self.source_id, lang, fmt)
         start_dir = Path(self.settings.value("export_dir", str(self.info.path.parent if self.info else Path.home())))
-        path, _ = QFileDialog.getSaveFileName(self, f"Export {fmt.upper()}", str(start_dir / name),
-                                              f"{fmt.upper()} (*.{fmt})")
+        path = file_picker.save_file(self, f"Export {fmt.upper()}", str(start_dir / name),
+                                     f"{fmt.upper()} (*.{fmt})")
         if not path:
             return
         dest = Path(path)
@@ -264,7 +265,7 @@ class FilesMixin:
             self._error(f"The offline dictionary is not installed ({why}). Install it on the Models page.")
             return
         start = Path(self.settings.value("export_dir", str(Path.home()))) / f"{self.project_path.stem}.anki.tsv"
-        path, _ = QFileDialog.getSaveFileName(self, "Export Anki notes", str(start), "Tab-separated (*.tsv)")
+        path = file_picker.save_file(self, "Export Anki notes", str(start), "Tab-separated (*.tsv)")
         if not path:
             return
         from ..services.study import export_anki

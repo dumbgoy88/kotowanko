@@ -7,10 +7,11 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QSettings, QThread, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from ..media.extract import Cancelled
+from . import file_picker
 
 AUDIO_FILTER = "Songs (*.flac *.mp3 *.m4a *.aac *.ogg *.opus *.wav *.wma *.mka *.mkv *.mp4 *.webm);;All files (*)"
 IMAGE_FILTER = "Pictures (*.jpg *.jpeg *.png *.webp *.bmp *.gif *.avif *.jxl *.tif *.tiff);;All files (*)"
@@ -134,9 +135,9 @@ class LyricVideoDialog(QDialog):
         def pick():
             start = edit.text() or self.settings.value("lyricvideo_dir", str(Path.home()))
             if save:
-                path, _ = QFileDialog.getSaveFileName(self, label, start, filt)
+                path = file_picker.save_file(self, label, start, filt)
             else:
-                path, _ = QFileDialog.getOpenFileName(self, label, start, filt)
+                path = file_picker.open_file(self, label, start, filt)
             if path:
                 edit.setText(path)
                 self.settings.setValue("lyricvideo_dir", str(Path(path).parent))

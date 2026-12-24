@@ -9,11 +9,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal, Slot
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton,
                                QVBoxLayout, QWidget)
 
 from ..media.extract import Cancelled
+from . import file_picker
 
 TRACKS = (("English", "en"), ("English + Japanese (bilingual)", "en+ja"), ("Japanese", "ja"), ("Romaji", "romaji"),
           ("English + Japanese + romaji (study)", "en+ja+romaji"))
@@ -145,7 +146,7 @@ class VideoDialog(QDialog):
         self.dest.setText(str(self.media.with_name(name)))
 
     def _browse(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Save video as", self.dest.text(), "Video (*.mkv *.mp4)")
+        path = file_picker.save_file(self, "Save video as", self.dest.text(), "Video (*.mkv *.mp4)")
         if path:
             self.dest.setText(path)
 
