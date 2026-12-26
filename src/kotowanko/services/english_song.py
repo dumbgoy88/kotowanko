@@ -31,13 +31,6 @@ from .lyric_align import FIRST_WORD_GAP, MAX_SECONDS_PER_CHAR, UNLISTED_MIN_SECO
 ProgressFn = Callable[[float, str], None]
 PACE = 0.35  # seconds a sung word takes, for words before the first or after the last one heard
 ALIKE = 0.6  # words at least this alike are the same word heard differently
-# mean log-probability of a line's letters. Measured on 20 songs with hand-timed words (BENCHMARKS.md): above this,
-# 96% of the words were within 0.3 s; below, 73%, and one line in six was seconds off
-SURE = -2.5
-WHOLE_SONG = 1e5  # seconds around the lines to listen to: all there is
-# singing that is in none of the lines passes between them. On the same songs this cost nothing with complete lyrics
-# (and claimed no missing part), and with a verse left out it kept 93% of the words in place instead of 88%
-WILDCARD = 0.5
 FAR = 1.5  # an unsure line this many seconds from where it was heard is a guess
 BREATH = 0.15  # shorter gaps between words are sung through: the word lasts until the next one
 
@@ -153,14 +146,11 @@ def _place(lines: list[str], path: Path, origin: float, progress: ProgressFn,
     out: list[tuple[list[float], float, bool] | None] = [None] * len(lines)
     if not todo:
         return out, []
-    # the recogniser may have missed the first or last verse, so where it heard the lines is not passed on
-    got, others = karaoke_timing.listen(
-        path, [{"start": 0.0, "end": 0.0, "units": [s.letters for s in sounds[i]]} for i in todo], "en", progress,
-        cancel, pad=WHOLE_SONG, wildcard=WILDCARD)
+    got, others = karaoke_timing.listen(path, [[s.letters for s in sounds[i]] for i in todo], "en", progress, cancel)
     for i, r in zip(todo, got):
         done = char_times(lines[i], sounds[i], *([None if t is None else t + origin for t in r[k]]
                                                  for k in ("times", "ends"))) if r else None
-        out[i] = (*done, r["score"] >= SURE) if done else None
+        out[i] = (*done, r["score"] >= karaoke_timing.SURE["en"]) if done else None
     return out, [(a + origin, b + origin) for a, b in others if b - a >= UNLISTED_MIN_SECONDS]
 
 

@@ -50,60 +50,82 @@ def test_ctc_align_finds_each_letter():
     assert spans[0][1] < spans[1][0]
 
 
-def test_guard_drops_unsure_and_far_lines(monkeypatch):
+def test_the_whole_song_is_listened_to(monkeypatch):
     import kotowanko.asr.runner as R
-    lines = [{"start": 10.0, "end": 12.0, "units": ["ア"]}, {"start": 20.0, "end": 22.0, "units": ["カ"]},
-             {"start": 30.0, "end": 32.0, "units": ["サ"]}, {"start": 40.0, "end": 42.0, "units": ["タ"]}]
-    done = {"lines": [{"times": [10.2], "end": 11.9, "score": -1.0},
-                      {"times": [23.0], "end": 23.5, "score": -2.0},  # moved 3 s, not sure: keep ours
-                      {"times": [30.1], "end": 31.0, "score": -20.0},  # unsure
-                      {"times": [49.0], "end": 50.0, "score": -0.6}]}  # moved 9 s but sure (ours was in silence)
     sent = {}
+    done = {"lines": [{"times": [10.2], "ends": [10.4], "end": 11.9, "score": -1.0}], "others": [[20.0, 30.0]]}
     monkeypatch.setattr(R, "run_worker", lambda py, script, req, *a, **k: sent.update(req) or done)
-    got = K.refine(Path("v.wav"), lines)
-    assert got[0]["times"] == [10.2] and got[1] is None and got[2] is None and got[3]["times"] == [49.0]
-    assert [x["units"] for x in sent["lines"]] == [["a"], ["ka"], ["sa"], ["ta"]]
+    assert K.listen(Path("v.wav"), [["a"]], "ja") == (done["lines"], [[20.0, 30.0]])
+    assert sent["pad"] > 1000 and sent["wildcard"] and sent["lines"][0]["units"] == ["a"]
+
+
+def _aligner(monkeypatch, found, others=()):
+    """``found``: per line (start, score) or None; every sound is 0.3 s."""
+    sent = []
+
+    def listen(audio, lines, language, progress=None, cancel=None):
+        sent.append((language, lines))
+        return [f and {"times": [f[0] + 0.3 * i for i in range(len(x))], "end": f[0] + 0.3 * len(x), "score": f[1]}
+                for f, x in zip(found, lines)], list(others)
+    monkeypatch.setattr(K, "enabled", lambda language="ja": True)
+    monkeypatch.setattr(K, "listen", listen)
+    monkeypatch.setattr(A, "_vocals", lambda proj, runs, sid: (Path("v.wav"), 0.0))
+    return sent
+
+
+def _spoken(text, start, step):
+    return text, [(c, start + step * i, start + step * (i + 1)) for i, c in enumerate(text)]
 
 
 @needs_unidic
-def test_refine_moves_heard_lines_and_keeps_guesses(tmp_path, monkeypatch):
-    heard = [("ゆめのなかで", [(c, 10 + 0.4 * i, 10.4 + 0.4 * i) for i, c in enumerate("ゆめのなかで")]),
-             ("そらへとぶ", [(c, 20 + 0.5 * i, 20.5 + 0.5 * i) for i, c in enumerate("そらへとぶ")])]
-    path = _song(tmp_path, heard)
-    sent = []
-
-    def fake_refine(audio, lines, progress=None, cancel=None):
-        sent.extend(lines)
-        # every sound 0.25 s later than the lyric alignment put the line
-        return [{"times": [x["start"] + 0.25 + 0.3 * i for i in range(len(x["units"]))], "end": x["end"] + 0.2,
-                 "score": -1.0} for x in lines]
-
-    monkeypatch.setattr(K, "enabled", lambda language="ja": True)
-    monkeypatch.setattr(K, "refine", fake_refine)
-    monkeypatch.setattr(A, "_vocals", lambda proj, runs, sid: (Path("v.wav"), 0.0))
-    res = A.align_lyrics(path, "夢の中で\nKNOCK KNOCK\n空へ飛ぶ\n")
-    assert res.refined == 2 and not res.fine_timing_error
-    assert len(sent) == 3  # the unheard chant goes to the aligner too, so its sounds are not matched elsewhere
+def test_pasted_lines_go_where_the_aligner_hears_them(tmp_path, monkeypatch):
+    path = _song(tmp_path, [_spoken("ゆめのなかで", 10, 0.4), _spoken("そらへとぶ", 20, 0.5), _spoken("しずかなよる", 40, 0.4)])
+    sent = _aligner(monkeypatch, [(10.25, -0.5), (15.0, -0.8), (29.0, -0.6), (44.0, -3.0)], [(31.0, 38.0), (50.0, 51.0)])
+    res = A.align_lyrics(path, "夢の中で\nKNOCK KNOCK\n空へ飛ぶ\n静かな夜\n")
+    assert sent[0][0] == "ja" and sent[0][1][0] == ["yu", "me", "no", "na", "ka", "de"] and len(sent[0][1]) == 4
+    assert res.refined == 3 and not res.fine_timing_error
     with Project.open(path) as p:
         segs = p.segments()
-    assert abs(float(segs[0].start) - 10.25) < 0.02 and abs(float(segs[2].start) - 20.25) < 0.02
-    assert segs[1].flags[0]["code"] == "lyric_timing_guess"
-    assert abs(float(segs[1].start) - sent[1]["start"]) < 0.02  # the guess keeps its estimate
+    # sure ones move, even one our alignment put 9 s away and a chant the recogniser never heard; an unsure one 4 s off
+    # stays where it was heard
+    assert [round(float(s.start), 2) for s in segs] == [10.25, 15.0, 29.0, 40.0]
+    assert not any(s.flags for s in segs) and res.guessed == 0
     times = segs[0].formatting["char_times"]
     assert times == sorted(times) and abs(times[0] - 10.25) < 0.02
+    assert [(x["start"], x["end"]) for x in res.unlisted] == [(31.0, 38.0)]  # a second of humming is no missing verse
+
+
+@needs_unidic
+def test_a_line_nobody_places_stays_between_its_neighbours(tmp_path, monkeypatch):
+    path = _song(tmp_path, [_spoken("ゆめのなかで", 10, 0.4), _spoken("しずかなよる", 14, 0.4)])
+    _aligner(monkeypatch, [(30.0, -0.5), (5.0, -4.0), (36.0, -0.5)])
+    res = A.align_lyrics(path, "夢の中で\nKNOCK KNOCK\n静かな夜\n")
+    with Project.open(path) as p:
+        segs = p.segments()
+    assert [s.text_ja for s in segs] == ["夢の中で", "KNOCK KNOCK", "静かな夜"] and res.guessed == 1
+    assert 31.8 <= float(segs[1].start) < float(segs[1].end) <= 36.0
+    assert segs[1].flags[0]["code"] == "lyric_timing_guess"
+
+
+def test_guesses_never_pass_their_neighbours():
+    line = lambda s, e: (s, e, [s], False)  # noqa: E731
+    timed = [line(10.0, 12.0), line(3.0, 4.0), line(50.0, 51.0), line(12.1, 13.0)]
+    A._between(["あ", "い", "うう", "え"], timed, {0, 3})
+    starts = [t[0] for t in timed]
+    assert starts == sorted(starts) and timed[2][1] <= 12.1 + 1e-6 and timed[1][3] and timed[2][3]
+    kept = [line(10.0, 12.0), line(11.5, 14.0), line(15.0, 16.0)]
+    A._between(["あ", "い", "う"], kept, {0, 2})
+    assert kept[1] == line(11.5, 14.0)  # in its place already
 
 
 @needs_unidic
 def test_aligner_failure_keeps_our_timing(tmp_path, monkeypatch):
-    heard = [("ゆめのなかで", [(c, 10 + 0.4 * i, 10.4 + 0.4 * i) for i, c in enumerate("ゆめのなかで")])]
-    path = _song(tmp_path, heard)
+    path = _song(tmp_path, [_spoken("ゆめのなかで", 10, 0.4)])
+    _aligner(monkeypatch, [])
 
     def broken(*a, **k):
         raise RuntimeError("worker failed: out of memory")
-
-    monkeypatch.setattr(K, "enabled", lambda language="ja": True)
-    monkeypatch.setattr(K, "refine", broken)
-    monkeypatch.setattr(A, "_vocals", lambda proj, runs, sid: (Path("v.wav"), 0.0))
+    monkeypatch.setattr(K, "listen", broken)
     res = A.align_lyrics(path, "夢の中で\n")
     assert res.refined == 0 and "out of memory" in res.fine_timing_error
     with Project.open(path) as p:

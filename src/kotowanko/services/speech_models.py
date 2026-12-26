@@ -71,9 +71,9 @@ PACKS: dict[str, dict] = {
     },
     "separation-hq": {
         "title": "Vocal separation, high quality (Mel-Band RoFormer)",
-        "purpose": "Lyrics mode, optional: cleaner vocals than Spleeter, but on a test song it didn't improve "
-                   "the final lyrics and took ~9 min on the CPU (vs ~1). Turn on with \"lyrics\": "
-                   "{\"separator\": \"roformer\"} in config.json.",
+        "purpose": "Songs: cleaner vocals to hear and time the lyrics, and the music without the singer for karaoke "
+                   "videos. Under a minute a song on the graphics card with a karaoke timing pack, else about twice the "
+                   "song's length on the CPU.",
         "license": "MIT (weights: Kimberley Jensen \"Kim Vocal 2\"; ONNX conversion: audiojs/mel-roformer)",
         "host": "huggingface.co/audiojs/mel-roformer",
         "assets": {

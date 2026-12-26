@@ -49,6 +49,7 @@ class TranscribeRequest:
     # services/variants.py: voice-band, denoise-gtcrn, denoise-dpdfnet, vocals; "plain" = none, even where the
     # preset would separate the voices first (prefer_vocals)
     audio_variant: str | None = None
+    settings: dict | None = None  # over the preset's own, for this run only
 
 
 @dataclass
@@ -104,6 +105,7 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
     preset = presets.get(req.preset)
     if not preset.available:
         raise RuntimeError(f"preset {preset.label} is not implemented yet: {preset.missing}")
+    own = {**preset.settings, **(req.settings or {})}
     cfg = paths.load_config()
     model_id = req.model or preset.model
     model = engines.find_model(model_id, cfg)
@@ -127,9 +129,9 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
     progress(0.0, "extracting audio")
     from ..media.extract import resolve_channel_mode
     channel_mode = resolve_channel_mode(req.channel_mode, stream)
-    variant = req.audio_variant or preset.settings.get("audio_variant")
+    variant = req.audio_variant or own.get("audio_variant")
     music_removed = False
-    if variant is None and preset.settings.get("prefer_vocals"):
+    if variant is None and own.get("prefer_vocals"):
         from . import speech_models
         # Spleeter only (~1 min an episode): RoFormer, if chosen for lyrics, takes ~9 min
         music_removed = speech_models.installed("separation")  # without the pack: plain audio, as before
@@ -141,9 +143,9 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
         audio = extract_variant(info, stream, start, end, variant, channel_mode=channel_mode,
                                 progress=lambda f, s: progress(0.05 * f, s), cancel=cancel,
                                 separator_kind="spleeter" if music_removed
-                                else separator(preset.settings.get("separator")))
+                                else separator(own.get("separator")))
         plain = extract_audio(info, stream, start, end, channel_mode=channel_mode, cancel=cancel) \
-            if music_removed and preset.settings.get("hear") == "mix" else None
+            if music_removed and own.get("hear") == "mix" else None
     else:
         plain = None
         audio = extract_audio(info, stream, start, end, channel_mode=channel_mode,
@@ -155,7 +157,7 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
     try:
         with proj.tx():
             source_id = proj.add_source(media, fingerprint(media), probe_json(info))
-        settings = dict(preset.settings)
+        settings = dict(own)
         vocals_vad = settings.pop("vocals_vad_parameters", None)
         settings.pop("prefer_vocals", None)
         if music_removed:

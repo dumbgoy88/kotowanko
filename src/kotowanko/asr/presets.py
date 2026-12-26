@@ -7,7 +7,7 @@ pretending to run them.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 
 @dataclass
@@ -72,8 +72,8 @@ PRESETS: dict[str, Preset] = {
     "forensic": Preset("forensic", "Forensic", "Independent models, variants and evidence comparison",
                        "", "", available=False, missing="candidate reconciliation (milestone 5)"),
     "lyrics": Preset(
-        "lyrics", "Lyrics", "Songs: vocals separated first (Spleeter), singing-tuned voice detection; then "
-        "`kotowanko lyrics` marks uncertain lines, repeats and phonetic guesses",
+        "lyrics", "Lyrics", "Japanese songs: vocals separated first, two recognisers hear the words and lines they "
+        "disagree on are marked, the karaoke aligner times every syllable (with its pack)",
         "reazonspeech-k2", "reazon:k2-v2",
         {"language": "ja", "decoding_method": "modified_beam_search", "max_active_paths": 8,
          "audio_variant": "vocals", "lyrics": True,
@@ -99,6 +99,14 @@ PRESETS: dict[str, Preset] = {
 }
 
 
+# Lyrics where the better separation (RoFormer) and Whisper large-v3 are installed: heard like an English song, with
+# Haas or ReazonSpeech as the second opinion (services/lyrics.py). On 20 anime songs
+# with hand-made lyrics 16% of the sounds were wrong, against 49% for Spleeter's vocals with ReazonSpeech and Whisper
+# behind a voice detector. Haas first misses whole verses of some songs (37% of one)
+LYRICS_WHISPER = replace(PRESETS["lyrics"], engine="faster-whisper", model="fw:large-v3", settings={
+    **{k: v for k, v in PRESETS["lyrics-en"].settings.items() if k != "segmentation"}, "language": "ja"})
+
+
 def is_song(preset_id: str | None) -> bool:
     """The presets that hear singing; the others are for speech."""
     return preset_id in ("lyrics", "lyrics-en")
@@ -118,4 +126,10 @@ def get(preset_id: str) -> Preset:
         p = PRESETS[preset_id.lower()]
     except KeyError:
         raise KeyError(f"unknown preset {preset_id!r}; choose from {', '.join(PRESETS)}") from None
+    if p.id == "lyrics":
+        from ..services import variants
+        from . import engines
+        if variants.separator("roformer") == "roformer" and any(
+                m.id == LYRICS_WHISPER.model for m in engines.discover_models()):
+            return LYRICS_WHISPER
     return p

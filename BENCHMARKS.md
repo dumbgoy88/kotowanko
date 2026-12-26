@@ -801,6 +801,56 @@ own (VAD-clipped) line start, median 0.1 s. Whisper's word times were unusable a
 segment's first word where the previous segment ended (幸 at 21.6 s, せ at 27.0 s), which put lines up to 11 s
 early until corrected. Filler removal on the Trillion Game opening: 6 of 18 lines dropped (はい ×5, あ).
 
+## Japanese songs, 2026-12-26
+
+Fansubbed episodes often carry karaoke with every syllable timed by hand. One episode for each show folder that has such a
+track gave 69 different openings and endings of 1-1½ minutes (romaji with syllable times; the audio is the episode's, the
+lyrics are compared by their sounds as letters). They stay outside Git (`scratch/jasong/`). 17 songs, and the two full
+songs with lyric sheets, were used to choose; 20 others, one a show, only to check the result.
+
+**The whole path, 20 songs not used to choose** (old: Spleeter, ReazonSpeech's lines with Whisper's words; new: as shipped):
+
+| | Old | New |
+|---|---:|---:|
+| Sounds wrong / left out / added | 8.4 / 39.5 / 1.3% | 5.0 / 2.7 / 7.9% |
+| Together | 49.2% | **15.6%** |
+| Heard syllables within 0.1 / 0.3 s (19 songs) | 21 / 67% | **60 / 97%** |
+| All sung syllables within 0.3 s | 34% | **89%** |
+
+The 20th song's own subtitles are 1.1 s late throughout, so it is left out of the times. Fansub timing has small constant
+shifts too (0.1 s on several songs). "Added" holds backing vocals the fansubber did not write down, and sung English,
+which counts as wrong in every column. The rule for a stuck recogniser (below) came from one of these 20; without it the
+total is 21.3%.
+
+**Who hears best** (the 13 songs all were run on; each alone, on RoFormer's vocals):
+
+| | Wrong / left out / added | Together |
+|---|---:|---:|
+| Whisper large-v3, singing found by loudness (as for English) | 2.2 / 3.5 / 2.8% | **8.5%** |
+| Haas | 2.9 / 4.8 / 2.6% | 10.3% |
+| Whisper with the gaps only Haas heard filled in (**shipped**) | 2.4 / 2.0 / 3.2% (of 8.9%) | **7.6%** |
+
+- Haas leaves out 37% of one fast song and Whisper 15% of a slow one, never the same parts. Voting line by line between
+  them (and ReazonSpeech) was no better than Whisper alone. On Spleeter's vocals Haas left out 43% (six songs).
+- Whisper writes "ご視聴ありがとうございました" over instrumental parts; such lines are dropped. On one song it repeated one
+  sound for 220 characters; a passage like that gives way to what Haas heard there.
+- RoFormer had been left out for Japanese because one song came out no better in total (12.1%): the total hid that wrong
+  and missing sounds fell from 6 to 1.7% while the invented lines grew.
+
+**Placing known lyrics** (12 songs, 2,358 syllables, the Japanese aligner over the whole song, given the right romaji):
+
+| | Complete sheet | A quarter of the lines missing |
+|---|---:|---:|
+| Within 0.3 s, no wildcard | 97.3% (four songs) | 82% |
+| **Wildcard at 0.5 a frame (shipped)** | **98.9%** | **98.7%** |
+
+The missing part was reported in all 12, and nothing was claimed on complete sheets. A line's mean letter score says whether
+it is right: 99.5% of the lines at -2 or better are within 0.3 s, 39% of those below. Lines heard the old way are timed as
+well on Spleeter's vocals as on RoFormer's (61 and 60% within 0.1 s, four songs).
+
+**Taking the singer out** (RoFormer's voices subtracted from the song): on a real song the voice that a second separation
+finds during singing fell from -20 dB to -98 dB, the whole sound from -17.5 to -19.2 dB.
+
 ## English songs, 2026-12-25
 
 The 20 English songs of JamendoLyrics (public, 5,693 words timed by hand; lyrics text of Jam-ALT for the word

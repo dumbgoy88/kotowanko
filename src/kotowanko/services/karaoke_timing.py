@@ -3,13 +3,11 @@ aligner. One pack per language, sharing one PyTorch environment: Japanese uses
 NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn, the model behind Japan7's yohane; English uses
 hcX02/echora-mms-300m-multilingual-lyrics-forced-aligner (services/english_song.py).
 
-Japanese: our kana alignment (services/lyric_align.py) still decides which line is sung where; this only moves the
-syllables inside each heard line, and leaves lines flagged ``lyric_timing_guess`` (not heard, e.g. shouted
-English) as they are. The aligner reads romaji, so every kana sound of a line is spelled in romaji here and
-each romaji syllable maps straight back to its character — no second reading of the lyrics.
+The aligner finds every line by itself in one pass over the whole song (``listen``); where a recogniser heard them only
+decides about lines it is not sure of. It reads letters, so every Japanese sound is spelled in romaji here and each
+syllable maps straight back to its character: no second reading of the lyrics.
 
-Measured on one 5-minute song against vocal onsets (BENCHMARKS.md): syllables 86 → 40 ms median distance
-with yohane alone. The model is licensed CC BY-NC-SA 4.0 (non-commercial), so it is never bundled: the pack
+Measured on songs with syllables timed by hand (BENCHMARKS.md). The model is licensed CC BY-NC-SA 4.0 (non-commercial), so it is never bundled: the pack
 downloads it from Hugging Face and builds a CPU-only PyTorch environment for it (~2.3 GB together).
 Turn it off with ``"lyrics": {"fine_timing": false}`` in config.json.
 """
@@ -72,13 +70,16 @@ MODELS = {
 }
 WORKER = Path(__file__).resolve().parent.parent / "workers" / "karaoke_align_worker.py"
 READY = "kotowanko-ready"  # written last: a half-built environment never counts as installed
-PAD = 2.0  # seconds of audio before the first line and after the last that the syllables may move into
-MAX_SHIFT = 1.5  # a line whose new start is further than this from the lyric alignment's keeps the old timing
-MIN_SCORE = -6.0  # mean log-probability of the aligned letters below which a line keeps our timing
-# a line the aligner is this sure of may move further: the lyric alignment had put its start in silence (an
-# instrumental bridge) or in sung parts missing from the sheet (measured: right lines -0.3…-0.8, while unheard
-# chants and lines pulled into unlisted singing scored -1.8…-3.7)
-TRUSTED_SCORE = -1.2
+# The recogniser may have missed the first or last verse, so where it heard the lines is not passed on: seconds around
+# them to listen to
+WHOLE_SONG = 1e5
+# What singing that is in none of the lines costs a frame: it passes between them. With complete lyrics this cost nothing
+# and claimed no missing part. With a verse left out of the sheet, 98.7% of the syllables stayed in place instead of 82%
+# (Japanese, 12 songs), 93% of the words instead of 88% (English, 20 songs), and every gap was found
+WILDCARD = 0.5
+# A line's mean letter score from which its place is sure. Right, within 0.3 s: 99.5% of the lines above and 39% below
+# (Japanese, 690 lines), 96% of the words above and 73% below (English)
+SURE = {"ja": -2.0, "en": -2.5}
 
 
 def model_dir(language: str = "ja") -> Path:
@@ -243,31 +244,16 @@ def unit_romaji(units: list[str]) -> list[str]:
     return out
 
 
-def listen(audio: Path, lines: list[dict], language: str, progress=None, cancel: threading.Event | None = None,
-           pad: float = PAD, wildcard: float | None = None) -> tuple[list[dict | None], list[list[float]]]:
-    """``lines``: {"start", "end", "units": [letters a–z of each syllable]}, all of the song's. Returns per line
-    {"times": [s or None per unit], "ends": [the same for its last letter], "end": s, "score": mean log-probability of
-    its letters}, or None. ``pad``: how far before
-    the first line and after the last one the singing may be. ``wildcard``: let singing that is in none of the lines
-    pass between them (the second result: [start, end] of each such stretch)."""
+def listen(audio: Path, lines: list[list[str]], language: str, progress=None,
+           cancel: threading.Event | None = None) -> tuple[list[dict | None], list[list[float]]]:
+    """Find where every line is sung, in one pass over the whole song. ``lines``: all of the song's, each as the letters
+    a-z of its syllables. Returns per line {"times": [s or None per syllable], "ends": [the same for its last letter],
+    "end": s, "score": mean log-probability of its letters}, or None; and [start, end] of each stretch of singing that is
+    in none of the lines."""
     from ..asr.runner import run_worker
-    req = {"audio": str(audio), "model": str(model_dir(language)), "pad": pad, "wildcard": wildcard, "threads": os.cpu_count() or 4,
-           "lines": [{"start": x["start"], "end": x["end"], "units": x["units"]} for x in lines]}
+    req = {"audio": str(audio), "model": str(model_dir(language)), "pad": WHOLE_SONG, "wildcard": WILDCARD,
+           "threads": os.cpu_count() or 4, "lines": [{"start": 0.0, "end": 0.0, "units": x} for x in lines]}
     done = run_worker(str(python()), str(WORKER), req,
                       lambda ev: progress(float(ev.get("fraction", 0)), ev.get("stage", ""))
                       if progress and ev.get("event") == "progress" else None, cancel, nice=10)
     return done["lines"], done.get("others") or []
-
-
-def refine(audio: Path, lines: list[dict], progress=None, cancel: threading.Event | None = None) -> list[dict | None]:
-    """The same for Japanese: "units" are kana, and lines the aligner gave up on or was unsure of are None (keep the
-    old timing there)."""
-    spelled = [dict(x, units=unit_romaji(x["units"])) for x in lines]
-    out = []
-    for x, r in zip(lines, listen(audio, spelled, "ja", progress, cancel)[0]):
-        first = next((t for t in (r or {}).get("times", []) if t is not None), None)
-        score = r.get("score", -99) if r else -99
-        ok = first is not None and score >= MIN_SCORE and (abs(first - x["start"]) <= MAX_SHIFT
-                                                           or score >= TRUSTED_SCORE)
-        out.append(r if ok else None)
-    return out

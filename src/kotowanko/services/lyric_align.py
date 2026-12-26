@@ -31,6 +31,7 @@ SKIP_LYRIC, SKIP_HEARD = -1.0, -0.4  # a lyric sound not heard / a heard sound n
 GUESS_BELOW = 0.35  # share of a line's sounds that must line up, or its timing is flagged as estimated
 FIRST_WORD_GAP = 1.5  # seconds of silence after a segment's first word that mark its time as a glitch
 MAX_SECONDS_PER_CHAR = 1.2  # a held note can be long, but not longer than this per character
+FAR = 1.5  # a line the aligner is not sure of and puts this many seconds from where it was heard keeps its place
 SECONDS_PER_KANA = 0.28  # sung pace, for sounds before the first or after the last anchor
 # singing the sheet leaves out (a verse missing from a lyrics site): this many heard sounds over this many seconds
 # that line up with no lyric, interrupted by at most one lyric line's sounds (the line they pull out of place)
@@ -49,11 +50,10 @@ class Reading:
     units: Callable  # line → [(sound, offset)], what the two are compared by
     heard: Callable  # (project, run id) → [(sound, start, end)]
     align: Callable  # (lyric sounds, heard sounds) → (index of the heard sound for each or None, score)
-    refine: Callable  # times each syllable with the karaoke aligner, in place; → (lines changed, singing that is in
-    #                   none of the lines, or None when it cannot tell)
+    refine: Callable  # times each syllable with the karaoke aligner, in place; → (lines timed, singing that is in none)
     pace: float  # seconds a sound takes, before the first and after the last anchor
     unlisted: int  # this many sounds the lyrics do not have are worth telling the user
-    fine_engine: str  # engine whose word times are the finer ones
+    fine_engine: str | tuple[str, ...]  # engines whose word times are the finer ones
     nothing: str  # what to say when the lyrics have no sounds
 
 
@@ -471,7 +471,7 @@ def _reading_of(language: str) -> Reading:
     if language == "en":
         from .english_song import READING
         return READING
-    return Reading(_kana, heard_sounds, align, _refine, SECONDS_PER_KANA, UNLISTED_MIN_SOUNDS, "reazonspeech",
+    return Reading(_kana, heard_sounds, align, _refine, SECONDS_PER_KANA, UNLISTED_MIN_SOUNDS, ("reazonspeech", "haas"),
                    "the lyrics have no Japanese to time")
 
 
@@ -510,7 +510,7 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, c
             match, score = reading.align([u for u, _l, _c in lyric_units], [h[0] for h in heard])
             share = sum(m is not None for m in match) / len(match)
             tried[run["id"]] = round(share, 3)
-            # ReazonSpeech times every character; Whisper's word times are coarser and glitch at segment
+            # ReazonSpeech and Haas time every character; Whisper's word times are coarser and glitch at segment
             # starts. Measured on a song: both matched the lyrics equally, Reazon's line starts were right.
             fine = run["engine"].startswith(reading.fine_engine)
             rank = (round(share / 0.05), fine, score)
@@ -699,34 +699,55 @@ def _vocals(proj: Project, runs: list, source_id: str) -> tuple[Path, float]:
 
 
 def _refine(proj: Project, runs: list, source_id: str, lines: list[str], timed: list, progress: ProgressFn,
-            cancel=None) -> tuple[int, None]:
-    """Re-time the syllables of every heard line with the karaoke aligner (in place); returns lines changed.
-    Lines flagged as guesses keep their estimate: the aligner forces their sounds somewhere whether or not they
-    were heard (measured: unheard chants squeezed into 0.4 s)."""
+            cancel=None) -> tuple[int, list[tuple[float, float]]]:
+    """Time every syllable of the lines with the karaoke aligner, in place; returns the number of lines timed and the
+    singing that is in none of them. It also finds lines the recogniser never heard, and lines our own alignment put in
+    the wrong place. A line it is not sure of keeps our timing, unless both agree about where the line is."""
     from . import karaoke_timing
     audio, origin = _vocals(proj, runs, source_id)
     units = {li: _kana(line) for li, line in enumerate(lines)}
-    # every sung line goes to the aligner, the guessed ones too: left out, their sounds (a shouted English chant)
-    # were matched to the start of the next line, pulling its first syllable a second or more early
-    todo = [li for li, (s, _e, _ct, _g) in enumerate(timed) if s is not None and units[li]]
-    if not any(not timed[li][3] for li in todo):
-        return 0, None
-    res = karaoke_timing.refine(audio, [{"start": timed[li][0] - origin, "end": timed[li][1] - origin,
-                                         "units": [u for u, _c in units[li]]} for li in todo], progress, cancel)
-    n = 0
-    for li, r in zip(todo, res):
-        if not r or timed[li][3]:
+    todo = [li for li in units if units[li]]
+    if not todo:
+        return 0, []
+    got, others = karaoke_timing.listen(
+        audio, [karaoke_timing.unit_romaji([u for u, _c in units[li]]) for li in todo], "ja", progress, cancel)
+    done: set[int] = set()
+    for li, r in zip(todo, got):
+        if not r:
             continue
-        _s, e, _ct, _g = timed[li]
+        s, _e, _ct, guess = timed[li]
         ct: list[float | None] = [None] * len(lines[li])
         for (_u, c), t in zip(units[li], r["times"]):
             if t is not None and ct[c] is None:
                 ct[c] = t + origin
         known = [x for x in ct if x is not None]
-        if not known:
+        if not known or (r["score"] < karaoke_timing.SURE["ja"] and (guess or s is None or abs(known[0] - s) > FAR)):
             continue
-        end = max(e, r["end"] + origin, known[-1] + 0.2)
+        end = max(r["end"] + origin, known[-1] + 0.2)
         _fill(ct, known[0], end)
         timed[li] = (known[0], end, ct, False)
-        n += 1
-    return n, None
+        done.add(li)
+    _between(lines, timed, done)
+    return len(done), [(a + origin, b + origin) for a, b in others if b - a >= UNLISTED_MIN_SECONDS]
+
+
+def _between(lines: list[str], timed: list, done: set[int]) -> None:
+    """Lines the aligner did not place (not in ``done``) and whose neighbours it moved past them: spread over the gap
+    they belong in, as guesses (in place)."""
+    i = 0
+    while i < len(timed):
+        j = i
+        while j < len(timed) and j not in done:
+            j += 1
+        if j > i:
+            before = timed[i - 1] if i else (-1.0, 0.0)
+            after = timed[j][0] if j < len(timed) else float("inf")
+            if timed[i][0] <= before[0] or timed[j - 1][0] >= after:
+                each = [0.3 + SECONDS_PER_KANA * len(x) for x in lines[i:j]]
+                share = max(0.05 * (j - i), min(sum(each), after - before[1])) / sum(each)
+                s = min(before[1], after - share * sum(each))
+                for k, d in zip(range(i, j), each):
+                    d *= share
+                    timed[k] = (s, s + d, [s + d * c / max(1, len(lines[k])) for c in range(len(lines[k]))], True)
+                    s += d
+        i = j + 1

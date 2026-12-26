@@ -132,13 +132,13 @@ def _song(tmp_path, heard=LINES):
 
 def _aligner(monkeypatch, starts=(10.1, 14.1, 30.1), score=-0.5, sent=None, others=()):
     """Finds line ``i`` at ``starts[i]``, every syllable 0.25 s long."""
-    def listen(audio, lines, language, progress=None, cancel=None, pad=0, wildcard=None):
-        assert language == "en" and pad > 1000  # a first verse nobody heard may be anywhere
+    def listen(audio, lines, language, progress=None, cancel=None):
+        assert language == "en"
         if sent is not None:
             sent.extend(lines)
-        return [{"times": [starts[i] + 0.25 * k for k in range(len(x["units"]))],
-                 "ends": [starts[i] + 0.25 * (k + 1) for k in range(len(x["units"]))],
-                 "end": starts[i] + 0.25 * len(x["units"]),
+        return [{"times": [starts[i] + 0.25 * k for k in range(len(x))],
+                 "ends": [starts[i] + 0.25 * (k + 1) for k in range(len(x))],
+                 "end": starts[i] + 0.25 * len(x),
                  "score": score(i) if callable(score) else score} for i, x in enumerate(lines)], list(others)
     monkeypatch.setattr(K, "enabled", lambda language="ja": True)
     monkeypatch.setattr(K, "listen", listen)
@@ -150,7 +150,7 @@ def test_recognised_lines_get_syllable_times(tmp_path, monkeypatch):
     _aligner(monkeypatch, sent=sent, score=lambda i: -4.0 if i == 1 else -0.4)
     res = E.analyze(path)
     assert (res.lines, res.timed, res.uncertain, res.repeats) == (3, 3, 1, 1)
-    assert sent[0]["units"] == ["held", "the", "lan", "tern", "high"]
+    assert sent[0] == ["held", "the", "lan", "tern", "high"]
     with Project.open(path) as p:
         a, b, c = p.segments()
         assert float(a.start) == pytest.approx(10.1, abs=0.01)

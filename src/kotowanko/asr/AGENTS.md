@@ -28,8 +28,8 @@ Owns: `asr/` (engine/model discovery, `runner.py`, `presets.py`, heuristic `flag
   a misheard word confirmed twice before さん/君 is that person all through the episode. Haas's own guard and gentle hints
   missed a lead 34 times out of 35; strong hints alone wreck the words around a name (kana CER 13.9 → 17.9%).
 - After **ReazonSpeech**: second listen, then the consensus recheck (`consensus.pending`) when anime-whisper is
-  installed. "accurate" (Whisper large-v3) stays a choice. Lyrics preset:
-  vocals first (`audio_variant: vocals`). `lyrics-en`: English songs, Whisper on RoFormer vocals (`services/AGENTS.md`);
+  installed. "accurate" (Whisper large-v3) stays a choice. Songs (`lyrics`,
+  `lyrics-en`): vocals first, Whisper on RoFormer's (`services/AGENTS.md`); `presets.get("lyrics")` picks what is installed;
   ask `presets.is_song()`, never compare with "lyrics". `reazon` separates voices first too when the Spleeter pack is
   installed (`prefer_vocals`, VAD 0.3 on vocals; never RoFormer); `audio_variant="plain"` turns it off.
 - A run stores its settings and the exact audio it heard (`runs.audio_json`, a cache path); raw segments are

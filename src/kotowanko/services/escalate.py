@@ -45,11 +45,19 @@ class EscalateResult:
 _JA_SPACE = __import__("re").compile(r"(?<=[^\x00-\x7f])[ \u3000]+|[ \u3000]+(?=[^\x00-\x7f])")
 
 
-def _run_text(proj: Project, run_id: str, english: bool = False) -> str:
-    """Joined hearing; spaces Whisper puts inside Japanese are dropped so equal hearings compare equal."""
-    if english:
-        return " ".join(raw["text"].strip() for raw in proj.raw_segments(run_id))
-    return _JA_SPACE.sub("", "".join(raw["text"].strip() for raw in proj.raw_segments(run_id)))
+def _run_text(proj: Project, run_id: str, english: bool = False, skip: Callable[[str], bool] | None = None,
+              without: dict[str, list[tuple[int, int]]] | None = None) -> str:
+    """Joined hearing, without the segments ``skip`` picks and the characters in ``without`` (segment id → spans); spaces
+    Whisper puts inside Japanese are dropped so equal hearings compare equal."""
+    texts = []
+    for raw in proj.raw_segments(run_id):
+        text = raw["text"].strip()
+        if skip is not None and skip(text):
+            continue
+        for a, b in sorted((without or {}).get(raw["id"], []), reverse=True):
+            text = text[:a] + text[b:]
+        texts.append(text)
+    return " ".join(texts) if english else _JA_SPACE.sub("", "".join(texts))
 
 
 def _map_span(original: str, a: int, b: int, hearing: str) -> str:
