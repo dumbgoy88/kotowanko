@@ -198,13 +198,15 @@ def test_export_strip_closes_with_the_project(page, text):
 def test_an_old_waveform_cannot_come_back(app):
     from kotowanko.gui.timeline import Timeline
     t = Timeline()
-    go = threading.Event()
+    go, before = threading.Event(), set(threading.enumerate())
     t.load_waveform(lambda: go.wait(5) and "/nonexistent")
+    loader, = set(threading.enumerate()) - before
     old = t._load
     t.clear_waveform()
     t._set_peaks(old, [0.5])
     assert t.peaks is None and t.note == ""
     go.set()
+    loader.join(5)  # it holds the widget: ending later, it took it away while the next test restyled every widget
 
 
 def test_closing_right_after_a_review_jump(app, tmp_path):
