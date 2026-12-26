@@ -25,8 +25,8 @@ def sung(text, start, step=0.4):
 
 
 def add_run(p, source, raw, engine, preset, settings):
-    run = p.start_run(source_id=source, stream_index=0, range_start_ticks=0, range_end_ticks=60000, tb=TB, engine=engine,
-                      model="m", preset=preset, settings=settings, audio={"origin": "0", "num_samples": 960000})
+    run = p.start_run(source_id=source, stream_index=0, range_start_ticks=0, range_end_ticks=200000, tb=TB, engine=engine,
+                      model="m", preset=preset, settings=settings, audio={"origin": "0", "num_samples": 3200000})
     ids = [p.add_raw_segment(run, k, round(words[0][1] * 1000), round(words[-1][2] * 1000), TB, text,
                              [{"text": c, "start": a, "end": b} for c, a, b in words], {})
            for k, (text, words) in enumerate(raw)]
@@ -111,7 +111,7 @@ def test_the_second_opinion_marks_and_does_not_replace(tmp_path, second):
     assert [s.text_ja for s in got] == ["ゆめをみていた", "そらへとんでいく"]  # what Whisper writes over music is gone
     assert (r.lines, r.dropped, r.uncertain, r.repeats, r.rewritten) == (2, 3, 1, 0, 0)
     assert not got[0].flags and got[1].flags[0]["code"] == "uncertain_lyric"
-    assert got[1].formatting["candidates"][0]["text"].startswith("まちの")
+    assert got[1].formatting["candidates"][0]["text"] == "まちのあかりがきえる"
     with Project.open(path) as p:
         assert (p.undo(), p.undo()) == ("Time the lyrics", "Lyrics analysis") and len(p.segments()) == 5
 
@@ -243,3 +243,94 @@ def test_a_stuck_recogniser_gives_way_to_the_other(tmp_path, second):
     L.analyze(path)
     assert [s.text_ja for s in lines(path)] == ["ゆめをみていた", "そらへとんでいく", "ララララララララ"]
     assert not L._is_stuck("パーリラ" * 6) and L._is_stuck("ダマ" + "ダ" * 60)
+
+
+VERSE = ["ゆめをみていた", "そらへとんでいく", "あのひのうたがきこえる", "しずかなよる"]
+
+
+def test_a_verse_that_comes_back_is_not_added_twice(tmp_path, second):
+    """By the words alone the verse at 40 s was taken for the one at 80 s, and all in between for missing."""
+    other = ["まちのあかり", "かぜがふいている"]
+    whisper = [sung(x, 40 + 6 * i) for i, x in enumerate(VERSE + other)] + [sung(x, 80 + 6 * i) for i, x in enumerate(VERSE)]
+    # the second recogniser runs its lines together, mishears one the first time, and misses the end
+    haas = [sung("ゆめみた", 40.5), sung("そらえとんでいくあのひのうたがきこえるしずかなよる", 46.5, 0.6),
+            sung("まちのあかりかぜがふいている", 64.5, 0.6), sung("ゆめをみていたそらへとんでいく", 80.5, 0.6),
+            sung("あのひのうたがきこえる", 92.5)]
+    path = song(tmp_path, whisper)
+    second(haas)
+    r = L.analyze(path)
+    assert (r.added, r.lines) == (0, len(whisper)) and [s.text_ja for s in lines(path)] == [x[0] for x in whisper]
+    marked = [s.text_ja for s in lines(path) if any(f["code"] == "uncertain_lyric" for f in s.flags)]
+    assert marked == ["しずかなよる"]  # only the very last line was heard once
+
+
+def test_an_added_line_the_aligner_cannot_find_is_dropped(tmp_path, second, monkeypatch):
+    path = song(tmp_path, [sung("ゆめをみていた", 5), sung("しずかなよる", 30)])
+    second([sung("ゆめをみていた", 5), sung("そらへとんでいく", 12), sung("まちのあかりがきえる", 20), sung("しずかなよる", 30)])
+    asked = []
+
+    def listen(audio, lines, language, progress=None, cancel=None):
+        asked.append(len(lines))
+        at = {7: (5.0, -0.5), 8: (12.0, -0.7), 10: (13.0, -5.0), 6: (30.0 if len(lines) == 3 else 13.5, -0.5)}
+        return [{"times": [at[len(x)][0] + 0.3 * i for i in range(len(x))], "end": at[len(x)][0] + 0.3 * len(x),
+                 "score": at[len(x)][1]} for x in lines], []
+    monkeypatch.setattr(K, "enabled", lambda language="ja": True)
+    monkeypatch.setattr(K, "listen", listen)
+    monkeypatch.setattr(A, "_vocals", lambda proj, runs, sid: (Path("v.wav"), 0.0))
+    r = L.analyze(path)
+    got = lines(path)
+    assert [s.text_ja for s in got] == ["ゆめをみていた", "そらへとんでいく", "しずかなよる"] and (r.added, r.lines) == (1, 3)
+    assert asked == [4, 3] and float(got[2].start) == 30.0  # its neighbour is no longer pushed aside
+
+
+def _fill(body):
+    """[(centiseconds, text)] of an ASS karaoke body."""
+    import re
+    return [(int(k), x) for k, x in re.findall(r"\{\\kf?(\d+)\}([^{]*)", str(body))]
+
+
+def test_romaji_fills_as_it_is_sung():
+    text = "今日 ずっと待った"  # きょう ずっと まった
+    times = [10.0, 10.6, 11.0, 11.0, 11.4, 11.8, 12.2, 12.6, 13.0]
+    got = _fill(L.romaji_body("Kyō zutto matta", text, times, 10.0, 14.0, "kf"))
+    assert "".join(x for _k, x in got) == "Kyō zutto matta" and sum(k for k, _x in got) == 400
+    assert [x for _k, x in got] == ["Kyō ", "zu", "tto ", "ma", "tta"]  # no tag inside k|yo or t|to
+    at = {x: 10 + sum(k for k, _x in got[:i]) / 100 for i, (_k, x) in enumerate(got)}
+    assert (at["Kyō "], at["zu"], at["tto "], at["ma"], at["tta"]) == (10.0, 11.0, 11.4, 12.2, 12.6)
+
+
+def test_romaji_of_your_own_and_without_times():
+    text = "しずかなよる"
+    times = [5 + 0.5 * i for i in range(6)]
+    got = _fill(L.romaji_body("sizuka na {yoru}", text, times, 5.0, 8.0))  # another spelling, and braces
+    assert "".join(x for _k, x in got) == "sizuka na ｛yoru｝" and [k for k, _x in got] == [50] * 6
+    assert sum(k for k, _x in _fill(L.romaji_body("shizuka na yoru", text, None, 5.0, 8.0))) == 300
+    assert sum(k for k, _x in _fill(L.romaji_body("???", text, times, 5.0, 8.0))) == 300  # nothing to match
+
+
+def test_the_video_fills_both_rows_together(tmp_path):
+    from kotowanko.services import lyric_video as V
+    path = song(tmp_path, [sung("ゆめをみていた", 5)], "reazonspeech-k2")
+    with Project.open(path) as p:
+        ass, _shown = V.lyric_ass(p, ("karaoke", "romaji"), (1920, 1080))
+        from kotowanko.services.export import export
+        saved = export(p, "ass", tmp_path / "x.ass", "karaoke+romaji", overwrite=True)
+    rows = {x.split(",")[3]: x.split(",", 9)[9] for x in ass.splitlines() if x.startswith("Dialogue:")}
+    japanese, romaji = _fill(rows["Lyric"]), _fill(rows["Romaji"])
+    assert japanese[0] == romaji[0] == (50, "")  # both wait for the singer
+    assert [x for _k, x in romaji[1:]] == ["Yu", "me ", "o ", "mi", "te ", "i", "ta"]
+    assert [k for k, _x in japanese] == [k for k, _x in romaji]
+    look = {x.split(",")[0]: x.split(",")[3:5] for x in ass.splitlines() if x.startswith("Style:")}
+    assert look["Style: Romaji"] == look["Style: Lyric"]  # the same white to yellow
+    text = (tmp_path / "x.ass").read_text()
+    assert saved.verified and "{\\k40}Yu{\\k40}me" in text and text.count("&H0060D8FF,&H00FFFFFF") == 2
+
+
+def test_words_are_read_as_they_are_sung():
+    from kotowanko.services.romanize import romanize_text
+    said = {"母さんの手紙": "Kā-san no tegami", "お母さん": "Okā-san", "お父さん": "Otō-san", "お兄ちゃん": "Onii-chan",
+            "お姉さん": "Onē-san", "父と母": "Chichi to haha", "兄と姉": "Ani to ane",  # on their own as before
+            "私の部屋": "Watashi no heya", "明日": "Ashita", "大きな木の下": "Ōkina ki no shita", "空の下で": "Sora no shita de",
+            "法の下で": "Hō no moto de", "今日一日": "Kyō ichinichi"}
+    assert {k: romanize_text(k) for k in said} == said and romanize_text("四月一日").endswith("tsuitachi")
+    assert romanize_text("私の部屋", overrides={"0:私": "ワタクシ"}) == "Watakushi no heya"  # yours comes first

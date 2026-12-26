@@ -101,7 +101,7 @@ PRESETS: dict[str, Preset] = {
 
 # Lyrics where the better separation (RoFormer) and Whisper large-v3 are installed: heard like an English song, with
 # Haas or ReazonSpeech as the second opinion (services/lyrics.py). On 20 anime songs
-# with hand-made lyrics 16% of the sounds were wrong, against 49% for Spleeter's vocals with ReazonSpeech and Whisper
+# with hand-made lyrics 15% of the sounds were wrong, against 49% for Spleeter's vocals with ReazonSpeech and Whisper
 # behind a voice detector. Haas first misses whole verses of some songs (37% of one)
 LYRICS_WHISPER = replace(PRESETS["lyrics"], engine="faster-whisper", model="fw:large-v3", settings={
     **{k: v for k, v in PRESETS["lyrics-en"].settings.items() if k != "segmentation"}, "language": "ja"})

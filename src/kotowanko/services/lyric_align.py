@@ -50,7 +50,7 @@ class Reading:
     units: Callable  # line → [(sound, offset)], what the two are compared by
     heard: Callable  # (project, run id) → [(sound, start, end)]
     align: Callable  # (lyric sounds, heard sounds) → (index of the heard sound for each or None, score)
-    refine: Callable  # times each syllable with the karaoke aligner, in place; → (lines timed, singing that is in none)
+    refine: Callable  # times each syllable with the karaoke aligner, in place; → (lines timed, singing that is in none, unsure lines)
     pace: float  # seconds a sound takes, before the first and after the last anchor
     unlisted: int  # this many sounds the lyrics do not have are worth telling the user
     fine_engine: str | tuple[str, ...]  # engines whose word times are the finer ones
@@ -571,8 +571,8 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, c
         from . import karaoke_timing
         if karaoke_timing.enabled(language):
             try:
-                refined, found = reading.refine(proj, runs, source_id, lines, timed,
-                                                lambda f, s: progress(0.8 + 0.15 * f, s), cancel)
+                refined, found, _unsure = reading.refine(proj, runs, source_id, lines, timed,
+                                                         lambda f, s: progress(0.8 + 0.15 * f, s), cancel)
             except (RuntimeError, OSError, ValueError) as e:  # keep our own timing
                 fine_error = str(e).splitlines()[0][:300] if str(e) else type(e).__name__
         early: set[int] = set()
@@ -699,19 +699,20 @@ def _vocals(proj: Project, runs: list, source_id: str) -> tuple[Path, float]:
 
 
 def _refine(proj: Project, runs: list, source_id: str, lines: list[str], timed: list, progress: ProgressFn,
-            cancel=None) -> tuple[int, list[tuple[float, float]]]:
-    """Time every syllable of the lines with the karaoke aligner, in place; returns the number of lines timed and the
-    singing that is in none of them. It also finds lines the recogniser never heard, and lines our own alignment put in
+            cancel=None) -> tuple[int, list[tuple[float, float]], set[int]]:
+    """Time every syllable of the lines with the karaoke aligner, in place; returns the number of lines timed, the
+    singing that is in none of them, and the lines it was not sure of. It also finds lines the recogniser never heard, and lines our own alignment put in
     the wrong place. A line it is not sure of keeps our timing, unless both agree about where the line is."""
     from . import karaoke_timing
     audio, origin = _vocals(proj, runs, source_id)
     units = {li: _kana(line) for li, line in enumerate(lines)}
     todo = [li for li in units if units[li]]
     if not todo:
-        return 0, []
+        return 0, [], set()
     got, others = karaoke_timing.listen(
         audio, [karaoke_timing.unit_romaji([u for u, _c in units[li]]) for li in todo], "ja", progress, cancel)
     done: set[int] = set()
+    unsure = {li for li, r in zip(todo, got) if not r or r["score"] < karaoke_timing.SURE["ja"]}
     for li, r in zip(todo, got):
         if not r:
             continue
@@ -721,14 +722,14 @@ def _refine(proj: Project, runs: list, source_id: str, lines: list[str], timed: 
             if t is not None and ct[c] is None:
                 ct[c] = t + origin
         known = [x for x in ct if x is not None]
-        if not known or (r["score"] < karaoke_timing.SURE["ja"] and (guess or s is None or abs(known[0] - s) > FAR)):
+        if not known or (li in unsure and (guess or s is None or abs(known[0] - s) > FAR)):
             continue
         end = max(r["end"] + origin, known[-1] + 0.2)
         _fill(ct, known[0], end)
         timed[li] = (known[0], end, ct, False)
         done.add(li)
     _between(lines, timed, done)
-    return len(done), [(a + origin, b + origin) for a, b in others if b - a >= UNLISTED_MIN_SECONDS]
+    return len(done), [(a + origin, b + origin) for a, b in others if b - a >= UNLISTED_MIN_SECONDS], unsure
 
 
 def _between(lines: list[str], timed: list, done: set[int]) -> None:

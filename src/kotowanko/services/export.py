@@ -140,6 +140,10 @@ def _ass_text(project: Project, segs: list[Segment], languages: list[str], timin
     from ..formats.ass import bilingual_styles, write_ass
     styles = bilingual_styles("stacked" if layout == "stacked" else "top")
     roles = [styles["main"], styles["upper"], styles["small"]]
+    if "karaoke" in languages:  # white until it is sung, then yellow, as in the lyrics video
+        from dataclasses import replace
+        roles = [replace(style, primary="&H0060D8FF", secondary="&H00FFFFFF") if lang in ("karaoke", "romaji") else style
+                 for lang, style in zip(languages, roles)]
     events, expected = [], []
     for lang, style in zip(languages, roles):
         if lang == "karaoke":  # Japanese with per-character \k timing from the recogniser
@@ -147,6 +151,15 @@ def _ass_text(project: Project, segs: list[Segment], languages: list[str], timin
             for s in segs:
                 text = karaoke_text(project, s)
                 if text:
+                    events.append((s.start, s.end, text, style.name))
+                    expected.append((s.start, s.end, text, style.name))
+            continue
+        if lang == "romaji" and "karaoke" in languages:  # it fills along with the Japanese
+            from .lyrics import romaji_body, sung_times
+            for s in segs:
+                text = _text_for(s, lang, project).strip()
+                if text and s.text_ja.strip():
+                    text = romaji_body(text, s.text_ja.strip(), sung_times(project, s), float(s.start), float(s.end))
                     events.append((s.start, s.end, text, style.name))
                     expected.append((s.start, s.end, text, style.name))
             continue

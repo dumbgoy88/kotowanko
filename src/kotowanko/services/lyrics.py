@@ -22,11 +22,12 @@ from typing import Callable
 from ..project.store import Project, ProjectError, Segment, new_id
 from ..timebase import TimeBase
 from . import transcribe as tsvc
-from .escalate import _map_span, _run_text
+from .escalate import _JA_SPACE
 
 ProgressFn = Callable[[float, str], None]
 SWAP_FROM = 0.3  # hearings this alike are the same line heard twice: take the second hearing's words
 UNSURE_BELOW = 0.6  # reading similarity under which two hearings count as different words
+NEAR = 10.0  # seconds two hearings of the same singing may lie apart (Whisper is off by a few)
 GAP_SOUNDS = 5  # this many sounds only the second hearing has are a line the first one missed
 REPEAT_AT = 0.8  # reading similarity at which two lines count as the same passage
 _FILLERS = {"はい", "うん", "あ", "ああ", "え", "えー", "おー", "おお", "ん", "ふう", "ねえ", "よ", "ほら"}
@@ -122,43 +123,91 @@ class _Missed:
     span: tuple[int, int]
 
 
-def _missed(lines: list[str], raws: list, origin: float) -> list[_Missed]:
-    """Stretches of ``GAP_SOUNDS`` or more that the second hearing has where the first has nothing, as lines. (Words the
-    two heard differently are no gap.) On 13 songs with hand-made lyrics the sounds left out fell from 3.5 to 2.0%
-    and the added ones stayed the same."""
+def _line_up(first: list[tuple[str, float]], second: list[tuple[str, float]]) -> list[int | None]:
+    """For each sound (sound, when) of the second hearing the sound of the first it stands for, right or misheard; None
+    where the first has nothing. Sounds more than ``NEAR`` seconds apart are never the same: by the words alone, a verse
+    that comes back was taken for its repeat and everything in between for missing."""
+    from .lyric_align import VOWEL
+    m = len(second)
+    vowels = [VOWEL.get(u, u) for u, _t in second]
+    prev, back = [-0.5 * j for j in range(m + 1)], []
+    for u, at in first:
+        v, cur, row = VOWEL.get(u, u), [prev[0] - 0.5], bytearray(m + 1)
+        row[0] = 1
+        for j, (x, when) in enumerate(second, 1):
+            up, left = prev[j] - 0.5, cur[j - 1] - 0.5
+            best, move = (up, 1) if up >= left else (left, 2)
+            if abs(at - when) <= NEAR:
+                same = prev[j - 1] + (2.0 if u == x else 0.5 if v == vowels[j - 1] else -0.8) - 0.02 * abs(at - when)
+                if same >= best:
+                    best, move = same, 0
+            cur.append(best)
+            row[j] = move
+        back.append(row)
+        prev = cur
+    out: list[int | None] = [None] * m
+    i, j = len(first), m
+    while i and j:
+        move = back[i - 1][j]
+        if move == 0:
+            out[j - 1] = i - 1
+        i, j = i - (move != 2), j - (move != 1)
+    return out
+
+
+def _compare(lines: list[tuple[str, list[float]]], raws: list, origin: float) -> tuple[list[str], list[_Missed]]:
+    """What the second hearing (``raws``) has for each line (text, when each character is sung) of the first, and the
+    stretches of ``GAP_SOUNDS`` or more only it has, as lines of their own. (Words the two heard differently are no gap.)
+    On 13 songs with hand-made lyrics the sounds left out fell from 3.5 to 2.0% and the added ones stayed the same."""
     from .. import segmentation
     from .lyric_align import _kana
     first, line_of = [], []
-    for i, text in enumerate(lines):
-        for u, _c in _kana(text):
-            first.append(u)
+    for i, (text, times) in enumerate(lines):
+        for u, c in _kana(text):
+            first.append((u, times[c]))
             line_of.append(i)
-    second, place = [], []
+    second, place, texts, ats = [], [], {}, {}
     for k, raw in enumerate(raws):
-        if not _is_invented(raw["text"]):
-            for u, c in _kana(raw["text"]):
-                second.append(u)
-                place.append((k, c))
+        text = texts[k] = raw["text"].strip()
+        if _is_invented(text) or not text:
+            continue
+        start, end = (float(Fraction(raw[t] * raw["tb_num"], raw["tb_den"])) - origin for t in ("start_ticks", "end_ticks"))
+        ats[k] = (segmentation.char_times(text, json.loads(raw["words_json"] or "[]"), start, end), start, end)
+        for u, c in _kana(text):
+            second.append((u, origin + ats[k][0][c][0]))
+            place.append((k, c))
+    match = _line_up(first, second)
     alone: dict[int, dict[int, int]] = {}  # raw segment → character → the line before it
-    matcher = difflib.SequenceMatcher(None, "".join(first), "".join(second), autojunk=False)
-    for op, i1, _i2, j1, j2 in matcher.get_opcodes():
-        if op == "insert" and j2 - j1 >= GAP_SOUNDS:
-            for k, c in place[j1:j2]:
-                alone.setdefault(k, {})[c] = line_of[i1 - 1] if i1 else -1
+    parts: list[dict[int, list[int]]] = [{} for _ in lines]  # per line: raw segment → its characters
+    j, before = 0, -1
+    while j < len(match):
+        if match[j] is not None:
+            before = line_of[match[j]]
+            k, c = place[j]
+            parts[before].setdefault(k, []).append(c)
+            j += 1
+            continue
+        end = j
+        while end < len(match) and match[end] is None:
+            end += 1
+        for (k, c), (_u, when) in zip(place[j:end], second[j:end]):
+            if end - j >= GAP_SOUNDS:
+                alone.setdefault(k, {})[c] = before
+            elif lines:  # a sound or two more belong to the line sung closest to them
+                after = end < len(match) and (before < 0 or second[end][1] - when < when - second[j - 1][1])
+                parts[line_of[match[end]] if after else max(before, 0)].setdefault(k, []).append(c)
+        j = end
+    heard = [_JA_SPACE.sub("", "".join(texts[k][min(cs):max(cs) + 1] for k, cs in sorted(x.items()))) for x in parts]
     out: list[_Missed] = []
     for k, chars in alone.items():
-        raw = raws[k]
-        text = raw["text"].strip()
-        words = json.loads(raw["words_json"] or "[]")
-        start, end = (float(Fraction(raw[t] * raw["tb_num"], raw["tb_den"])) - origin for t in ("start_ticks", "end_ticks"))
-        at = segmentation.char_times(text, words, start, end)
+        text, (at, start, end) = texts[k], ats[k]
         cuts = sorted({0, len(text), *segmentation.safe_boundaries(text)})
-        for pc in segmentation.segment(text, words, start, end):
+        for pc in segmentation.segment(text, json.loads(raws[k]["words_json"] or "[]"), start, end):
             inside = [c for c in chars if pc.char_start <= c < pc.char_end]
-            heard = [c for _u, c in _kana(text) if pc.char_start <= c < pc.char_end]
-            if sum(c in chars for c in heard) >= 0.7 * len(heard) > 0:
+            sounds = [c for _u, c in _kana(text) if pc.char_start <= c < pc.char_end]
+            if sum(c in chars for c in sounds) >= 0.7 * len(sounds) > 0:
                 a, b = pc.char_start, pc.char_end
-            elif len(inside) >= 3 and sum(c in chars for c in heard) >= GAP_SOUNDS:  # part of the line: whole words
+            elif len(inside) >= 3 and sum(c in chars for c in sounds) >= GAP_SOUNDS:  # part of the line: whole words
                 a = max(pc.char_start, min(cuts, key=lambda x: abs(x - inside[0])))
                 b = min(pc.char_end, min(cuts, key=lambda x: abs(x - inside[-1] - 1)))
             else:
@@ -169,8 +218,8 @@ def _missed(lines: list[str], raws: list, origin: float) -> list[_Missed]:
             if len(line) > 1 and not _is_filler(line):
                 b = a + len(line)
                 out.append(_Missed(chars[inside[0]], line, [origin + at[c][0] for c in range(a, b)], origin + at[b - 1][1],
-                                   raw["id"], (a, b)))
-    return out
+                                   raws[k]["id"], (a, b)))
+    return heard, out
 
 
 def _fit_in(proj: Project, segs: list, m: _Missed, last: _Missed | None) -> tuple[int, int]:
@@ -230,17 +279,11 @@ def analyze(project: Path, second_hearing: bool = True, progress: ProgressFn | N
             if not swap:
                 from .lyric_align import char_times, heard_sounds
                 sounds = heard_sounds(proj, second)
-                origin = float(Fraction(json.loads(next(x for x in proj.runs() if x["id"] == second)["audio_json"])
-                                        .get("origin", "0")))
-                missed = _missed([s.text_ja for s in segs], proj.raw_segments(second), origin)
-            # what became a line of its own is no other version of the lines beside it
-            heard = _run_text(proj, second, skip=_is_invented, without={m.raw: [x.span for x in missed if x.raw == m.raw]
-                                                                        for m in missed})
-        original = "".join(s.text_ja for s in segs)
-        pos = 0
-        for s in segs:
-            hearings[s.id] = _map_span(original, pos, pos + len(s.text_ja), heard)
-            pos += len(s.text_ja)
+            origin = float(Fraction(json.loads(next(x for x in proj.runs() if x["id"] == second)["audio_json"])
+                                    .get("origin", "0")))
+            heard, missed = _compare([(s.text_ja, _times_of(proj, s)) for s in segs], proj.raw_segments(second), origin)
+            missed = [] if swap else missed
+        hearings = dict(zip((s.id for s in segs), heard))
     progress(0.62, "comparing hearings and finding repeats")
     readings = {s.id: _reading(s.text_ja) for s in segs}
     # repeated passages: link lines whose readings match closely (choruses)
@@ -255,7 +298,7 @@ def analyze(project: Path, second_hearing: bool = True, progress: ProgressFn | N
             n_groups += 1
             for m in [a, *members]:
                 groups[m.id] = n_groups
-    uncertain = dropped = rewritten = added = 0
+    dropped = rewritten = 0
     if swap:
         from .lyric_align import heard_sounds
         with Project.open(project) as proj:
@@ -300,7 +343,6 @@ def analyze(project: Path, second_hearing: bool = True, progress: ProgressFn | N
                         rewritten += 1
                     filler = _is_filler(seg.text_ja)
                     if sim < UNSURE_BELOW or (filler and not heard):
-                        uncertain += 1
                         why = ("only one recogniser heard this (possibly a backing vocal or an artefact)"
                                if not heard else f"the two recognisers heard different words (similarity {sim:.2f})")
                         flags.append({"code": "uncertain_lyric", "heuristic": True, "detail": why})
@@ -339,15 +381,18 @@ def analyze(project: Path, second_hearing: bool = True, progress: ProgressFn | N
                                  run_id=second, raw_segment_id=m.raw, seq=0, review_state="flagged",
                                  flags=[{"code": "uncertain_lyric", "heuristic": True,
                                          "detail": "only the second recogniser heard this"}],
-                                 formatting={"raw_span": list(m.span), "char_times": [round(x, 3) for x in m.times]}))
-                added += 1
-                uncertain += 1
+                                 formatting={"raw_span": list(m.span), "char_times": [round(x, 3) for x in m.times],
+                                             "heard_once": True}))
     timed, error = 0, ""
     if fine_timing:
         try:
             timed = retime(project, lambda f, s: progress(0.65 + 0.35 * f, s), cancel)
         except (RuntimeError, OSError, ValueError) as e:  # the recogniser's own times are used
             error = (str(e).splitlines() or [type(e).__name__])[0][:300]
+    with Project.open(project) as proj:  # the aligner may have dropped some
+        added = sum(1 for s in proj.segments() if s.run_id == second and s.formatting.get("heard_once")) if second else 0
+        uncertain = sum(1 for s in proj.segments(run["source_id"])
+                        if any(f.get("code") == "uncertain_lyric" for f in s.flags))
     progress(1.0, "done")
     return LyricsResult(Path(project), len(segs) + len(invented) + added - dropped, uncertain, n_groups, second,
                         round(time.monotonic() - t0, 1), rewritten, dropped, added, timed, error)
@@ -391,11 +436,23 @@ def retime(project: Path, progress: ProgressFn | None = None, cancel: threading.
                 a = times[0]
             times = times or sung_times(proj, s) or [a + (b - a) * i / len(text) for i in range(len(text))]
             timed.append((a, b, times, any(f.get("code") == "lyric_timing_guess" for f in s.flags)))
-        old = list(timed)
+        old, doubtful = list(timed), set()
         if fine:
+            unsure = _refine(proj, runs, source_id, texts, timed, progress, cancel)[2]
+            # a line only one recogniser heard and the aligner cannot find in the singing is not sung
+            doubtful = {i for i in unsure if segs[i].id in stale and segs[i].formatting.get("heard_once")
+                        and segs[i].review_state in ("new", "flagged") and not segs[i].locks}
+        if doubtful:  # it also pushed its neighbours aside: once more without it
+            gone = [segs[i] for i in sorted(doubtful)]
+            segs, texts, old = ([x for i, x in enumerate(xs) if i not in doubtful] for xs in (segs, texts, old))
+            timed = list(old)
             _refine(proj, runs, source_id, texts, timed, progress, cancel)
         n = 0
         with proj.edit("Time the lyrics") as g:
+            for s in gone if doubtful else ():
+                before = s.snapshot()
+                s.deleted = True
+                g.update(s, before)
             for i, (s, (start, end, times, _guess)) in enumerate(zip(segs, timed)):
                 if s.id not in stale:
                     continue
@@ -450,6 +507,15 @@ def sung_times(proj: Project, seg) -> list[float] | None:
     return times if len(times) == len(text) else None
 
 
+def _times_of(proj: Project, seg) -> list[float]:
+    """When each character of ``text_ja`` is sung, spread evenly where nobody said."""
+    text, a, b = seg.text_ja, float(seg.start), float(seg.end)
+    times = sung_times(proj, seg)
+    if times is None or len(times) != len(text):
+        times = [a + (b - a) * i / max(1, len(text)) for i in range(len(text))]
+    return times
+
+
 def karaoke_body(text: str, times: list[float] | None, start: float, end: float, english: bool = False,
                  tag: str = "k") -> str:
     """ASS karaoke tags for a line shown from ``start`` to ``end``: one per character, or per syllable for English
@@ -476,6 +542,62 @@ def karaoke_body(text: str, times: list[float] | None, start: float, end: float,
         piece = " " if chars.isspace() else escape_text(chars)  # escape_text strips a lone space to nothing
         out.append(f"{{\\{tag}{k}}}{piece}" if piece else "")
     return AssRaw("".join(out))
+
+
+_VOWELS = "aiueoāīūēōâîûêô"
+_PLAIN = str.maketrans("āīūēōâîûêô", "aiueoaiueo")
+
+
+def romaji_body(romaji: str, text: str, times: list[float] | None, start: float, end: float, tag: str = "k") -> str:
+    """ASS karaoke tags for the romaji of ``text`` as it is shown, one per sung sound, from the times of the Japanese
+    characters. The romaji is matched by its letters, so other spellings and romaji you wrote yourself work too."""
+    from ..formats.ass import AssRaw, escape_text
+    from .karaoke_timing import unit_romaji
+    from .lyric_align import _kana
+    if not times or len(times) != len(text):
+        times = [start + (end - start) * i / max(1, len(text)) for i in range(len(text))]
+    units = _kana(text)
+    letters: list[tuple[str, float, bool]] = []  # letter, when, whether it begins a sound
+    for i, (spelled, (_u, c)) in enumerate(zip(unit_romaji([u for u, _c in units]), units)):
+        same = [k for k, (_v, x) in enumerate(units) if x == c]  # the sounds of a kanji share its time
+        until = times[c + 1] if c + 1 < len(times) else end
+        when = times[c] + max(0.0, until - times[c]) * same.index(i) / len(same)
+        letters += [(x, when, n == 0) for n, x in enumerate(spelled)]
+    shown = [(i, ch) for i, ch in enumerate(romaji.lower().translate(_PLAIN)) if "a" <= ch <= "z"]
+    marks: dict[int, float] = {}
+    matcher = difflib.SequenceMatcher(None, "".join(ch for _i, ch in shown), "".join(x[0] for x in letters), autojunk=False)
+    for a, b, size in matcher.get_matching_blocks():
+        for k in range(size):
+            if letters[b + k][2]:
+                marks[shown[a + k][0]] = letters[b + k][1]
+    cuts = [0]
+    whens = [start]
+    for i in sorted(marks):
+        piece = romaji[cuts[-1]:i].lower()
+        # a sound's consonants stay with its vowel (k|ya, t|ta): a tag between them would break the word's spacing
+        whole = any(x in _VOWELS for x in piece) or "n" in piece
+        if i and whole and marks[i] >= whens[-1]:
+            cuts.append(i)
+            whens.append(marks[i])
+        elif i == cuts[0] or not any("a" <= x <= "z" for x in piece.translate(_PLAIN)):
+            whens[0] = marks[i]  # the first letter
+    out = []
+    first = max(0, round((whens[0] - start) * 100))
+    if first:
+        out.append(f"{{\\k{first}}}")
+    ends = [round((w - start) * 100) for w in whens[1:]] + [max(1, round((end - start) * 100))]
+    at = first
+    for a, b, stop in zip(cuts, cuts[1:] + [len(romaji)], ends):
+        out.append(f"{{\\{tag}{max(0, stop - at)}}}" + _keep_spaces(romaji[a:b], escape_text))
+        at = max(at, stop)
+    return AssRaw("".join(out))
+
+
+def _keep_spaces(piece: str, escape) -> str:
+    """``escape`` strips the spaces around a piece; between two pieces they are the gap between words."""
+    body = piece.strip()
+    lead, tail = piece[:len(piece) - len(piece.lstrip())], piece[len(piece.rstrip()):] if body else ""
+    return lead + (escape(body) if body else "") + tail
 
 
 def karaoke_text(proj: Project, seg) -> str:

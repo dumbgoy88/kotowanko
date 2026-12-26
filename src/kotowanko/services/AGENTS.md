@@ -13,8 +13,11 @@ Shared by the GUI and the CLI: put new behaviour here first. Which component own
 ## Songs
 - **Japanese songs**: `presets.get("lyrics")` is Whisper large-v3 on RoFormer's vocals, singing found by loudness, when both
   are installed (else the older Spleeter + ReazonSpeech). `lyrics.analyze` then has Haas (or ReazonSpeech) hear the same
-  vocals: disagreements are flagged, never forced; `_missed` adds lines only the second one has; Whisper's lines over
+  vocals: disagreements are flagged, never forced; `_compare` adds lines only the second one has; Whisper's lines over
   music (`_is_invented`) and a passage it got stuck in (`_is_stuck`) are dropped. Voting per line did not help.
+- Compare two hearings by time as well as words (`_line_up`, `NEAR`): by words alone a verse that comes back was taken for
+  its repeat and 23 lines were added twice. An added line the aligner cannot find in the singing is dropped (`heard_once`).
+  Test songs must repeat: openings of 1½ minutes hardly do (`scratch/jasong/comp.py` joins them A B A).
 - `lyrics.retime`: heard and corrected lines get syllable times from the aligner; `formatting["timed_text"]` says what was
   timed, so only changed lines are done again (all lines still go to the aligner).
 - `lyric_align`: pasted lyrics are used as written; kana alignment (Needleman–Wunsch) against every run gives a first
@@ -38,7 +41,7 @@ Shared by the GUI and the CLI: put new behaviour here first. Which component own
   vocals by RoFormer, not Spleeter; singing found by the loudness of the vocals (`transcribe.loud_regions`), not by a
   voice detector, which hides verses; HeartTranscriptor heard worse than Whisper large-v3; line ends from the aligner's last letter (the loudness of the voice was worse).
 - `char_times` has one time per character; in English the space after a word carries the time the word ends, and
-  `karaoke_body` lights up whole syllables (a tag inside a word breaks its kerning, one per letter would show).
+  `romaji_body` finds the same times for the letters of any romaji, `karaoke_body` lights up whole syllables (a tag inside a word breaks its kerning, one per letter would show).
 - The user's test song and its lyrics never go into Git; test lyrics are invented. Timing is scored against
   vocal onsets with `scratch/song/onset_score.py` (no ground truth exists; label it as such).
 

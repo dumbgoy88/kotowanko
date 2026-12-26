@@ -8,8 +8,8 @@ Steps (each reuses what the editor already does):
    editor are what the video shows.
 2. Translate lines that have no English yet with the local translator (only when English is shown). With a "vote"
    translator (Best quality) every line one translator wrote is done again.
-3. Write an ASS file: the Japanese line fills syllable by syllable (\\kf) from the recogniser's character
-   times, romaji under it, English at the bottom. Lines stack by themselves when one wraps. An English song
+3. Write an ASS file: the Japanese line fills syllable by syllable (\\kf) from the time each
+   character is sung, romaji under it filling the same way, English at the bottom. Lines stack by themselves when one wraps. An English song
    gets two rows that take turns, so the line you read ahead stays where it is when its turn comes.
 4. Render: the picture fitted over a blurred, darkened copy of itself (any aspect ratio), as one PNG, then
    that still with the lyrics drawn in, the song's audio (or the song without its singer), length of the song.
@@ -98,17 +98,23 @@ def lyric_styles(size: tuple[int, int]) -> dict[str, AssStyle]:
         # karaoke: Secondary is the colour before a syllable is sung, Primary after
         "karaoke": AssStyle("Lyric", "Noto Sans CJK JP", round(76 * s), primary="&H0060D8FF",
                             secondary="&H00FFFFFF", outline=4 * s, bold=1, **common),
-        "romaji": AssStyle("Romaji", "Noto Sans", round(44 * s), primary="&H00F0F0F0", outline=3 * s,
-                           italic=0, **common),
+        "romaji": AssStyle("Romaji", "Noto Sans", round(44 * s), primary="&H0060D8FF", secondary="&H00FFFFFF",
+                           outline=3 * s, italic=0, **common),
         "en": AssStyle("English", "Noto Sans", round(50 * s), primary="&H00B4F0FF", outline=3 * s, italic=1,
                        **common),
     }
 
 
+def _lead(seg, starts: dict[str, Fraction]) -> str:
+    """The wait between a line's appearance and its first syllable, as a tag."""
+    lead = round(float(seg.start - starts[seg.id]) * 100)
+    return f"{{\\k{lead}}}" if lead > 0 else ""
+
+
 def lyric_ass(proj: Project, lines: tuple[str, ...], size: tuple[int, int]) -> tuple[str, list[tuple[float, float]]]:
     """The ASS text, and (start, end) in seconds of every lyric shown."""
     from . import romanize as rz
-    from .lyrics import karaoke_text
+    from .lyrics import karaoke_text, romaji_body, sung_times
     styles = lyric_styles(size)
     segs = [s for s in proj.segments() if s.text_ja.strip()]
     opt = rz.options_from(proj)
@@ -137,16 +143,16 @@ def lyric_ass(proj: Project, lines: tuple[str, ...], size: tuple[int, int]) -> t
             if s.formatting.get("lang") == "en":
                 continue  # sung in English: the lyric line itself is enough
             text = rz.segment_romaji(s, opt)
-            if text.strip():
-                events.append((starts[s.id], s.end, text, styles["romaji"].name))
+            if text.strip():  # it fills like the Japanese above it: many sing from the romaji
+                body = romaji_body(text.strip(), s.text_ja.strip(), sung_times(proj, s), float(s.start), float(s.end), "kf")
+                events.append((starts[s.id], s.end, AssRaw(_lead(s, starts) + body), styles["romaji"].name))
     if "karaoke" in lines:
         for s in segs:
             k = karaoke_text(proj, s)
             if not k:
                 continue
-            lead = round(float(s.start - starts[s.id]) * 100)
-            body = (f"{{\\k{lead}}}" if lead > 0 else "") + str(k).replace("{\\k", "{\\kf")
-            events.append((starts[s.id], s.end, AssRaw(body), styles["karaoke"].name))
+            events.append((starts[s.id], s.end, AssRaw(_lead(s, starts) + str(k).replace("{\\k", "{\\kf")),
+                           styles["karaoke"].name))
     elif "ja" in lines:
         for s in segs:
             events.append((starts[s.id], s.end, s.text_ja, styles["karaoke"].name))

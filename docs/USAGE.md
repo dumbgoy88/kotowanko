@@ -132,7 +132,7 @@ This needs the **Vocal separation, high quality** pack (Mel-Band RoFormer, 464 M
 runs on the graphics card (under a minute a song, ~4 GB of its memory), otherwise on the CPU in about twice the length
 of the song. Without the pack, or with `"lyrics": {"separator": "spleeter"}` in `~/.config/kotowanko/config.json`, songs
 are heard the older way: Spleeter's vocals, ReazonSpeech first and Whisper second. On 20 anime
-openings and endings the new way misheard or missed far less (16% of the sounds wrong instead of 49%; BENCHMARKS.md).
+openings and endings the new way misheard or missed far less (15% of the sounds wrong instead of 49%; BENCHMARKS.md).
 
 **Export → Karaoke video…** makes a video of the lines as they are in the editor (see below); **Karaoke** in the
 subtitle list saves them as ASS with per-syllable timing.
@@ -182,7 +182,7 @@ Paste the real lyrics if you have them: they are used as written, `[Chorus]` lab
 `(x2)` is sung twice. Kotowanko tells you about singing that isn't in your sheet.
 
 **A Japanese song** shows the picture fitted over a
-blurred copy of itself (any size or shape), with the Japanese lighting up as it's sung, romaji under it and
+blurred copy of itself (any size or shape), with the Japanese and the romaji under it lighting up as they are sung, and
 English at the bottom. Choose which of the three to show. The song is recognised in lyrics mode and the English
 comes from your local translator. The song and the picture are only read.
 

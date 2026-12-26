@@ -33,7 +33,7 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
   94% of the words within 0.3 s on 20 public songs with hand-timed words (BENCHMARKS.md). The English timing pack is
   installed here.
 - **Japanese songs** (`services/lyrics.py`): Whisper on RoFormer's vocals with Haas as second opinion, every syllable timed by
-  the aligner: 49 → 16% of the sounds wrong on 20 anime songs not used to choose, 34 → 89% of the syllables within 0.3 s.
+  the aligner: 49 → 15% of the sounds wrong on 20 anime songs not used to choose, 34 → 89% of the syllables within 0.3 s.
 - **Export → Karaoke video…** uses the editor's lines; the video can leave the singer out and have the vote translate.
 - Branch `quality-phase1` holds this work, not merged; pushed. Full suite: `.venv/bin/python -m pytest -q`, passing.
 

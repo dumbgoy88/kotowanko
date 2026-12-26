@@ -84,8 +84,38 @@ def tokenize(text: str, overrides: dict | None = None) -> list[Token]:
 _HIKI = set("24579二四五七九２４５７９")  # にひき, よんひき, ごひき, ななひき, きゅうひき
 
 
+# UniDic cuts お母さん into お + 母 + さん and reads 母 on its own: "Ohaha-san"
+_FAMILY = {"母": ("カア", "カー"), "父": ("トウ", "トー"), "兄": ("ニイ", "ニー"), "姉": ("ネエ", "ネー")}
+_CALLED = {"さん", "ちゃん", "様", "さま", "サン", "チャン", "くん", "君"}
+# Readings UniDic prefers in print, against what people say. On 35 songs with hand-made romaji 私 was sung watashi 15
+# times and watakushi never, 明日 ashita six times and asu once
+_SPOKEN = {("私", "ワタクシ"): "ワタシ", ("明日", "アス"): "アシタ", ("木の下", "コノシタ"): "キノシタ"}
+# 下 after の is もと under a name or a law, した under a thing
+_THINGS = {"木", "空", "星", "月", "太陽", "青空", "夜空", "星空", "机", "雨", "傘", "屋根", "橋", "桜", "光", "ベッド", "階段", "床", "山",
+           "石", "雪", "岩", "崖", "テーブル", "明かり", "灯り", "布団", "枕", "地面", "土", "水", "海", "服", "椅子", "目", "鼻", "足", "腕", "顔",
+           "花", "雲", "虹", "葉", "窓", "樹", "車", "街灯"}
+
+
+def _spoken(tokens: list[Token]) -> None:
+    """Words read the way they are said, in place. Readings you set yourself come first either way."""
+    for i, t in enumerate(tokens):
+        after = tokens[i + 1].surface if i + 1 < len(tokens) else ""
+        if t.surface in _FAMILY and after in _CALLED:
+            t.kana, t.pron = _FAMILY[t.surface]
+        elif t.surface == "姉" and t.kana in ("ネー", "ネエ", "ネ"):
+            t.kana = t.pron = "アネ"
+        elif (t.surface, t.kana) in _SPOKEN:
+            t.kana = t.pron = _SPOKEN[t.surface, t.kana]
+        elif t.surface == "下" and t.kana == "モト" and i > 1 and tokens[i - 1].surface == "の" \
+                and tokens[i - 2].surface in _THINGS:
+            t.kana = t.pron = "シタ"
+        elif t.surface == "一日" and t.kana == "ツイタチ" and not (i and tokens[i - 1].surface.endswith("月")):
+            t.kana = t.pron = "イチニチ"
+
+
 def _fixups(tokens: list[Token], overrides: dict | None = None) -> list[Token]:
     """Known UniDic short-unit readings that lose or gain a sound change."""
+    _spoken(tokens)
     overrides = overrides or {}
     out: list[Token] = []
     for t in tokens:

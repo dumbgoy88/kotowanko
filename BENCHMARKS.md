@@ -812,15 +812,25 @@ songs with lyric sheets, were used to choose; 20 others, one a show, only to che
 
 | | Old | New |
 |---|---:|---:|
-| Sounds wrong / left out / added | 8.4 / 39.5 / 1.3% | 5.0 / 2.7 / 7.9% |
-| Together | 49.2% | **15.6%** |
-| Heard syllables within 0.1 / 0.3 s (19 songs) | 21 / 67% | **60 / 97%** |
+| Sounds wrong / left out / added | 8.4 / 39.3 / 1.2% | 4.8 / 2.7 / 7.3% |
+| Together | 48.9% | **14.9%** |
+| Heard syllables within 0.1 / 0.3 s (19 songs) | 20 / 67% | **60 / 98%** |
 | All sung syllables within 0.3 s | 34% | **89%** |
 
 The 20th song's own subtitles are 1.1 s late throughout, so it is left out of the times. Fansub timing has small constant
 shifts too (0.1 s on several songs). "Added" holds backing vocals the fansubber did not write down, and sung English,
 which counts as wrong in every column. The rule for a stuck recogniser (below) came from one of these 20; without it the
-total is 21.3%.
+total is about 21%.
+
+**Songs that repeat.** The first version compared the two hearings by their words alone. On a full song whose verse comes
+back it took one for the other, added 23 lines a second time and pushed their neighbours up to 38 s early; the openings
+above hardly repeat, so nothing showed. Now sounds more than 10 s apart never match, and an added line the aligner cannot
+find in the singing is dropped (the duplicates scored -2 to -7, real lines -0.5 to -2). Five songs of 4½ minutes joined
+as A B A: 6.4% of the sounds wrong, 97% of the heard syllables within 0.3 s, 11 lines marked as doubtful instead of 81.
+
+**Readings.** Lined up with the fansubbers' romaji, 35 songs showed which readings UniDic gets wrong for singing: 私 was
+sung watashi 15 times and watakushi never, 明日 ashita six times and asu once. Those, 母さん and its kin ("Haha-san"), 木の下
+and 一日 are corrected in `japanese/morph.py`; the numbers above include it (0.5 points).
 
 **Who hears best** (the 13 songs all were run on; each alone, on RoFormer's vocals):
 

@@ -155,20 +155,19 @@ def _place(lines: list[str], path: Path, origin: float, progress: ProgressFn,
 
 
 def _refine(proj: Project, runs: list, source_id: str, lines: list[str], timed: list, progress: ProgressFn,
-            cancel=None) -> tuple[int, list]:
+            cancel=None) -> tuple[int, list, set[int]]:
     """Time every syllable of pasted lyrics, in place (``lyric_align`` calls it); returns the number of lines timed
-    for sure and the singing that is in none of them. The aligner also finds lines the recogniser never heard: a line
+    for sure, the singing that is in none of them, and the lines it was not sure of. The aligner also finds lines the recogniser never heard: a line
     is a guess only when it is unsure too, or unsure and far from where the line was heard."""
     path, origin = _vocals(proj, runs, source_id)
     placed, others = _place(lines, path, origin, progress, cancel)
-    n = 0
+    unsure = {i for i, r in enumerate(placed) if not (r and r[2])}
     for i, r in enumerate(placed):
         if r:
             times, end, sure = r
             start, _e, _ct, guess = timed[i]
             timed[i] = (times[0], end, times, not sure and (guess or abs(times[0] - start) > FAR))
-            n += sure
-    return n, others
+    return len(placed) - len(unsure), others, unsure
 
 
 READING = Reading(T.words, heard_words, align_words, _refine, PACE, 5, "faster-whisper",
