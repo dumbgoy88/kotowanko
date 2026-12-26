@@ -88,8 +88,8 @@ PRESETS: dict[str, Preset] = {
          # sung words score lower than spoken ones, so the retries at higher temperatures matter (a published test on
          # lyrics: 24% of the words wrong with them, 32% without)
          "temperature": [0.0, 0.2, 0.4, 0.6, 0.8, 1.0],
-         # the voice detector is made for speech: on five hard songs it hid a third of the words. Where the separated
-         # voice is loud enough finds the singing (47 → 29% of the words wrong)
+         # the voice detector is made for speech and hid whole verses. Where the separated voice is loud finds the
+         # singing: 30 → 23% of the words wrong on 20 songs
          "loud_regions": {"below": 30, "gap": 3.0}, "vad_clip": False,
          "segmentation": {"language": "en", "max_chars": 44, "max_dur": 8.0}}),
     "archival": Preset("archival", "Archival", "Maximum analysis retaining all evidence",

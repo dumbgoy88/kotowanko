@@ -28,7 +28,8 @@ Shared by the GUI and the CLI: put new behaviour here first. Which component own
   decides flags. Its line score is a good judge (≥ −2.5: 96% of the words within 0.3 s; below: 73%). A wildcard
   between the lines takes singing the sheet lacks, and long ones are reported (`unlisted`).
 - English songs are measured on JamendoLyrics (20 songs, hand-timed words; `scratch/ensong/full.py`, not in Git):
-  vocals by RoFormer, not Spleeter; line ends from the aligner's last letter (the loudness of the voice was worse).
+  vocals by RoFormer, not Spleeter; singing found by the loudness of the vocals (`transcribe.loud_regions`), not by a
+  voice detector, which hides verses; HeartTranscriptor heard worse than Whisper large-v3; line ends from the aligner's last letter (the loudness of the voice was worse).
 - `char_times` has one time per character; in English the space after a word carries the time the word ends, and
   `karaoke_body` lights up whole syllables (a tag inside a word breaks its kerning, one per letter would show).
 - The user's test song and its lyrics never go into Git; test lyrics are invented. Timing is scored against

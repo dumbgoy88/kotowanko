@@ -842,8 +842,20 @@ wildcard between the lines takes singing that is in none of them:
 long as the voice stays loud gained little at best (84% against 81% on the first 68 line ends, down to -6 dB) and hurt
 at every looser threshold (35% at the first one tried), so it is not done.
 
-**The whole path with pasted lyrics** (Whisper's hearing, line placement, aligner) on 15 songs: 94% in place. Without
-the aligner pack, from Whisper's own word times: 48% (median 0.32 s).
+**Hearing the words** without a sheet (Whisper large-v3 on RoFormer vocals; word errors against the Jam-ALT lyrics).
+Whisper's voice detector is made for speech and hid whole verses; where the separated voice is loud finds the singing:
+
+| Words wrong | Five hard songs (used to choose) | The other 15 | All 20 | Of these: left out |
+|---|---:|---:|---:|---:|
+| Voice detector (Silero 0.3) | 47% | 26% | 30% | 20% |
+| No detector | 32% | – | – | – |
+| **Loud stretches** (30 dB under the loud parts, pauses up to 3 s; shipped) | **29%** | **21%** | **23%** | **11%** |
+| HeartTranscriptor-oss (Whisper tuned on lyrics), best of the three ways | 38% | – | – | – |
+
+**The whole path** on all 20 songs (saved hearings and letter scores through the app's own code): pasted lyrics 94% in
+place (median 54 ms); with a stanza missing from the sheet 93%, the gap reported in every song and never on a complete
+sheet; lyrics as heard 95% of the words it got right. Without the aligner pack, from Whisper's word times: 62% (229 ms).
+Two songs from start to finish with the real models: 74 to 122 s for 3½ minutes.
 
 ## Series names as ReazonSpeech hotwords, 2026-12-13
 
