@@ -855,7 +855,7 @@ Whisper's voice detector is made for speech and hid whole verses; where the sepa
 **The whole path** on all 20 songs (saved hearings and letter scores through the app's own code): pasted lyrics 94% in
 place (median 54 ms); with a stanza missing from the sheet 93%, the gap reported in every song and never on a complete
 sheet; lyrics as heard 95% of the words it got right. Without the aligner pack, from Whisper's word times: 62% (229 ms).
-Two songs from start to finish with the real models: 74 to 122 s for 3½ minutes.
+Two songs of 3½ minutes from start to finish with the real models: 109 and 122 s.
 
 ## Series names as ReazonSpeech hotwords, 2026-12-13
 
