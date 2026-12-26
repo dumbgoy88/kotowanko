@@ -72,7 +72,7 @@ def packs() -> list[Pack]:
     except ImportError:
         pass
     from . import karaoke_timing
-    out.append(karaoke_timing.pack())
+    out += karaoke_timing.packs()
     return out
 
 

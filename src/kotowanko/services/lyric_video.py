@@ -1,4 +1,5 @@
-"""A lyrics video from a song and a picture: karaoke Japanese, romaji and English over the image.
+"""A lyrics video from a song and a picture: karaoke Japanese, romaji and English over the image, or, for an
+English song, sing-along lines that light up syllable by syllable with the next line already in view.
 
 Steps (each reuses what the editor already does):
 
@@ -7,7 +8,8 @@ Steps (each reuses what the editor already does):
    editor are what the video shows.
 2. Translate lines that have no English yet with the local translator (only when English is shown).
 3. Write an ASS file: the Japanese line fills syllable by syllable (\\kf) from the recogniser's character
-   times, romaji under it, English at the bottom. Lines stack by themselves when one wraps.
+   times, romaji under it, English at the bottom. Lines stack by themselves when one wraps. An English song
+   gets two rows that take turns, so the line you read ahead stays where it is when its turn comes.
 4. Render: the picture fitted over a blurred, darkened copy of itself (any aspect ratio), as one PNG, then
    that still with the lyrics drawn in, the song's audio, length of the song.
 
@@ -34,7 +36,11 @@ from ..project.store import Project
 
 ProgressFn = Callable[[float, str], None]
 LINES = ("karaoke", "romaji", "en")  # what can be shown, top to bottom
+ENGLISH_LINES = ("karaoke", "next")  # an English song: the line being sung, and the one after it
 LEAD_IN = Fraction(1, 2)  # a line appears up to half a second before it is sung
+READ_AHEAD = 2.0  # seconds the first lines after a pause are shown before they are sung
+SCREEN_GAP = 5.0  # a pause this long clears the screen
+ROW_CHARS = 42  # longer English lines are shown in two parts, each when it is sung
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".avif", ".jxl"}
 
 
@@ -44,7 +50,8 @@ class LyricVideoRequest:
     image: Path
     dest: Path
     project: Path | None = None  # default: the song's project in the projects folder
-    lines: tuple[str, ...] = LINES
+    language: str = "ja"  # what is sung: "ja" or "en"
+    lines: tuple[str, ...] | None = None  # default: everything the language can show
     size: tuple[int, int] = (1920, 1080)
     fps: int = 30
     second_hearing: bool = True  # lyrics mode: a second recogniser flags lines it heard differently
@@ -68,6 +75,7 @@ class LyricVideoResult:
     detail: str
     checks: dict = field(default_factory=dict)
     elapsed_s: float = 0.0
+    language: str = "ja"
 
     def to_json(self) -> dict:
         d = dict(self.__dict__)
@@ -146,6 +154,110 @@ def lyric_ass(proj: Project, lines: tuple[str, ...], size: tuple[int, int]) -> t
     return write_ass(events, used, title=title, play_res=size), shown
 
 
+# --- English songs ------------------------------------------------------------------------------
+
+@dataclass
+class _Row:
+    text: str
+    times: list[float] | None  # when each character is sung
+    start: float
+    end: float
+
+
+def _rows(proj: Project) -> list[_Row]:
+    """The song's lines as shown: long ones in parts."""
+    from ..english.song_text import breaks
+    from .lyrics import sung_times
+    out: list[_Row] = []
+    for s in proj.segments():
+        text = s.text_ja.strip()
+        if not text:
+            continue
+        start, end = float(s.start), float(s.end)
+        times = sung_times(proj, s) or [start + (end - start) * i / len(text) for i in range(len(text))]
+        cuts, todo = {0, len(text)}, [(0, len(text))]
+        while todo:
+            a, b = todo.pop()
+            if b - a <= ROW_CHARS:
+                continue
+            good = breaks(text[a:b])
+            if not good:
+                continue
+            at = a + max(good, key=lambda i: min(good[i], 3.0) - 6.0 * abs(i / (b - a) - 0.5))
+            cuts.add(at)
+            todo += [(a, at), (at, b)]
+        marks = sorted(cuts)
+        for a, b in zip(marks, marks[1:]):
+            part = text[a:b].rstrip()
+            stop = times[a + len(part)] if a + len(part) < len(text) else end
+            out.append(_Row(part, times[a:a + len(part)], times[a] if a else start, max(stop, times[a] + 0.1)))
+    return out
+
+
+def _on_screen(rows: list[_Row], read_ahead: bool, total: float | None = None) -> list[tuple[float, float, int]]:
+    """(appears, goes, place) for every row; place 0 is the upper one, 1 the lower. Two rows take turns: a line
+    comes in where the line before last was, while the line in between is sung."""
+    out: list[tuple[float, float, int]] = []
+    if not read_ahead:
+        before = 0.0
+        for r in rows:
+            out.append((min(max(before, r.start - float(LEAD_IN)), r.start), r.end, 1))
+            before = r.end
+        return out
+    screens: list[list[int]] = []
+    for i, r in enumerate(rows):
+        if not i or r.start - rows[i - 1].end >= SCREEN_GAP:
+            screens.append([])
+        screens[-1].append(i)
+    cleared = 0.0
+    for screen in screens:
+        gone: list[float] = []
+        first = min(max(cleared, rows[screen[0]].start - READ_AHEAD), rows[screen[0]].start)
+        for k, i in enumerate(screen):
+            appears = first if k < 2 else min(gone[k - 2], rows[i].start)
+            last = k == len(screen) - 1
+            goes = max(rows[i].end + (0.6 if last else 0.15), appears + 0.1)
+            if k + 2 < len(screen):  # never still there when the next line in its place is due
+                goes = max(min(goes, rows[screen[k + 2]].start), rows[i].start + 0.1)
+            gone.append(goes)
+            out.append((appears, min(goes, total) if total else goes, k % 2))
+        cleared = max(gone) + 0.1
+    return out
+
+
+_NARROW, _BROAD = set("iljtfrI.,'’!:;|()[]\"“”- "), set("mwMW@—")
+
+
+def _width(text: str) -> float:
+    """Roughly how wide a line is in Noto Sans Bold, in ems."""
+    return sum(0.33 if c in _NARROW else 0.95 if c in _BROAD else 0.69 if c.isupper() else 0.61 for c in text)
+
+
+def english_ass(proj: Project, lines: tuple[str, ...], size: tuple[int, int],
+                total: float | None = None) -> tuple[str, list[tuple[float, float]]]:
+    """The ASS text for an English song, and (start, end) in seconds of every line shown."""
+    from .lyrics import karaoke_body
+    s = size[1] / 1080
+    font, margin = round(100 * s), round(90 * s)
+    look = dict(primary="&H0060D8FF", secondary="&H00FFFFFF", outline=4 * s, shadow=2 * s, back="&H96000000", bold=1,
+                alignment=2, margin_l=margin, margin_r=margin)
+    styles = [AssStyle("Upper", "Noto Sans", font, margin_v=round(200 * s), **look),
+              AssStyle("Lower", "Noto Sans", font, margin_v=round(80 * s), **look)]
+    rows = _rows(proj)
+    events, shown = [], []
+    for r, (appears, goes, place) in zip(rows, _on_screen(rows, "next" in lines, total)):
+        lead = round((r.start - appears) * 100)
+        em = font * 0.734  # an ASS font size counts the whole line height; Noto Sans letters are this much of it
+        fit = min(1.0, (size[0] - 2 * margin) / (_width(r.text) * em))
+        body = (f"{{\\fad({150 if lead >= 15 else 0},100)}}" + (f"{{\\fs{round(font * fit)}}}" if fit < 1 else "")
+                + (f"{{\\k{lead}}}" if lead > 0 else "")
+                + karaoke_body(r.text, r.times, r.start, r.end, english=True, tag="kf"))
+        events.append((Fraction(appears).limit_denominator(1000), Fraction(goes).limit_denominator(1000),
+                       AssRaw(body), styles[place].name, place))
+        shown.append((appears, goes))
+    return write_ass(events, styles, title=proj.get_meta("title") or proj.path.stem, play_res=size), shown
+
+
 # --- picture ------------------------------------------------------------------------------------
 
 def background_filter(size: tuple[int, int]) -> str:
@@ -183,8 +295,11 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
         raise FileExistsError("refusing to overwrite the song or the picture")
     if dest.exists() and not req.overwrite:
         raise FileExistsError(f"{dest} exists (choose overwrite to replace it)")
-    if not set(req.lines) <= {*LINES, "ja"} or not req.lines:
-        raise ValueError(f"lines must be some of {', '.join(LINES)}")
+    english = req.language == "en"
+    lines = tuple(req.lines if req.lines is not None else ENGLISH_LINES if english else LINES)
+    if not lines or not set(lines) <= (set(ENGLISH_LINES) if english else {*LINES, "ja"}) \
+            or (english and "karaoke" not in lines):
+        raise ValueError(f"lines must be some of {', '.join(ENGLISH_LINES if english else LINES)}")
     info = probe(audio)
     if not info.audio_streams():
         raise MediaError(f"{audio.name} has no audio")
@@ -197,31 +312,46 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
 
     # 1. lyrics
     recognised, uncertain = False, 0
-    have = False
+    have = other = False
     if project.exists() and req.recognise != "always":
         with Project.open(project) as p:
-            have = any(s.text_ja.strip() for s in p.segments())
+            segs = [s for s in p.segments() if s.text_ja.strip()]
+            # a song heard in the other language before (the wrong one was chosen) is heard again. Most lines
+            # decide: a Japanese song has English ones, and a line added by hand carries no language
+            other = bool(segs) and english != (sum(s.formatting.get("lang") == "en" for s in segs) * 2 > len(segs))
+            have = bool(segs) and not other
+    pasted = bool(req.lyrics_text and req.lyrics_text.strip())
     if not have:
         from .lyrics import analyze
-        tsvc.transcribe(tsvc.TranscribeRequest(media=audio, project=project, preset="lyrics",
-                                               stream_index=req.stream_index), stage(0.0, 0.45), cancel)
-        res = analyze(project, "accurate" if req.second_hearing else None, stage(0.45, 0.6), cancel)
-        recognised, uncertain = True, res.uncertain
+        tsvc.transcribe(tsvc.TranscribeRequest(media=audio, project=project,
+                                               preset="lyrics-en" if english else "lyrics",
+                                               stream_index=req.stream_index, allow_fewer=other),
+                        stage(0.0, 0.45), cancel)
+        recognised = True
+        if not english:
+            uncertain = analyze(project, "accurate" if req.second_hearing else None, stage(0.45, 0.6),
+                                cancel).uncertain
+        elif not pasted:
+            from . import english_song
+            uncertain = english_song.analyze(project, stage(0.45, 0.6), cancel).uncertain
     else:
         with Project.open(project) as p:
             uncertain = sum(1 for s in p.segments() if any(f.get("code") == "uncertain_lyric" for f in s.flags))
+        if english and not pasted:  # lines corrected in the editor are timed again
+            from . import english_song
+            english_song.retime(project, stage(0.3, 0.6), cancel)
     if cancel is not None and cancel.is_set():
         raise Cancelled()
     aligned = None
-    if req.lyrics_text and req.lyrics_text.strip():
+    if pasted:
         from .lyric_align import align_lyrics
-        al = align_lyrics(project, req.lyrics_text, stage(0.6, 0.64), cancel)
+        al = align_lyrics(project, req.lyrics_text, stage(0.6, 0.64), cancel, req.language)
         aligned = {"matched": al.matched, "estimated_lines": al.guessed, "fine_timed": al.refined,
                    "fine_timing_error": al.fine_timing_error, "unlisted": al.unlisted}
         uncertain = al.guessed
     # 2. English
     translated = 0
-    if "en" in req.lines:
+    if "en" in lines and not english:
         from . import translate as trsvc
         progress(0.6, "translating the lyrics")
         tr = trsvc.translate_project(trsvc.TranslateRequest(project=project, model=req.translator, names="off"),
@@ -233,7 +363,8 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
     ok = False
     try:
         with Project.open(project) as p:
-            text, shown = lyric_ass(p, tuple(req.lines), req.size)
+            text, shown = english_ass(p, lines, req.size, float(info.duration or 0) or None) if english else \
+                lyric_ass(p, lines, req.size)
             n_lines = sum(1 for s in p.segments() if s.text_ja.strip())
         if not shown:
             raise MediaError("no lyrics were recognised in this song (is it instrumental?)")
@@ -271,7 +402,7 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
         shutil.rmtree(work, ignore_errors=True)
     progress(1.0, "done")
     return LyricVideoResult(dest.resolve(), project, n_lines, uncertain, translated, aligned, recognised, ok, detail,
-                            checks, round(time.monotonic() - t0, 1))
+                            checks, round(time.monotonic() - t0, 1), req.language)
 
 
 def _verify(out: Path, bg: Path, total: float, shown: list[tuple[float, float]], _duration, _streams,
@@ -292,7 +423,13 @@ def _verify(out: Path, bg: Path, total: float, shown: list[tuple[float, float]],
     spans = sorted(shown)
     mids = sorted({round((a + b) / 2, 2) for a, b in spans if b - a > 0.6 and (a + b) / 2 < d - 0.5})
     picks = [mids[len(mids) * k // 5] for k in range(1, 5)] if len(mids) >= 5 else mids
-    gaps = [round((x[1] + y[0]) / 2, 2) for x, y in zip(spans, spans[1:]) if y[0] - x[1] > 1.5]
+    busy: list[list[float]] = []  # stretches with any lyric on screen (rows overlap)
+    for a, b in spans:
+        if busy and a <= busy[-1][1]:
+            busy[-1][1] = max(busy[-1][1], b)
+        else:
+            busy.append([a, b])
+    gaps = [round((x[1] + y[0]) / 2, 2) for x, y in zip(busy, busy[1:]) if y[0] - x[1] > 1.5]
     if spans and spans[0][0] > 1.5:
         gaps.insert(0, round(spans[0][0] / 2, 2))
     with_lyrics, between = [], None

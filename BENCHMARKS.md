@@ -801,6 +801,50 @@ own (VAD-clipped) line start, median 0.1 s. Whisper's word times were unusable a
 segment's first word where the previous segment ended (幸 at 21.6 s, せ at 27.0 s), which put lines up to 11 s
 early until corrected. Filler removal on the Trillion Game opening: 6 of 18 lines dropped (はい ×5, あ).
 
+## English songs, 2026-12-25
+
+The 20 English songs of JamendoLyrics (public, 5,693 words timed by hand; lyrics text of Jam-ALT for the word
+errors), 3 to 5 minutes each, many genres. Error of each word's start; "in place" is within 0.3 s.
+
+**Aligners** given the right lyrics, on the same five songs, vocals by Spleeter:
+
+| Model | Median error | Within 0.1 s | In place |
+|---|---:|---:|---:|
+| **hcX02/echora-mms-300m-multilingual-lyrics-forced-aligner** (v8, tuned on lyrics) | **68 ms** | **65%** | **90%** |
+| facebook/wav2vec2-large-960h-lv60-self | 75 ms | 62% | 88% |
+| NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn (our Japanese one) | 81 ms | 60% | 86% |
+| MahmoudAshraf/mms-300m-1130-forced-aligner (four of the songs) | 302 ms | 35% | 50% |
+
+**Vocals** (Echora, all 20 songs):
+
+| Separation | Median error | Within 0.1 s | In place | Within 1 s |
+|---|---:|---:|---:|---:|
+| Spleeter | 65 ms | 67% | 88% | 93% |
+| **Mel-Band RoFormer** (shipped for English) | **55 ms** | **76%** | **94%** | **98%** |
+
+The gain is in the hard songs (60 → 95%, 64 → 90%, 63 → 84% in place); two stay at 65% and 80%.
+
+**RoFormer on the graphics card** (onnxruntime-webgpu 1.27, RX 9070 XT): 0.5 s a chunk against 7 s on the CPU, a
+4:22 song in 50 s, about 4 GB of graphics memory; output equal to the CPU's to -121 dB.
+
+**Lyrics with a part missing** (a stanza left out of every sheet; cost chosen on nine songs, same result on all 20). A
+wildcard between the lines takes singing that is in none of them:
+
+| | Complete sheet | Stanza missing | Missing part noticed |
+|---|---:|---:|---:|
+| No wildcard | 94.2% | 88.4% | – |
+| **Wildcard at 0.5 a frame** | **94.3%** | **92.8%** | all songs checked (15), none claimed on complete sheets |
+
+**Is the aligner sure?** Lines with a mean letter score of −2.5 or more (779 of 868): 96% of the words in place. Below:
+73%, and one line in six off by more than 2 s. Those are flagged.
+
+**Line ends**: the aligner's last letter is within 0.3 s for 85% of the lines (median +0.03 s). Holding the line for as
+long as the voice stays loud gained little at best (84% against 81% on the first 68 line ends, down to -6 dB) and hurt
+at every looser threshold (35% at the first one tried), so it is not done.
+
+**The whole path with pasted lyrics** (Whisper's hearing, line placement, aligner) on 15 songs: 94% in place. Without
+the aligner pack, from Whisper's own word times: 48% (median 0.32 s).
+
 ## Series names as ReazonSpeech hotwords, 2026-12-13
 
 Full ep01–02, ReazonSpeech, with hotwords ハル/ガク/ドラゴンバンク/キリカ/水樹 at score 1.5. Without hotwords the new decode

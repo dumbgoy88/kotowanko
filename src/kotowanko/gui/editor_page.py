@@ -184,7 +184,7 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
         for label, code in (("Japanese", "ja"), ("English", "en"), ("Romaji", "romaji"), ("Hiragana", "hiragana"),
                             ("Katakana", "katakana"), ("English + Japanese (ASS)", "en+ja"),
                             ("English + Japanese + romaji (ASS)", "en+ja+romaji"),
-                            ("Furigana (kanji with readings)", "furigana"), ("Karaoke (Japanese, ASS)", "karaoke"),
+                            ("Furigana (kanji with readings)", "furigana"), ("Karaoke (ASS)", "karaoke"),
                             ("Karaoke + romaji (ASS)", "karaoke+romaji")):
             self.export_lang.addItem(label, code)
         self.export_lang.setToolTip("Language to export")

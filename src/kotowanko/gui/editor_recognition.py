@@ -28,7 +28,7 @@ class RecognitionMixin:
             return
         self.commit_edit(advance=False)
         preset = self.preset_combo.currentData()
-        if preset != "lyrics" and not allow_fewer and self._is_song():
+        if not presets.is_song(preset) and not allow_fewer and self._song_preset():
             box = QMessageBox(QMessageBox.Question, "Kotowanko",
                               "This file was recognised as a song (Lyrics preset). Speech presets listen to the "
                               "whole mix and usually hear only a line or two of singing.\n\nUse the Lyrics preset?",
@@ -38,12 +38,12 @@ class RecognitionMixin:
             box.addButton(QMessageBox.Cancel)
             box.exec()
             if box.clickedButton() is lyr:
-                self.preset_combo.setCurrentIndex(self.preset_combo.findData("lyrics"))
-                preset = "lyrics"
+                preset = self._song_preset()
+                self.preset_combo.setCurrentIndex(self.preset_combo.findData(preset))
             elif box.buttonRole(box.clickedButton()) != QMessageBox.DestructiveRole:
                 return
         series = (G.series_of_project(self.project) if self.project else None) or G.series_from_filename(self.info.path)
-        if preset != "lyrics":
+        if not presets.is_song(preset):
             ask_cast(self, [series])
         hints = self.prompt_edit.text().strip() or None
         names = presets.get(preset).engine in ("reazonspeech-k2", "haas")  # no prompt: hints become hotwords
@@ -71,11 +71,13 @@ class RecognitionMixin:
             if row >= 0:
                 self.table.selectRow(row)
 
-    def _is_song(self) -> bool:
+    def _song_preset(self) -> str | None:
+        """The Lyrics preset (Japanese or English) this file was recognised with, or None for speech."""
         try:
-            return self.project is not None and any(r["preset"] == "lyrics" for r in self.project.runs())
+            runs = self.project.runs() if self.project is not None else []
+            return next((r["preset"] for r in reversed(runs) if presets.is_song(r["preset"])), None)
         except Exception:
-            return False
+            return None
 
     def cancel_transcription(self) -> None:
         if self.job:
@@ -99,7 +101,7 @@ class RecognitionMixin:
                              f"{res.held_back['new']}.")
             self.puppy_state.emit("warn")
             return
-        if self.preset_combo.currentData() == "lyrics":
+        if presets.is_song(self.preset_combo.currentData()):
             # second hearing, uncertain lines, repeats — queued right after the thread winds down
             self._later(300, self.analyze_lyrics)
         else:
@@ -224,8 +226,16 @@ class RecognitionMixin:
     def analyze_lyrics(self) -> None:
         if not self.project_path or self.running:
             return
-        from ..services.lyrics import analyze
         path = self.project_path
+        if self._song_preset() == "lyrics-en":
+            from ..services import english_song
+            self._run_job(FunctionJob(
+                lambda progress, cancel: english_song.analyze(path, progress=progress, cancel=cancel),
+                lambda r: (f"Lyrics: {r.timed} of {r.lines} line(s) timed syllable by syllable, {r.uncertain} likely "
+                           f"misheard (flagged), {r.repeats} repeated passage(s). Export → Karaoke, or Home → Lyrics "
+                           "video.")), "listen")
+            return
+        from ..services.lyrics import analyze
         self._run_job(FunctionJob(lambda progress, cancel: analyze(path, progress=progress, cancel=cancel),
                                   lambda r: (f"Lyrics: {r.uncertain} of {r.lines} line(s) uncertain (flagged, left "
                                              f"as heard; alternatives on keys 1–9), {r.repeats} repeated passage(s). "

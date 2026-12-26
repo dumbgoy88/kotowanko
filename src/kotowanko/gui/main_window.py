@@ -104,13 +104,15 @@ class MainWindow(QMainWindow):
         def edit(song: Path, project: Path) -> None:
             self.nav.setCurrentRow(1)
             if self.transcribe.open_media(song, project):
-                i = self.transcribe.preset_combo.findData("lyrics")
+                i = self.transcribe.preset_combo.findData(self.transcribe._song_preset() or "lyrics")
                 if i >= 0:
                     self.transcribe.preset_combo.setCurrentIndex(i)
+        self._free_translator()
         LyricVideoDialog(self, edit, self.settings).exec()
 
     def _free_translator(self) -> None:
-        """Make subtitles loads its own translators: the editor's idle one must not hold the GPU memory meanwhile."""
+        """Make subtitles and Lyrics video load their own models: the editor's idle translator must not hold the GPU
+        memory meanwhile."""
         if self.transcribe.tr_session and not self.transcribe.running:
             self.transcribe.tr_session.close()
 

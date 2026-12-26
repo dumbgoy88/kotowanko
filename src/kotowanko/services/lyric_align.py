@@ -15,6 +15,7 @@ karaoke export and the lyrics video light up each character when it is sung.
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -40,6 +41,20 @@ _ROWS = {"ア": "アカサタナハマヤラワガザダバパァャヮヵ", "�
          "ウ": "ウクスツヌフムユルグズヅブプゥュヴ", "エ": "エケセテネヘメレゲゼデベペェヶ",
          "オ": "オコソトノホモヨロヲゴゾドボポォョ"}
 VOWEL = {c: v for v, row in _ROWS.items() for c in row}
+
+
+@dataclass(frozen=True)
+class Reading:
+    """How one language's lyrics are lined up with what was heard (Japanese below, English in ``english_song``)."""
+    units: Callable  # line → [(sound, offset)], what the two are compared by
+    heard: Callable  # (project, run id) → [(sound, start, end)]
+    align: Callable  # (lyric sounds, heard sounds) → (index of the heard sound for each or None, score)
+    refine: Callable  # times each syllable with the karaoke aligner, in place; → (lines changed, singing that is in
+    #                   none of the lines, or None when it cannot tell)
+    pace: float  # seconds a sound takes, before the first and after the last anchor
+    unlisted: int  # this many sounds the lyrics do not have are worth telling the user
+    fine_engine: str  # engine whose word times are the finer ones
+    nothing: str  # what to say when the lyrics have no sounds
 
 
 @dataclass
@@ -90,6 +105,9 @@ def _is_romaji_of(ascii_line: str, ja_line: str) -> bool:
     return bool(a and b) and difflib.SequenceMatcher(None, collapse(a), collapse(b)).ratio() >= 0.6
 
 
+_LRC_TIME = re.compile(r"^(?:\[\d+:\d\d(?:[.:]\d+)?\]\s*)+")  # a timed sheet: [00:12.34]
+
+
 def _is_section_header(line: str) -> bool:
     """[Verse 1], [ヴァース1], 【サビ】, [歌手「曲名」 歌詞]: labels, not sung."""
     return len(line) >= 2 and (line[0], line[-1]) in {("[", "]"), ("［", "］"), ("【", "】")}
@@ -97,7 +115,6 @@ def _is_section_header(line: str) -> bool:
 
 def _is_site_junk(line: str) -> bool:
     """Lines lyrics sites add: Genius's "123Embed" trailer and Mojim's watermark (which replaces a sung line)."""
-    import re
     return bool(re.fullmatch(r"\d*Embed", line)) or line.startswith("もっと沢山の歌詞は")
 
 
@@ -110,7 +127,7 @@ def parse_lyrics(text: str) -> list[LyricLine]:
     blocks: list[list[str]] = [[]]
     skipping = False  # inside a lyrics site's "You might also like" list
     for raw in (text or "").splitlines():
-        line = raw.strip().replace("\u3000", " ").strip()
+        line = _LRC_TIME.sub("", raw.strip()).replace("\u3000", " ").strip()
         header = bool(line) and _is_section_header(line)
         if skipping and line and not header:
             continue
@@ -159,6 +176,24 @@ def parse_lyrics(text: str) -> list[LyricLine]:
                 out.append(LyricLine(line, en_for.get(i)))
             else:
                 out.append(LyricLine(line, None, sung_english=True))
+    return out
+
+
+_LABEL = re.compile(r"(?:(?:pre|post)[- ]?)?(?:verse|chorus|bridge|intro|outro|hook|refrain|interlude|break|"
+                    r"instrumental|solo|coda)\b[\s\d.:()\-–x×]*", re.IGNORECASE)
+_TIMES_SUNG = re.compile(r"\s*[(\[]?\s*(?:[x×]\s?([2-9])|([2-9])\s?[x×])\s*[)\]]?$", re.IGNORECASE)
+
+
+def parse_english(text: str) -> list[LyricLine]:
+    """The sung lines of an English sheet: section labels without brackets ("Chorus:") are dropped, and a line
+    marked (x2) is sung twice."""
+    out: list[LyricLine] = []
+    for x in parse_lyrics(text):
+        if _LABEL.fullmatch(x.ja):
+            continue
+        m = _TIMES_SUNG.search(x.ja)
+        line = x.ja[:m.start()].rstrip() if m else x.ja
+        out += [LyricLine(line, None, sung_english=True)] * (int(m.group(1) or m.group(2)) if m and line else 1)
     return out
 
 
@@ -382,7 +417,8 @@ def align(lyric: list[str], heard: list[str]) -> tuple[list[int | None], float]:
     return out, score
 
 
-def _times(match: list[int | None], heard: list[tuple[str, float, float]], end_of_audio: float) -> list[float]:
+def _times(match: list[int | None], heard: list[tuple[str, float, float]], end_of_audio: float,
+           pace: float = SECONDS_PER_KANA) -> list[float]:
     """A start time for every lyric sound: its heard sound's, else interpolated between anchors."""
     t: list[float | None] = [heard[m][1] if m is not None else None for m in match]
     anchors = [i for i, x in enumerate(t) if x is not None]
@@ -390,9 +426,9 @@ def _times(match: list[int | None], heard: list[tuple[str, float, float]], end_o
         return [0.0] * len(t)
     first, last = anchors[0], anchors[-1]
     for i in range(first):
-        t[i] = max(0.0, t[first] - SECONDS_PER_KANA * (first - i))
+        t[i] = max(0.0, t[first] - pace * (first - i))
     for i in range(last + 1, len(t)):
-        t[i] = min(end_of_audio, t[last] + SECONDS_PER_KANA * (i - last))
+        t[i] = min(end_of_audio, t[last] + pace * (i - last))
     for a, b in zip(anchors, anchors[1:]):
         for i in range(a + 1, b):
             t[i] = t[a] + (t[b] - t[a]) * (i - a) / (b - a)
@@ -431,19 +467,29 @@ def _song_runs(proj: Project, source_id: str | None) -> list[dict]:
     return with_text
 
 
-def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, cancel=None) -> AlignResult:
+def _reading_of(language: str) -> Reading:
+    if language == "en":
+        from .english_song import READING
+        return READING
+    return Reading(_kana, heard_sounds, align, _refine, SECONDS_PER_KANA, UNLISTED_MIN_SOUNDS, "reazonspeech",
+                   "the lyrics have no Japanese to time")
+
+
+def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, cancel=None,
+                 language: str = "ja") -> AlignResult:
     from ..media.probe import probe
+    reading = _reading_of(language)
     progress = progress or (lambda f, s: None)
     t0 = time.monotonic()
-    parsed = parse_lyrics(text)
+    parsed = parse_lyrics(text) if language == "ja" else parse_english(text)
     lines = [x.ja for x in parsed]
     if not lines:
         raise ValueError("no lyrics to time: paste the lyrics, one sung line per line")
     lyric_units: list[tuple[str, int, int]] = []  # sound, line, character in line
     for li, line in enumerate(lines):
-        lyric_units += [(u, li, ch) for u, ch in _kana(line)]
+        lyric_units += [(u, li, ch) for u, ch in reading.units(line)]
     if not lyric_units:
-        raise ValueError("the lyrics have no Japanese to time")
+        raise ValueError(reading.nothing)
     with Project.open(project) as proj:
         runs = _song_runs(proj, None)
         if not runs:
@@ -458,15 +504,15 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, c
         tried = {}
         for k, run in enumerate(runs[-4:]):
             progress(0.1 + 0.6 * k / min(3, len(runs)), "lining the lyrics up with the song")
-            heard = heard_sounds(proj, run["id"])
+            heard = reading.heard(proj, run["id"])
             if not heard:
                 continue
-            match, score = align([u for u, _l, _c in lyric_units], [h[0] for h in heard])
+            match, score = reading.align([u for u, _l, _c in lyric_units], [h[0] for h in heard])
             share = sum(m is not None for m in match) / len(match)
             tried[run["id"]] = round(share, 3)
             # ReazonSpeech times every character; Whisper's word times are coarser and glitch at segment
             # starts. Measured on a song: both matched the lyrics equally, Reazon's line starts were right.
-            fine = run["engine"].startswith("reazonspeech")
+            fine = run["engine"].startswith(reading.fine_engine)
             rank = (round(share / 0.05), fine, score)
             if best is None or rank > best[0]:
                 best = (rank, run, heard, match, share)
@@ -474,7 +520,7 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, c
             raise ProjectError("the recognition of this song heard nothing to line the lyrics up with")
         _score, run, heard, match, share = best
         end_of_audio = duration or (heard[-1][2] + 2.0)
-        starts = _times(match, heard, end_of_audio)
+        starts = _times(match, heard, end_of_audio, reading.pace)
         progress(0.8, "writing the timed lyrics")
         # per line: the times of its characters, and how much of it was really heard
         per_line: list[dict] = [{"chars": {}, "n": 0, "hit": 0, "last_end": None} for _ in lines]
@@ -486,9 +532,9 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, c
                 d["hit"] += 1
                 d["last_end"] = heard[match[idx]][2]
             else:
-                d["last_end"] = starts[idx] + SECONDS_PER_KANA
+                d["last_end"] = starts[idx] + reading.pace
         tb = TimeBase(run["tb_num"], run["tb_den"])
-        unlisted = _unlisted(heard, match, [li for _u, li, _c in lyric_units])
+        unlisted = _unlisted(heard, match, [li for _u, li, _c in lyric_units], reading.unlisted)
         timed: list[tuple[float, float, list[float], bool]] = []
         for li, line in enumerate(lines):
             d = per_line[li]
@@ -521,15 +567,19 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, c
                 n = max(1, len(lines[k]))
                 timed[k] = (s, e, [s + (e - s) * c / n for c in range(len(lines[k]))], True)
             li = run_end
-        refined, fine_error = 0, ""
+        refined, fine_error, found = 0, "", None
         from . import karaoke_timing
-        if karaoke_timing.enabled():
+        if karaoke_timing.enabled(language):
             try:
-                refined = _refine(proj, runs, source_id, lines, timed,
-                                  lambda f, s: progress(0.8 + 0.15 * f, s), cancel)
+                refined, found = reading.refine(proj, runs, source_id, lines, timed,
+                                                lambda f, s: progress(0.8 + 0.15 * f, s), cancel)
             except (RuntimeError, OSError, ValueError) as e:  # keep our own timing
                 fine_error = str(e).splitlines()[0][:300] if str(e) else type(e).__name__
-        early = _around_unlisted(timed, unlisted)
+        early: set[int] = set()
+        if found is None:
+            early = _around_unlisted(timed, unlisted)
+        else:  # the aligner has kept the lines out of it already
+            unlisted = found
         guessed = 0
         with proj.edit("Paste lyrics") as g:
             for old in proj.segments(source_id):
@@ -595,7 +645,7 @@ def _around_unlisted(timed: list, unlisted: list[tuple[float, float]]) -> set[in
 
 
 def _unlisted(heard: list[tuple[str, float, float]], match: list[int | None],
-              unit_line: list[int]) -> list[tuple[float, float]]:
+              unit_line: list[int], least: int = UNLISTED_MIN_SOUNDS) -> list[tuple[float, float]]:
     """Stretches of heard singing that no lyric lines up with (seconds). A stretch may contain the sounds of
     one lyric line (pulled into it because nothing else fit); a second line's sounds end it."""
     line_of = {m: unit_line[k] for k, m in enumerate(match) if m is not None}
@@ -608,7 +658,7 @@ def _unlisted(heard: list[tuple[str, float, float]], match: list[int | None],
         if cur is not None and i < len(heard) and len(cur[3] | {line_of[i]}) < 2:
             cur[3].add(line_of[i])
             continue
-        if cur is not None and cur[2] >= UNLISTED_MIN_SOUNDS and cur[1] - cur[0] >= UNLISTED_MIN_SECONDS:
+        if cur is not None and cur[2] >= least and cur[1] - cur[0] >= UNLISTED_MIN_SECONDS:
             if spans and cur[0] - spans[-1][1] < 2.0:  # one stretch, split where a stray lyric sound matched
                 spans[-1] = (spans[-1][0], cur[1])
             else:
@@ -630,24 +680,26 @@ def _heard_text(proj: Project, run_id: str, a: float, b: float) -> str:
 
 
 def _vocals(proj: Project, runs: list, source_id: str) -> tuple[Path, float]:
-    """The separated vocals the song was recognised from (cached), and the time of their first sample."""
-    for r in reversed(runs):
+    """The separated vocals the song was recognised from (cached), and the time of their first sample. The longest
+    of them: "Try harder" on a line leaves runs of a few seconds."""
+    for r in sorted(reversed(runs), key=lambda r: -int(json.loads(r["audio_json"] or "{}").get("num_samples") or 0)):
         a = json.loads(r["audio_json"] or "{}")
         p = Path(a.get("path") or "")
         if ".vocals." in p.name and p.is_file():
             return p, float(Fraction(a.get("origin") or "0"))
     from ..media.probe import probe
-    from .variants import extract_variant
+    from .variants import extract_variant, separator
     r = runs[-1]
     a = json.loads(r["audio_json"] or "{}")
     info = probe(Path(proj.source(source_id)["path"]))
     ex = extract_variant(info, info.stream(r["stream_index"]), Fraction(a.get("origin") or "0"), None, "vocals",
-                         channel_mode=a.get("channel_mode") or "mix")
+                         channel_mode=a.get("channel_mode") or "mix",
+                         separator_kind=separator(json.loads(r["settings_json"] or "{}").get("separator")))
     return ex.path, float(ex.origin)
 
 
 def _refine(proj: Project, runs: list, source_id: str, lines: list[str], timed: list, progress: ProgressFn,
-            cancel=None) -> int:
+            cancel=None) -> tuple[int, None]:
     """Re-time the syllables of every heard line with the karaoke aligner (in place); returns lines changed.
     Lines flagged as guesses keep their estimate: the aligner forces their sounds somewhere whether or not they
     were heard (measured: unheard chants squeezed into 0.4 s)."""
@@ -658,7 +710,7 @@ def _refine(proj: Project, runs: list, source_id: str, lines: list[str], timed: 
     # were matched to the start of the next line, pulling its first syllable a second or more early
     todo = [li for li, (s, _e, _ct, _g) in enumerate(timed) if s is not None and units[li]]
     if not any(not timed[li][3] for li in todo):
-        return 0
+        return 0, None
     res = karaoke_timing.refine(audio, [{"start": timed[li][0] - origin, "end": timed[li][1] - origin,
                                          "units": [u for u, _c in units[li]]} for li in todo], progress, cancel)
     n = 0
@@ -677,4 +729,4 @@ def _refine(proj: Project, runs: list, source_id: str, lines: list[str], timed: 
         _fill(ct, known[0], end)
         timed[li] = (known[0], end, ct, False)
         n += 1
-    return n
+    return n, None

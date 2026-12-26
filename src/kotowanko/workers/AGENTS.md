@@ -2,8 +2,9 @@
 
 Standalone scripts run by `asr/runner.run_worker` in *other* Python environments:
 `fw_worker.py` (faster-whisper venv), `reazon_worker.py` and `sherpa_tools_worker.py` (ReazonSpeech /
-sherpa-onnx venv: diarize, denoise, Spleeter), `roformer_worker.py` (faster-whisper venv: onnxruntime),
-`karaoke_align_worker.py` (`$XDG_DATA_HOME/kotowanko/runtime/karaoke-timing`: CPU torch + transformers).
+sherpa-onnx venv: diarize, denoise, Spleeter), `karaoke_align_worker.py`
+(`$XDG_DATA_HOME/kotowanko/runtime/karaoke-timing`: CPU torch + transformers + onnxruntime-webgpu), `roformer_worker.py`
+(the same environment, where it runs on the graphics card; without it the faster-whisper venv, on the CPU).
 
 ## Rules
 - Import only the stdlib, numpy, `_proto` and the package the worker wraps — never `kotowanko`. Import heavy

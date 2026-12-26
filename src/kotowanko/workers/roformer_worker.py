@@ -1,5 +1,5 @@
-"""Vocal separation with Mel-Band RoFormer (ONNX, audiojs/mel-roformer) — runs in the faster-whisper
-environment, which already has numpy and onnxruntime.
+"""Vocal separation with Mel-Band RoFormer (ONNX, audiojs/mel-roformer) — runs in the karaoke-timing environment,
+whose onnxruntime can use the graphics card (WebGPU over Vulkan), else in the faster-whisper environment on the CPU.
 
 Request: {"audio": stereo 44.1 kHz 16-bit WAV, "model": mel-roformer.fp16.onnx, "out": WAV, "threads": n}
 Writes the vocals as stereo 44.1 kHz 16-bit WAV.
@@ -47,6 +47,43 @@ def istft(np, spec, win, length):
     return out[pad:pad + length]
 
 
+class Separator:
+    """The model on the graphics card where onnxruntime can use one, on the CPU otherwise or when that fails
+    (measured: the same output to -121 dB, 0.5 s a chunk against 7)."""
+
+    def __init__(self, ort, model, threads):
+        self.ort, self.model, self.threads = ort, model, threads
+        self.device, self.sess = "cpu", None
+        if "WebGpuExecutionProvider" in ort.get_available_providers():
+            try:
+                self._open(("WebGpuExecutionProvider", {"powerPreference": "high-performance"}))
+                self.device = "gpu"
+            except Exception as e:
+                print("no GPU for the separation:", e)
+        if self.sess is None:
+            self._open()
+
+    def _open(self, *first):
+        opts = self.ort.SessionOptions()
+        if self.threads:
+            opts.intra_op_num_threads = int(self.threads)
+        self.sess = self.ort.InferenceSession(self.model, opts, providers=[*first, "CPUExecutionProvider"])
+
+    def run(self, spec):
+        try:
+            return self._run(spec)
+        except Exception as e:  # out of graphics memory, a lost device: go on without it
+            if self.device == "cpu":
+                raise
+            print("the GPU gave up, going on with the CPU:", e)
+            self.device = "cpu"
+            self._open()
+            return self._run(spec)
+
+    def _run(self, spec):
+        return self.sess.run([self.sess.get_outputs()[0].name], {self.sess.get_inputs()[0].name: spec})[0][0]
+
+
 def main(req):
     from _proto import emit, usage
     import numpy as np
@@ -59,11 +96,7 @@ def main(req):
     mix = data.reshape(-1, ch).T if ch > 1 else np.stack([data, data])
     mix = mix[:2]
     n = mix.shape[1]
-    opts = ort.SessionOptions()
-    if req.get("threads"):
-        opts.intra_op_num_threads = int(req["threads"])
-    sess = ort.InferenceSession(req["model"], opts, providers=["CPUExecutionProvider"])
-    in_name, out_name = sess.get_inputs()[0].name, sess.get_outputs()[0].name
+    model = Separator(ort, req["model"], req.get("threads"))
     win = _window(np)
     # reflect-pad so every sample is covered by two chunks, like demix()
     border = CHUNK - STEP
@@ -80,7 +113,7 @@ def main(req):
             seg = np.pad(seg, ((0, 0), (0, CHUNK - seg.shape[1])))
         L, R = stft(np, seg[0], win), stft(np, seg[1], win)
         spec = np.stack([L.real, L.imag, R.real, R.imag])[None].astype(np.float32)
-        res = sess.run([out_name], {in_name: spec})[0][0]
+        res = model.run(spec)
         vl = istft(np, res[0] + 1j * res[1], win, CHUNK)
         vr = istft(np, res[2] + 1j * res[3], win, CHUNK)
         out[0, s:s + CHUNK] += vl * fade
@@ -95,7 +128,7 @@ def main(req):
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes(pcm.tobytes())
-    emit("done", usage=usage(), chunks=len(starts))
+    emit("done", usage=usage(), chunks=len(starts), device=model.device)
 
 
 if __name__ == "__main__":

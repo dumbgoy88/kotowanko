@@ -22,13 +22,17 @@ def cmd_lyrics(args) -> int:
             media = target.resolve()
             project = Path(args.project) if args.project else tsvc.default_project_path(media)
             tsvc.transcribe(tsvc.TranscribeRequest(
-                media=media, project=project, preset="lyrics",
+                media=media, project=project, preset="lyrics-en" if args.language == "en" else "lyrics",
                 start=parse_clock(args.start) if args.start else Fraction(0),
                 end=parse_clock(args.end) if args.end else None, stream_index=args.stream),
                 _progress_printer(args), cancel)
         else:
             project = target
-        res = analyze(project, None if args.no_second else "accurate", _progress_printer(args), cancel)
+        if args.language == "en":
+            from ..services import english_song
+            res = english_song.analyze(project, _progress_printer(args), cancel)
+        else:
+            res = analyze(project, None if args.no_second else "accurate", _progress_printer(args), cancel)
     except Cancelled:
         return EXIT_CANCEL
     except FileNotFoundError as exc:
@@ -43,10 +47,16 @@ def cmd_lyrics(args) -> int:
 
 
 def cmd_lyric_video(args) -> int:
-    from ..services.lyric_video import LINES, LyricVideoRequest, make_lyric_video
-    lines = tuple(x.strip() for x in args.lines.split(",") if x.strip())
-    if not lines or not set(lines) <= {*LINES, "ja"}:
-        print(f"kotowanko: --lines takes some of {', '.join(LINES)} (or ja instead of karaoke)", file=sys.stderr)
+    from ..english.song_text import language_of
+    from ..services.lyric_video import ENGLISH_LINES, LINES, LyricVideoRequest, make_lyric_video
+    lyrics = Path(args.lyrics).read_text(encoding="utf-8") if args.lyrics else None
+    language = args.language or language_of(lyrics or "") or "ja"
+    known = ENGLISH_LINES if language == "en" else LINES
+    lines = known if args.lines is None else tuple(x.strip() for x in args.lines.split(",") if x.strip())
+    if not lines or not set(lines) <= {*known, *(() if language == "en" else ("ja",))} or \
+            (language == "en" and "karaoke" not in lines):
+        print("kotowanko: --lines takes karaoke, or karaoke,next, for an English song" if language == "en" else
+              f"kotowanko: --lines takes some of {', '.join(LINES)} (or ja instead of karaoke)", file=sys.stderr)
         return EXIT_USAGE
     try:
         w, h = (int(x) for x in args.size.lower().split("x"))
@@ -59,10 +69,10 @@ def cmd_lyric_video(args) -> int:
     song = Path(args.song)
     dest = Path(args.output) if args.output else song.with_name(f"{song.stem} (lyrics).mp4")
     req = LyricVideoRequest(song, Path(args.picture), dest, project=Path(args.project) if args.project else None,
-                            lines=lines, size=(w, h), fps=args.fps, second_hearing=not args.no_second,
+                            language=language, lines=lines, size=(w, h), fps=args.fps, second_hearing=not args.no_second,
                             translator=args.model, recognise="always" if args.again else "if-needed",
                             overwrite=args.overwrite,
-                            lyrics_text=Path(args.lyrics).read_text(encoding="utf-8") if args.lyrics else None)
+                            lyrics_text=lyrics)
     cancel, previous = _cancel_on_sigint()
     try:
         res = make_lyric_video(req, _progress_printer(args), cancel)

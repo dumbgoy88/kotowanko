@@ -193,43 +193,63 @@ def _is_filler(text: str) -> bool:
 
 # --- karaoke ------------------------------------------------------------------------------------
 
-def karaoke_text(proj: Project, seg) -> str:
-    """ASS karaoke ({\\kNN} per character) from the recogniser's character times; even spread when the
-    line was edited and no longer matches its recognition."""
-    from ..formats.ass import AssRaw, escape_text
+def sung_times(proj: Project, seg) -> list[float] | None:
+    """When each character of the line is sung (seconds): pasted or aligned lyrics carry their own times, a line as
+    recognised has the recogniser's. None when the line was edited since and matches neither."""
     text = seg.text_ja.strip()
-    if not text:
-        return ""
-    dur_cs = max(1, round(float(seg.end - seg.start) * 100))
-    times = None
-    pasted = seg.formatting.get("char_times")  # lyrics you pasted, timed by services/lyric_align.py
+    pasted = seg.formatting.get("char_times")  # timed by services/lyric_align.py or english_song.py
     if pasted and len(pasted) == len(text):
-        times = [float(t) for t in pasted]
-    elif seg.raw_segment_id:
-        raw = proj.raw_segment(seg.raw_segment_id)
-        run = next((r for r in proj.runs() if r["id"] == raw["run_id"]), None) if raw else None
-        if raw and run:
-            words = json.loads(raw["words_json"] or "[]")
-            origin = float(Fraction(json.loads(run["audio_json"])["origin"]))
-            chars = [(origin + float(w["start"]), ch) for w in words if w.get("start") is not None
-                     for ch in (w.get("text") or "")]
-            rt = raw["text"].strip()
-            span = seg.formatting.get("raw_span") or [0, len(rt)]
-            piece = rt[span[0]:span[1]].strip()
-            joined = "".join(c for _t, c in chars)
-            at = joined.find(piece) if piece == text else -1
-            if at >= 0:
-                times = [t for t, _c in chars[at:at + len(text)]]
+        return [float(t) for t in pasted]
+    raw = proj.raw_segment(seg.raw_segment_id) if seg.raw_segment_id else None
+    run = next((r for r in proj.runs() if r["id"] == raw["run_id"]), None) if raw else None
+    if not run:
+        return None
+    words = json.loads(raw["words_json"] or "[]")
+    origin = float(Fraction(json.loads(run["audio_json"])["origin"]))
+    chars = [(origin + float(w["start"]), ch) for w in words if w.get("start") is not None
+             for ch in (w.get("text") or "")]
+    rt = raw["text"].strip()
+    span = seg.formatting.get("raw_span") or [0, len(rt)]
+    piece = rt[span[0]:span[1]].strip()
+    joined = "".join(c for _t, c in chars)
+    at = joined.find(piece) if piece == text else -1
+    times = [t for t, _c in chars[at:at + len(text)]] if at >= 0 else []
+    return times if len(times) == len(text) else None
+
+
+def karaoke_body(text: str, times: list[float] | None, start: float, end: float, english: bool = False,
+                 tag: str = "k") -> str:
+    """ASS karaoke tags for a line shown from ``start`` to ``end``: one per character, or per syllable for English
+    (letters lit one by one would lose their spacing). Without times, spread evenly."""
+    from ..formats.ass import AssRaw, escape_text
+    dur_cs = max(1, round((end - start) * 100))
     if not times or len(times) != len(text):
         step = dur_cs / len(text)
         ks = [round(step * (i + 1)) - round(step * i) for i in range(len(text))]
     else:
-        start = float(seg.start)
         marks = [max(0, round((t - start) * 100)) for t in times] + [dur_cs]
         marks[0] = 0
-        ks = [max(1, b - a) for a, b in zip(marks, marks[1:])]
+        ks = [b - a for a, b in zip(marks, marks[1:])]
+        if not english:
+            ks = [max(1, k) for k in ks]
+    if english:
+        from ..english.song_text import groups
+        cuts = groups(text)
+        parts = [(text[a:b], max(0, sum(ks[a:b]))) for a, b in zip(cuts, cuts[1:] + [len(text)])]
+    else:
+        parts = list(zip(text, ks))
     out = []
-    for ch, k in zip(text, ks):
-        piece = " " if ch.isspace() else escape_text(ch)  # escape_text strips a lone space to nothing
-        out.append(f"{{\\k{k}}}{piece}" if piece else "")
+    for chars, k in parts:
+        piece = " " if chars.isspace() else escape_text(chars)  # escape_text strips a lone space to nothing
+        out.append(f"{{\\{tag}{k}}}{piece}" if piece else "")
     return AssRaw("".join(out))
+
+
+def karaoke_text(proj: Project, seg) -> str:
+    """ASS karaoke ({\\kNN} per character or English syllable) from the times the line carries; even spread when
+    it was edited and no longer matches them."""
+    text = seg.text_ja.strip()
+    if not text:
+        return ""
+    return karaoke_body(text, sung_times(proj, seg), float(seg.start), float(seg.end),
+                        seg.formatting.get("lang") == "en")

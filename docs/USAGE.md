@@ -128,7 +128,8 @@ recognised with voice detection tuned for singing. A second recogniser listens t
   errors on a test song) with ReazonSpeech's timing; ReazonSpeech's wording stays an alternative.
 
 The **Vocal separation, high quality** pack (Mel-Band RoFormer, 464 MB, MIT) is optional and off by default:
-on the test song it didn't improve the final lyrics and took 9½ minutes instead of 1. To use it anyway, add
+on the Japanese test song it didn't improve the final lyrics and took 9½ minutes instead of 1 (on the CPU; English
+songs use it, see below). To use it anyway, add
 `"lyrics": {"separator": "roformer"}` to `~/.config/kotowanko/config.json`.
 
 Export with **Karaoke** for ASS with per-syllable timing.
@@ -141,9 +142,33 @@ licensed **CC BY-NC-SA 4.0: non-commercial use only**. Install it on the Models 
 `kotowanko models install karaoke-timing --yes`; turn it off with `"lyrics": {"fine_timing": false}` in
 `config.json`. Lines timed by estimate (flagged, e.g. a shouted chant nobody recognised) keep their estimate.
 
+#### English songs
+
+Choose the **Lyrics (English)** preset in the editor, or run `kotowanko lyrics song.flac --language en`. The vocals
+are separated, Whisper hears the words, and the karaoke aligner times every syllable. Lines whose words fit the
+singing poorly are flagged as likely misheard; repeated passages are linked. Correct them like any other line.
+
+Two packs make the difference (Models page → Data packs):
+
+- **Precise karaoke timing, English songs** (~1.2 GB, plus the PyTorch environment if the Japanese pack isn't there):
+  syllable by syllable. Without it the words light up at Whisper's own word times, which are coarser. Personal,
+  non-commercial use only.
+- **Vocal separation, high quality**: cleaner vocals, used for English songs whenever it is installed. With the timing
+  pack above it runs on the graphics card (under a minute a song, ~4 GB of its memory), otherwise on the CPU in about
+  twice the length of the song.
+
 ### Lyrics video
 
-**Lyrics video…** on the Home page takes a song and a picture and makes a video: the picture fitted over a
+**Lyrics video…** on the Home page takes a song and a picture and makes a video. Choose what is **sung in** the song;
+pasting lyrics chooses it for you.
+
+**An English song** gets two rows of text. The line being sung lights up syllable by syllable, and the next one already
+waits in the other row, so you can read ahead; untick *The next line* for one row. Long lines are shown in two parts.
+Paste the real lyrics if you have them: they are used as written, `[Chorus]` labels are dropped and a line marked
+`(x2)` is sung twice. Kotowanko tells you about singing that isn't in your sheet. The song's own sound stays, singer
+included.
+
+**A Japanese song** shows the picture fitted over a
 blurred copy of itself (any size or shape), with the Japanese lighting up as it's sung, romaji under it and
 English at the bottom. Choose which of the three to show. The song is recognised in lyrics mode and the English
 comes from your local translator. The song and the picture are only read.
@@ -164,6 +189,7 @@ The video is checked before it's saved: same length as the song, and the lyrics 
 kotowanko lyric-video song.flac cover.jpg -o "song (lyrics).mp4"
 kotowanko lyric-video song.flac cover.jpg --lines karaoke,romaji --size 1280x720
 kotowanko lyric-video song.flac cover.jpg --lyrics lyrics.txt     # the real lyrics, timed to the song
+kotowanko lyric-video song.flac cover.jpg --language en           # an English song (or paste its lyrics)
 ```
 
 A 96-second song rendered in 16 s at 1080p once recognised.

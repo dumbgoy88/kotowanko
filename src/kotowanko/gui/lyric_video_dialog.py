@@ -1,13 +1,14 @@
-"""Lyrics video: a song and a picture in, a video with karaoke Japanese, romaji and English out."""
+"""Lyrics video: a song and a picture in, a karaoke video out (a Japanese song with romaji and English, or an
+English song with the next line to read ahead)."""
 
 from __future__ import annotations
 
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSettings, QThread, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, QSettings, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from ..media.extract import Cancelled
@@ -51,37 +52,38 @@ class LyricVideoDialog(QDialog):
         self.job: LyricVideoJob | None = None
         self.result = None
         lay = QVBoxLayout(self)
-        intro = QLabel("Pick a Japanese song and a picture. Kotowanko listens to the song (vocals separated from "
-                       "the music), and makes a video of the picture with the lyrics: Japanese that lights up "
-                       "as it is sung, romaji, and an English translation made on this computer.\n\n"
-                       "Sung lyrics are hard to hear: check them first with Fix lyrics in the editor, then make "
-                       "the video again. Your corrections are used.")
-        intro.setWordWrap(True)
-        lay.addWidget(intro)
+        self.intro = QLabel()
+        self.intro.setWordWrap(True)
+        lay.addWidget(self.intro)
         form = QFormLayout()
+        self.language = QComboBox()
+        self.language.addItem("Japanese", "ja")
+        self.language.addItem("English", "en")
+        self.language.setToolTip("What is sung")
+        self.language.setCurrentIndex(max(0, self.language.findData(self.settings.value("lyricvideo_language", "ja"))))
+        self.language.activated.connect(lambda _i: self._language_chosen())
+        self._asked = False  # the language was picked here: pasted lyrics no longer change it
+        form.addRow("Sung in", self.language)
         self.song = self._file_row(form, "Song", AUDIO_FILTER, self._song_chosen)
         self.picture = self._file_row(form, "Picture", IMAGE_FILTER)
         self.dest = self._file_row(form, "Save as", "Video (*.mp4 *.mkv)", save=True)
         lay.addLayout(form)
-        lay.addWidget(QLabel("Lyrics (optional, recommended): paste the real lyrics and they are used as they are; "
-                             "only their timing comes from the song. Sheets with romaji and translation lines "
-                             "are fine: the translation becomes the English."))
+        self.lyrics_label = QLabel()
+        self.lyrics_label.setWordWrap(True)
+        lay.addWidget(self.lyrics_label)
         self.lyrics = QPlainTextEdit()
-        self.lyrics.setPlaceholderText("夢を見ていた\n空へ飛んでいく…\n\n(one sung line per line, "
-                                       "repeats written out)")
         self.lyrics.setMaximumHeight(150)
+        self.lyrics.textChanged.connect(self._lyrics_changed)
         lay.addWidget(self.lyrics)
-        from ..services import karaoke_timing
-        if not karaoke_timing.installed():
-            tip = QLabel("For syllable-accurate karaoke timing of pasted lyrics, install \"Precise karaoke timing\" "
-                         "(Models page → Data packs; ~2.3 GB, non-commercial license).")
-            tip.setWordWrap(True)
-            tip.setStyleSheet("color: palette(placeholder-text);")
-            lay.addWidget(tip)
+        self.tip = QLabel()
+        self.tip.setWordWrap(True)
+        self.tip.setStyleSheet("color: palette(placeholder-text);")
+        lay.addWidget(self.tip)
         shows = QHBoxLayout()
         shows.addWidget(QLabel("Show"))
         self.show_boxes = {}
-        for code, label in (("karaoke", "Japanese (karaoke)"), ("romaji", "Romaji"), ("en", "English")):
+        for code, label in (("karaoke", "Japanese (karaoke)"), ("romaji", "Romaji"), ("en", "English"),
+                            ("next", "The next line, to read ahead")):
             cb = QCheckBox(label)
             cb.setChecked(self.settings.value(f"lyricvideo_{code}", True, type=bool))
             cb.toggled.connect(lambda on, c=code: self.settings.setValue(f"lyricvideo_{c}", on))
@@ -122,6 +124,48 @@ class LyricVideoDialog(QDialog):
         for b in (self.cancel_btn, self.go, close):
             row.addWidget(b)
         lay.addLayout(row)
+        self._show_language()
+
+    def _language_chosen(self) -> None:
+        self._asked = True
+        self.settings.setValue("lyricvideo_language", self.language.currentData())
+        self._show_language()
+
+    def _lyrics_changed(self) -> None:
+        """Pasted lyrics say what is sung, unless a language was picked in this window."""
+        from ..english.song_text import language_of
+        found = language_of(self.lyrics.toPlainText())
+        if found and not self._asked and found != self.language.currentData():
+            self.language.setCurrentIndex(self.language.findData(found))
+            self._show_language()
+
+    def _show_language(self) -> None:
+        """The words and choices that fit the language of the song."""
+        from ..services import karaoke_timing
+        code = self.language.currentData()
+        english = code == "en"
+        shows = ("a video of the picture with the lyrics lighting up syllable by syllable as they are sung, and the "
+                 "next line already in view" if english else
+                 "a video of the picture with the lyrics: Japanese that lights up as it is sung, romaji, and an "
+                 "English translation made on this computer")
+        self.intro.setText(
+            f"Pick {'an English' if english else 'a Japanese'} song and a picture. Kotowanko listens to the song "
+            f"(vocals separated from the music), and makes {shows}.\n\nSung lyrics are hard to hear: check them first "
+            "with Fix lyrics in the editor, then make the video again. Your corrections are used.")
+        self.lyrics_label.setText(
+            "Lyrics (optional, recommended): paste the real lyrics and they are used as they are; only their timing "
+            "comes from the song." + ("" if english else " Sheets with romaji and translation lines are fine: the "
+                                      "translation becomes the English."))
+        self.lyrics.setPlaceholderText(
+            ("Walking down the empty street\nSinging to the rain…" if english else "夢を見ていた\n空へ飛んでいく…")
+            + "\n\n(one sung line per line, repeats written out)")
+        pack = karaoke_timing.MODELS[code]
+        self.tip.setVisible(not karaoke_timing.installed(code))
+        self.tip.setText(f"For syllable-accurate timing, install “{pack.title}” (Models page → Data packs; "
+                         "non-commercial license).")
+        for line, cb in self.show_boxes.items():
+            cb.setVisible((line == "next") if english else (line != "next"))
+        QTimer.singleShot(0, self, self.adjustSize)
 
     def _file_row(self, form: QFormLayout, label: str, filt: str, chosen=None, save: bool = False) -> QLineEdit:
         edit = QLineEdit()
@@ -171,7 +215,9 @@ class LyricVideoDialog(QDialog):
     def _start(self) -> None:
         from ..services.lyric_video import LyricVideoRequest
         song, pic, dest = (Path(e.text().strip()) for e in (self.song, self.picture, self.dest))
-        lines = tuple(c for c, cb in self.show_boxes.items() if cb.isChecked())
+        english = self.language.currentData() == "en"
+        lines = tuple(c for c, cb in self.show_boxes.items()
+                      if (cb.isChecked() and (c == "next") == english) or (english and c == "karaoke"))
         if not song.is_file() or not pic.is_file():
             QMessageBox.warning(self, "Kotowanko", "Choose a song and a picture.")
             return
@@ -186,7 +232,7 @@ class LyricVideoDialog(QDialog):
             if QMessageBox.question(self, "Kotowanko", f"{dest.name} exists. Replace it?") != QMessageBox.Yes:
                 return
             overwrite = True
-        req = LyricVideoRequest(song, pic, dest, lines=lines, overwrite=overwrite,
+        req = LyricVideoRequest(song, pic, dest, language=self.language.currentData(), lines=lines, overwrite=overwrite,
                                 recognise="always" if self.again.isChecked() else "if-needed",
                                 lyrics_text=self.lyrics.toPlainText().strip() or None)
         self.job = LyricVideoJob(req)
@@ -225,8 +271,10 @@ class LyricVideoDialog(QDialog):
                                 f"{m['heard']}): add the missing lines and run again."
                                 for m in res.aligned.get("unlisted") or []))
         else:
-            unsure = (f" {res.uncertain} of {res.lines} lines were heard differently by the two recognisers: worth "
-                      "a listen in the editor." if res.uncertain else "")
+            why = "fit the singing poorly (likely misheard)" if res.language == "en" else \
+                "were heard differently by the two recognisers"
+            unsure = f" {res.uncertain} of {res.lines} lines {why}: worth a listen in the editor." \
+                if res.uncertain else ""
         self.status.setText(f"Saved {res.dest.name} ({res.lines} lyric lines, {res.elapsed_s} s). "
                             f"Checked: {res.detail}.{unsure}")
         for b in (self.fix_btn, self.play_btn, self.folder_btn):

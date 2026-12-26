@@ -39,6 +39,7 @@ class Settings:
     hard_gap: float = 0.6
     min_dur: float = 0.7
     min_chars: int = 2
+    language: str = "ja"  # "en": breaks between words only (english/song_text.breaks)
 
 
 def char_times(text: str, words: list[dict], seg_start: float, seg_end: float) -> list[tuple[float, float]]:
@@ -75,8 +76,11 @@ def char_times(text: str, words: list[dict], seg_start: float, seg_end: float) -
     return times  # type: ignore[return-value]
 
 
-def safe_boundaries(text: str) -> dict[int, float]:
+def safe_boundaries(text: str, language: str = "ja") -> dict[int, float]:
     """Character offsets where a split is grammatically safe → grammar bonus."""
+    if language == "en":
+        from .english.song_text import breaks
+        return breaks(text)
     try:
         from .japanese.morph import tokenize
         toks = tokenize(text)
@@ -171,10 +175,13 @@ def segment(text: str, words: list[dict], seg_start: float, seg_end: float, sett
     if not text:
         return []
     times = times or char_times(text, words, seg_start, seg_end)
-    bounds = safe_boundaries(text)
+    bounds = safe_boundaries(text, s.language)
 
     def gap_at(i: int) -> float:
-        return max(0.0, times[i][0] - times[i - 1][1]) if 0 < i < len(text) else 0.0
+        before = i - 1
+        while s.language == "en" and before > 0 and text[before].isspace():  # the pause sits on the space
+            before -= 1
+        return max(0.0, times[i][0] - times[before][1]) if 0 < i < len(text) else 0.0
 
     # 1. hard breaks
     if cuts is None:

@@ -128,7 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("media")
     t.add_argument("--replace-anyway", action="store_true",
                    help="replace the current lines even when this run hears far fewer (normally they are kept)")
-    t.add_argument("--language", default="ja")
+    t.add_argument("--language", help="default: the preset's (Japanese, or English for lyrics-en)")
     t.add_argument("--preset", default=presets.default_preset(), help=", ".join(presets.PRESETS))
     t.add_argument("--mode", choices=["speech", "lyrics"], default="speech")
     t.add_argument("--model", help="override model id (see `models list`)")
@@ -165,12 +165,15 @@ def build_parser() -> argparse.ArgumentParser:
     e.set_defaults(func=cmd_export)
 
     lv = sub.add_parser("lyric-video", parents=[common],
-                        help="a song and a picture → a video with karaoke Japanese, romaji and English")
+                        help="a song and a picture → a karaoke video (Japanese with romaji and English, or English)")
     lv.add_argument("song", help="audio (or video) file with the song; only read")
     lv.add_argument("picture", help="picture shown behind the lyrics (any size: fitted over a blurred fill)")
     lv.add_argument("-o", "--output", help="video to write (.mp4 or .mkv; default: '<song> (lyrics).mp4')")
-    lv.add_argument("--lines", default="karaoke,romaji,en",
-                    help="what to show, top to bottom: karaoke (Japanese lighting up as sung) or ja, romaji, en")
+    lv.add_argument("--language", choices=["ja", "en"],
+                    help="what is sung (default: English when --lyrics is plainly English, else Japanese)")
+    lv.add_argument("--lines",
+                    help="what to show. Japanese: karaoke (lighting up as sung) or ja, romaji, en (default all three). "
+                         "English: karaoke, next (the next line, to read ahead; default both)")
     lv.add_argument("--lyrics", help="text file with the real lyrics: used as the text, only the timing comes from "
                                      "the song (sheets with romaji and translation lines are understood)")
     lv.add_argument("--project", help="lyrics project to use or create (default: the song's project)")
@@ -189,6 +192,7 @@ def build_parser() -> argparse.ArgumentParser:
     ly.add_argument("--start")
     ly.add_argument("--end")
     ly.add_argument("--stream", type=int)
+    ly.add_argument("--language", choices=["ja", "en"], default="ja", help="what is sung (default ja)")
     ly.add_argument("--no-second", action="store_true", help="skip the second recogniser (faster, fewer checks)")
     ly.set_defaults(func=cmd_lyrics)
 

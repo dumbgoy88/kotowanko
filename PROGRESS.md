@@ -4,7 +4,7 @@ Current state only; keep this file short. Replace what changed, don't append a d
 to [docs/history/PROGRESS-LOG.md](docs/history/PROGRESS-LOG.md) (newest first), lessons that still apply go to
 the component's note (see the component table in [AGENTS.md](AGENTS.md)), numbers go to BENCHMARKS.md.
 
-## State (2026-12-24)
+## State (2026-12-26)
 - Milestones 1–8 done except a built Flatpak (manifest written, SDK not installed). ROADMAP.md has the table.
 - Recognition reference: Japanese caption tracks of streaming releases in the user's library (8 episodes,
   `scratch/audit/jaref/`, not in Git): kana CER and missed caption cues. Fansub on-screen chrF + blank share
@@ -28,8 +28,11 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 - **Best quality…** (`services/vote.py`, a translator of kind `vote`): PLaMo 8B, PLaMo 8B with the trained add-on,
   Index-Translate 35B and Gemma 4 26B translate in turn, the version they agree on is kept. Better than PLaMo 8B on 8 of
   8 held-out episodes, blind reading 15 to 7, six to eight minutes an episode. Training on twice the material changed nothing.
-- Branch `quality-phase1` holds this work, not merged; pushed up to the KWin rule (`b51b9d3`), the hearing work of
-  2026-12-24 is local. Full suite: `.venv/bin/python -m pytest -q`, passing.
+- **English karaoke videos** (`services/english_song.py`, `english/song_text.py`): Lyrics video… asks what is sung. Whisper on
+  RoFormer vocals (on the graphics card) for the words, Echora's aligner for the syllables, two rows that take turns.
+  94% of the words within 0.3 s on 20 public songs with hand-timed words (BENCHMARKS.md). The English timing pack is
+  installed here.
+- Branch `quality-phase1` holds this work, not merged; pushed up to `12a00f6`, the English songs are local. Full suite: `.venv/bin/python -m pytest -q`, passing.
 
 ## The user's machine (decisions in force)
 - Translator: PLaMo-3-translate-8B (default, local). `best` (the vote) is set up beside it; its models are in
@@ -39,7 +42,7 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
   left to hear is names without a cast, background voices and overlaps.
 - A name said where English would say "you" stays a name (the user: fine as it was said). Don't turn it into "you".
 - Installed optional packs: diarization, enhancement, Spleeter, RoFormer (kept by the user, opt-in in config),
-  karaoke-timing (on: refines pasted lyrics).
+  karaoke-timing (on: refines pasted lyrics), karaoke-timing-en (English songs; brought the GPU separation).
 - The user's Kaze wo Nuke project: second listen and translation done; **not** sent to any hosted service
   (user: "not yet"). Don't polish or translate it with Claude/Codex unless they ask.
 - The user's test songs live outside the repo, read-only; their names and lyrics never go into Git. Scratch

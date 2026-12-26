@@ -34,10 +34,16 @@ def _script_ratios(text: str) -> dict:
     return {k: v / total for k, v in counts.items()}
 
 
+# ... and in English, over music
+SUSPECT_ENGLISH = ("thanks for watching", "thank you for watching", "subscribe", "subtitles by", "captioning by",
+                   "transcribed by", "amara.org", "copyright", "all rights reserved")
+
+
 _REPEAT = re.compile(r"(.{1,12}?)\1{3,}")
 
 
-def review_flags(text: str, start: float, end: float, metrics: dict, words: list[dict]) -> list[dict]:
+def review_flags(text: str, start: float, end: float, metrics: dict, words: list[dict],
+                 language: str = "ja") -> list[dict]:
     flags: list[dict] = []
     dur = max(1e-3, end - start)
     stripped = text.strip()
@@ -58,18 +64,19 @@ def review_flags(text: str, start: float, end: float, metrics: dict, words: list
         add("silence", f"no-speech score {nsp:.2f} with low log-prob {alp:.2f}: possible silence hallucination")
     elif alp is not None and alp < -1.0:
         add("low_score", f"average log-prob {alp:.2f} (uncalibrated)")
-    for phrase in SUSPECT_PHRASES:
-        if phrase in stripped:
+    english = language == "en"
+    for phrase in SUSPECT_ENGLISH if english else SUSPECT_PHRASES:
+        if phrase in (stripped.lower() if english else stripped):
             add("suspect_phrase", f"“{phrase}” is a common invented line")
             break
     n_chars = sum(1 for c in stripped if not c.isspace())
     cps = n_chars / dur
-    if dur >= 1.0 and cps > 16:
+    if dur >= 1.0 and cps > (30 if english else 16):
         add("density", f"{cps:.1f} chars/s is unusually dense")
     elif dur >= 4.0 and cps < 1.0:
         add("density", f"{cps:.1f} chars/s over {dur:.1f}s: missing speech?")
     ratios = _script_ratios(stripped)
-    if ratios["latin"] > 0.5:
+    if ratios["latin"] > 0.5 and not english:
         add("language", f"{ratios['latin']:.0%} Latin script; unexpected language shift?")
     weak = [w for w in words if w.get("prob") is not None and w["prob"] < 0.25]
     if weak:

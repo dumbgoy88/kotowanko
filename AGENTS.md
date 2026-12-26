@@ -22,7 +22,7 @@ points here, so keep the two consistent.
   (`services/cast_lookup.py`; offered once per series before its first recognition, or from **Names…**) sends only the
   title the user confirms to AniList, never by itself. The explicit
   installers (`models get-unidic`, `dict install`, `models install <pack>` or the Models page) download
-  from their listed sources after showing them. The `karaoke-timing` pack also builds a CPU PyTorch
+  from their listed sources after showing them. The `karaoke-timing` packs also build a CPU PyTorch
   environment with `uv`/`pip` (download.pytorch.org, PyPI). The translation review (`services/review.py`, **Polish…** or
   `kotowanko review --with claude|codex`) and the hosted translator (**Claude/Codex…** or
   `kotowanko translate --provider claude|codex`) run the user's own installed `claude`/`codex` CLI
@@ -51,6 +51,7 @@ brief must name the note(s) to read. Read only the notes for what you are changi
 | Project store | `src/kotowanko/project/AGENTS.md` | SQLite `.koto`, immutability, undo groups |
 | Translation | `src/kotowanko/translate/AGENTS.md` | local and hosted translators, review, glossary, evaluation |
 | Japanese text | `src/kotowanko/japanese/AGENTS.md` | UniDic, romaji, dictionary, names |
+| English lyrics | docstring of `src/kotowanko/english/song_text.py` | words, syllables, line breaks of English songs |
 | Services | `src/kotowanko/services/AGENTS.md` | which service belongs where; songs; import/export |
 | GUI | `src/kotowanko/gui/AGENTS.md` | pages, dialogs, threading |
 | CLI | `src/kotowanko/cli/AGENTS.md` | commands by area, parser, exit codes |

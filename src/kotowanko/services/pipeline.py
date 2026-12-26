@@ -126,7 +126,7 @@ def series_of(job: SubtitleJob) -> str:
 def _takes_names(preset: str) -> bool:
     """Speech presets whose engine takes names as guarded hints (Whisper would write them where nobody said them)."""
     try:
-        return preset != "lyrics" and presets.get(preset).engine in ("reazonspeech-k2", "haas")
+        return not presets.is_song(preset) and presets.get(preset).engine in ("reazonspeech-k2", "haas")
     except KeyError:
         return False
 
@@ -149,7 +149,7 @@ def series_to_ask(jobs: list[SubtitleJob]) -> list[str]:
     from . import cast_lookup
     out: dict[str, None] = {}
     for job in jobs:
-        if job.names == "off" or job.preset == "lyrics":
+        if job.names == "off" or presets.is_song(job.preset):
             continue
         try:
             series = series_of(job)

@@ -35,15 +35,15 @@ def available(variant: str) -> bool:
     return pack is None or speech_models.installed(pack)
 
 
-def separator() -> str:
-    """The vocal separator "vocals" uses: Spleeter, or Mel-Band RoFormer when chosen in the config
-    (``"lyrics": {"separator": "roformer"}``) and its pack is installed.
+def separator(prefer: str | None = None) -> str:
+    """The vocal separator "vocals" uses: Spleeter, or Mel-Band RoFormer when its pack is installed and it is
+    chosen, in the config (``"lyrics": {"separator": "roformer"}``) or by the preset (``prefer``: English songs).
 
-    Not the default: on a 5-minute song RoFormer lowered ReazonSpeech's kana error (19.8% → 15.8%) but not
-    Whisper's (12.1% both), which now writes the lyric lines, and took 9½ minutes on the CPU against ~1."""
+    Not the default for Japanese: on a 5-minute song RoFormer lowered ReazonSpeech's kana error (19.8% → 15.8%) but
+    not Whisper's (12.1% both), which now writes the lyric lines, and took 9½ minutes on the CPU against ~1."""
     from .. import paths
     from . import speech_models
-    want = (paths.load_config().get("lyrics") or {}).get("separator", "spleeter")
+    want = (paths.load_config().get("lyrics") or {}).get("separator") or prefer or "spleeter"
     return "roformer" if want == "roformer" and speech_models.installed("separation-hq") else "spleeter"
 
 
@@ -80,14 +80,18 @@ def extract_variant(info: MediaInfo, stream: StreamInfo, start: Fraction, end: F
                                                      "audio": str(base.path), "out": str(tmp)}, cancel=cancel)
         elif sep_kind == "roformer":  # stereo at 44.1 kHz in, vocals out, then 16 kHz mono
             from ..asr import engines as _engines
-            fw = _engines.engine("faster-whisper")
-            if not fw.available:
-                raise RuntimeError("RoFormer separation runs in the faster-whisper environment: " + fw.reason)
+            from . import karaoke_timing
+            python = karaoke_timing.gpu_python()  # half a minute a song there, about 9 on the CPU
+            if python is None:
+                fw = _engines.engine("faster-whisper")
+                if not fw.available:
+                    raise RuntimeError("RoFormer separation runs in the faster-whisper environment: " + fw.reason)
+                python = fw.python
             wide = extract_audio(info, stream, start, end, channel_mode=channel_mode, sample_rate=44100,
                                  channels=1 if channel_mode != "mix" else 2, progress=progress, cancel=cancel)
             sep = out.with_suffix(".sep.wav")
             import os
-            run_worker(fw.python, str(ROFORMER_WORKER), {"audio": str(wide.path), "model": str(models["model"]),
+            run_worker(str(python), str(ROFORMER_WORKER), {"audio": str(wide.path), "model": str(models["model"]),
                                                          "out": str(sep), "threads": os.cpu_count() or 4},
                        on_event=(lambda ev: progress(float(ev.get("fraction", 0)), ev.get("stage", ""))
                                  if progress and ev.get("event") == "progress" else None), cancel=cancel)

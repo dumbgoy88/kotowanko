@@ -29,7 +29,8 @@ Owns: `asr/` (engine/model discovery, `runner.py`, `presets.py`, heuristic `flag
   missed a lead 34 times out of 35; strong hints alone wreck the words around a name (kana CER 13.9 → 17.9%).
 - After **ReazonSpeech**: second listen, then the consensus recheck (`consensus.pending`) when anime-whisper is
   installed. "accurate" (Whisper large-v3) stays a choice. Lyrics preset:
-  vocals first (`audio_variant: vocals`). `reazon` separates voices first too when the Spleeter pack is
+  vocals first (`audio_variant: vocals`). `lyrics-en`: English songs, Whisper on RoFormer vocals (`services/AGENTS.md`);
+  ask `presets.is_song()`, never compare with "lyrics". `reazon` separates voices first too when the Spleeter pack is
   installed (`prefer_vocals`, VAD 0.3 on vocals; never RoFormer); `audio_variant="plain"` turns it off.
 - A run stores its settings and the exact audio it heard (`runs.audio_json`, a cache path); raw segments are
   immutable, editable lines are derived (`project/` note).

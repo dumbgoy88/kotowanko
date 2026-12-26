@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **English karaoke videos.** Lyrics video… asks what the song is sung in (pasted lyrics choose it for you). For an
+  English song the words light up syllable by syllable, and the next line already waits in a second row to read ahead.
+  Lyrics can be pasted, corrected in the editor, or left as heard; singing that is missing from a pasted sheet is
+  reported with its time. In the editor it is the **Lyrics (English)** preset; on the command line
+  `kotowanko lyric-video song.flac cover.jpg --language en` and `kotowanko lyrics song.flac --language en`. On 20 songs
+  with hand-timed words, 94% of the words light up within 0.3 s of being sung. Needs the new pack **Precise karaoke
+  timing, English songs**; without it Whisper's coarser word times are used (48%).
+- **The high-quality vocal separation runs on the graphics card**: a 4½-minute song in 50 s, about 9 minutes before.
+  English songs use it whenever it is installed. The GPU part comes with the English karaoke timing pack.
+- **Fixed: after "Try harder" on a line of a song, timing pasted lyrics listened only to those few seconds.**
 - **Make subtitles… asks what to make** after you choose the episodes: languages, translator (now also **Best quality**),
   polishing, the characters, and what to do with episodes done before and files that already exist. The Home page only
   has the button now. Sending lines to Claude or Codex needs a tick every time.

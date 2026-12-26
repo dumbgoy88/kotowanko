@@ -168,3 +168,68 @@ def test_ten_vad_spans_are_padded_and_merged(monkeypatch, tmp_path):
     assert transcribe.run_vad(audio, params) == [[0, 16000]] and len(requests) == 1  # cached
     assert requests[0]["mode"] == "ten_vad" and requests[0]["threshold"] == 0.6 and requests[0]["min_silence_ms"] == 300
     assert requests[0]["model"].endswith("ten-vad.onnx")
+
+
+def _roformer():
+    import importlib.util
+    from kotowanko.services import variants as V
+    spec = importlib.util.spec_from_file_location("roformer_worker", V.ROFORMER_WORKER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class _Ort:
+    """An onnxruntime whose graphics card fails when told to."""
+
+    def __init__(self, providers, fails_at="never"):
+        self.providers, self.fails_at, self.opened = providers, fails_at, []
+
+    def get_available_providers(self):
+        return self.providers
+
+    class SessionOptions:
+        intra_op_num_threads = 0
+
+    def InferenceSession(self, model, opts, providers):  # noqa: N802 - onnxruntime's name
+        gpu = not isinstance(providers[0], str)
+        if gpu and self.fails_at == "open":
+            raise RuntimeError("no adapter")
+        self.opened.append("gpu" if gpu else "cpu")
+        outer = self
+
+        class Session:
+            def get_inputs(self):
+                return [type("I", (), {"name": "in"})]
+            get_outputs = get_inputs
+
+            def run(self, _out, _feed):
+                if gpu and outer.fails_at == "run":
+                    raise RuntimeError("out of memory")
+                return [["gpu" if gpu else "cpu"]]
+        return Session()
+
+
+def test_separation_uses_the_gpu_and_falls_back_to_the_cpu():
+    make = _roformer().Separator
+    both = ["WebGpuExecutionProvider", "CPUExecutionProvider"]
+    s = make(_Ort(both), "m", 4)
+    assert (s.device, s.run(None)) == ("gpu", "gpu")
+    s = make(_Ort(both, "open"), "m", 4)
+    assert (s.device, s.run(None)) == ("cpu", "cpu")
+    s = make(_Ort(both, "run"), "m", 4)
+    assert s.device == "gpu" and s.run(None) == "cpu" and s.device == "cpu"
+    assert make(_Ort(["CPUExecutionProvider"]), "m", 4).device == "cpu"
+
+
+def test_english_songs_prefer_the_better_separator(monkeypatch):
+    from kotowanko import paths
+    from kotowanko.asr import presets
+    from kotowanko.services import speech_models
+    from kotowanko.services import variants as V
+    want = presets.get("lyrics-en").settings["separator"]
+    assert V.separator(want) == "spleeter"  # its pack is not installed
+    monkeypatch.setattr(speech_models, "installed", lambda pack: True)
+    assert V.separator(want) == "roformer" and V.separator() == "spleeter"
+    monkeypatch.setattr(paths, "load_config", lambda: {"lyrics": {"separator": "spleeter"}})
+    assert V.separator(want) == "spleeter"  # the user's choice wins

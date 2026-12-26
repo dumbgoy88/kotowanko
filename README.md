@@ -98,6 +98,7 @@ Milestones 1–8 of the roadmap are implemented:
 - an editor with a waveform timeline, an offline dictionary and furigana;
 - ASS/VTT/LRC output, muxing and burn-in;
 - diarization, "try harder" escalation and lyrics mode;
+- karaoke videos from a song and a picture, for Japanese songs (with romaji and English) and English ones;
 - a resumable queue and an AppImage build.
 
 Open items are a built Flatpak, a real degraded-TV test of "try harder", and polish. See the

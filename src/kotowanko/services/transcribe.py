@@ -35,7 +35,7 @@ class TranscribeRequest:
     end: Fraction | None = None
     preset: str = field(default_factory=presets.default_preset)
     model: str | None = None
-    language: str = "ja"
+    language: str | None = None  # default: the preset's
     channel_mode: str = "auto"  # media/extract.resolve_channel_mode: the centre channel of 5.1 audio
     initial_prompt: str | None = None
     hotwords: str | None = None
@@ -137,10 +137,11 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
     if variant == "plain":
         variant = None
     if variant:
-        from .variants import extract_variant
+        from .variants import extract_variant, separator
         audio = extract_variant(info, stream, start, end, variant, channel_mode=channel_mode,
                                 progress=lambda f, s: progress(0.05 * f, s), cancel=cancel,
-                                separator_kind="spleeter" if music_removed else None)
+                                separator_kind="spleeter" if music_removed
+                                else separator(preset.settings.get("separator")))
         plain = extract_audio(info, stream, start, end, channel_mode=channel_mode, cancel=cancel) \
             if music_removed and preset.settings.get("hear") == "mix" else None
     else:
@@ -160,7 +161,7 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
         if music_removed:
             settings["audio_variant"] = "vocals"
             settings["vad_parameters"] = vocals_vad or settings.get("vad_parameters", {})
-        settings["language"] = req.language
+        settings["language"] = req.language or settings.get("language") or "ja"
         if req.candidate_only:  # second listen, the recheck and diagnose must not take it for the recognition
             settings["candidate_only"] = True
         if req.candidate_only and settings.get("passes"):
@@ -171,8 +172,10 @@ def transcribe(req: TranscribeRequest, progress: ProgressFn | None = None,
             settings["hotwords"] = req.hotwords
         if req.audio_variant and req.audio_variant != "plain":
             settings["audio_variant"] = req.audio_variant  # the preset's own variant is already in settings
+        elif req.audio_variant == "plain":
+            settings.pop("audio_variant", None)
         settings["subtitle_split"] = req.subtitle_split
-        settings["vad_clip"] = req.vad_clip
+        settings["vad_clip"] = req.vad_clip and settings.get("vad_clip", True)
         run_id = proj.start_run(
             source_id=source_id, stream_index=stream.index,
             range_start_ticks=seg_tb.from_seconds_exact(start),
@@ -258,7 +261,12 @@ def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAu
     """``plain``: the audio to hear where that is not the audio speech was found in (same start and rate)."""
     if engine_id == "faster-whisper":
         req = {k: v for k, v in settings.items()
-               if k not in {"flag_review", "subtitle_split", "vad_clip", "segmentation", "candidate_only"}}
+               if k not in {"flag_review", "subtitle_split", "vad_clip", "segmentation", "candidate_only",
+                            "loud_regions"}}
+        if settings.get("loud_regions") and settings.get("audio_variant") == "vocals":
+            spans = loud_regions(audio, **settings["loud_regions"])
+            if spans:
+                req.update(vad=False, clip_timestamps=[t for span in spans for t in span])
         req.update({"mode": "transcribe", "audio": str(audio.path), "model": model.path, "threads": threads})
         return req
     if engine_id == "reazonspeech-k2":
@@ -276,6 +284,31 @@ def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAu
                 "passes": settings.get("passes"), "silence_cost": settings.get("silence_cost"),
                 "hotwords": split_hotwords(settings.get("hotwords")), "hint_strength": heard_names.STRENGTH}
     raise RuntimeError(f"no request builder for {engine_id}")
+
+
+def loud_regions(audio: ExtractedAudio, below: float = 30, gap: float = 3.0,
+                 pad: float = 0.3) -> list[tuple[float, float]]:
+    """Where separated vocals are louder than ``below`` dB under their loud parts (seconds), joined over pauses up to
+    ``gap``. For singing: a voice detector is made for speech and passes over whole verses."""
+    import wave
+
+    import numpy as np
+    with wave.open(str(audio.path), "rb") as w:
+        rate, pcm = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), np.int16)
+    step = rate // 50
+    if len(pcm) < step:
+        return []
+    frames = pcm[:len(pcm) // step * step].reshape(-1, step).astype(np.float32) / 32768
+    level = 20 * np.log10(np.sqrt((frames ** 2).mean(axis=1)) + 1e-6)
+    out: list[list[float]] = []
+    for i in np.flatnonzero(level > max(float(np.percentile(level, 95)) - below, -60.0)):
+        t = float(i) / 50
+        if out and t - out[-1][1] <= gap:
+            out[-1][1] = t + 0.02
+        else:
+            out.append([t, t + 0.02])
+    end = len(pcm) / rate
+    return [(round(max(0.0, a - pad), 2), round(min(end, b + pad), 2)) for a, b in out if b - a > 0.2]
 
 
 def run_vad(audio: ExtractedAudio, vad_parameters: dict, cfg: dict | None = None,
@@ -349,6 +382,7 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
     n = flagged = replaced = kept = 0
     held = None
     split = settings.get("subtitle_split", True)
+    language = settings.get("language") or "ja"
 
     def pieces_of(ev):
         if split:
@@ -420,7 +454,7 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
                         continue
                 pwords = [w for w in (ev.get("words") or [])
                           if w.get("start") is not None and pc.start - 1e-6 <= float(w["start"]) < pc.end]
-                fl = flags.review_flags(pc.text, p_start, p_end, metrics, pwords)
+                fl = flags.review_flags(pc.text, p_start, p_end, metrics, pwords, language)
                 # Haas's first pass: 90% of its lines without detected speech were right, so the mark meant nothing
                 if not has_speech and (backend_engine != "haas" or ev.get("pass")):
                     fl.append({"code": "no_speech", "heuristic": True,
@@ -437,7 +471,8 @@ def _store_results(proj: Project, run_id: str, source_id: str, stream_index: int
                               start_ticks=ps, end_ticks=pe, tb_num=seg_tb.num, tb_den=seg_tb.den,
                               text_ja=pc.text.strip(), run_id=run_id, raw_segment_id=raw_id, flags=fl,
                               review_state="flagged" if fl else "new", seq=n,
-                              formatting={"raw_span": [pc.char_start, pc.char_end]})
+                              formatting={"raw_span": [pc.char_start, pc.char_end],
+                                          **({"lang": "en"} if language == "en" else {})})
                 g.insert(seg)
                 n += 1
                 flagged += bool(fl)

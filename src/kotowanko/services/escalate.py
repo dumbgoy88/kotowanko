@@ -45,8 +45,10 @@ class EscalateResult:
 _JA_SPACE = __import__("re").compile(r"(?<=[^\x00-\x7f])[ \u3000]+|[ \u3000]+(?=[^\x00-\x7f])")
 
 
-def _run_text(proj: Project, run_id: str) -> str:
+def _run_text(proj: Project, run_id: str, english: bool = False) -> str:
     """Joined hearing; spaces Whisper puts inside Japanese are dropped so equal hearings compare equal."""
+    if english:
+        return " ".join(raw["text"].strip() for raw in proj.raw_segments(run_id))
     return _JA_SPACE.sub("", "".join(raw["text"].strip() for raw in proj.raw_segments(run_id)))
 
 
@@ -95,13 +97,15 @@ def escalate(project: Path, segment_id: str, variants: tuple[str, ...] | None = 
                and float(segs[hi + 1].start) - end < 2.0):
             hi += 1
         context = segs[lo:hi + 1]
-        before_text = "".join(s.text_ja for s in segs[lo:i])
-        original = "".join(s.text_ja for s in context)
+        english = seg.formatting.get("lang") == "en" and any(r["preset"] == "lyrics-en" for r in proj.runs())
+        gap = " " if english else ""
+        before_text = "".join(s.text_ja + gap for s in segs[lo:i])
+        original = gap.join(s.text_ja for s in context)
         span = (len(before_text), len(before_text) + len(seg.text_ja))
     ws = max(0.0, float(context[0].start) - 0.3)
     we = max(float(context[-1].end) + 0.3, ws + window)
     use_variants = [None] + [v for v in (variants or VARIANTS) if available(v)]
-    use_presets = [p for p in presets or default_presets() if p in P.PRESETS and P.PRESETS[p].available]
+    use_presets = [p for p in presets or (("lyrics-en",) if english else default_presets()) if p in P.PRESETS and P.PRESETS[p].available]
     if not use_presets:
         raise ProjectError("no recogniser preset available")
     res = EscalateResult(segment_id, (round(ws, 3), round(we, 3)))
@@ -126,7 +130,7 @@ def escalate(project: Path, segment_id: str, variants: tuple[str, ...] | None = 
                 n += 1
                 continue
             with Project.open(project) as proj:
-                text = _map_span(original, span[0], span[1], _run_text(proj, r.run_id))
+                text = _map_span(original, span[0], span[1], _run_text(proj, r.run_id, english)).strip()
             res.attempts.append({"engine": label, "variant": variant, "text": text, "run": r.run_id})
             n += 1
     # distinct hearings, most-agreed first (agreement is shown, not trusted)

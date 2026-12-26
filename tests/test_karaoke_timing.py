@@ -78,7 +78,7 @@ def test_refine_moves_heard_lines_and_keeps_guesses(tmp_path, monkeypatch):
         return [{"times": [x["start"] + 0.25 + 0.3 * i for i in range(len(x["units"]))], "end": x["end"] + 0.2,
                  "score": -1.0} for x in lines]
 
-    monkeypatch.setattr(K, "enabled", lambda: True)
+    monkeypatch.setattr(K, "enabled", lambda language="ja": True)
     monkeypatch.setattr(K, "refine", fake_refine)
     monkeypatch.setattr(A, "_vocals", lambda proj, runs, sid: (Path("v.wav"), 0.0))
     res = A.align_lyrics(path, "夢の中で\nKNOCK KNOCK\n空へ飛ぶ\n")
@@ -101,10 +101,57 @@ def test_aligner_failure_keeps_our_timing(tmp_path, monkeypatch):
     def broken(*a, **k):
         raise RuntimeError("worker failed: out of memory")
 
-    monkeypatch.setattr(K, "enabled", lambda: True)
+    monkeypatch.setattr(K, "enabled", lambda language="ja": True)
     monkeypatch.setattr(K, "refine", broken)
     monkeypatch.setattr(A, "_vocals", lambda proj, runs, sid: (Path("v.wav"), 0.0))
     res = A.align_lyrics(path, "夢の中で\n")
     assert res.refined == 0 and "out of memory" in res.fine_timing_error
     with Project.open(path) as p:
         assert abs(float(p.segments()[0].start) - 10.0) < 0.05
+
+
+def test_an_older_environment_gets_what_it_lacks(tmp_path, monkeypatch):
+    env = K.env_dir()
+    env.mkdir(parents=True)
+    (env / K.READY).write_text(f"{K.TORCH} transformers>=5,<6 numpy\n")
+    assert K.gpu_python() is None
+    for name in K.MODELS["en"].files:
+        K.model_dir("en").mkdir(parents=True, exist_ok=True)
+        (K.model_dir("en") / name).write_bytes(b"x")
+    monkeypatch.setattr(K, "MODELS", {"en": K.Model(**{**K.MODELS["en"].__dict__,
+                                                       "files": {n: (1, "") for n in K.MODELS["en"].files}})})
+    assert not K.installed("en")
+    ran = []
+    monkeypatch.setattr(K, "_run", lambda cmd, cancel: ran.append(cmd))
+    K.install(language="en")
+    assert len(ran) == 1 and ran[0][-1] == "onnxruntime-webgpu"  # only that, not PyTorch again
+    assert K.installed("en") and K.gpu_python() == K.python()
+
+
+def test_time_units_gives_each_unit_a_start_and_an_end():
+    w = _worker()
+    vocab = {"a": 1, "b": 2}
+    logp = np.full((50, 3), -9.0)
+    logp[:, 0] = -0.1
+    for t, letter in ((10, 1), (11, 1), (20, 2), (21, 2), (30, 1)):
+        logp[t] = -9
+        logp[t, letter] = -0.1
+    lines = [{"start": 0.3, "end": 0.5, "units": ["ab", "?", "a"]}]
+    (r,), others = w.time_units(logp, lines, 1.0, vocab, 0)
+    assert r["times"] == [0.2, None, 0.6] and r["ends"] == [0.44, None, 0.62] and r["end"] == 0.62
+    assert r["score"] == -0.1 and others == []
+
+
+def test_singing_missing_from_the_lyrics_passes_between_the_lines():
+    w = _worker()
+    vocab = {"a": 1, "b": 2, "c": 3}
+    logp = np.full((200, 4), -9.0)
+    logp[:, 0] = -0.05
+    for start, letter in ((10, 1), (14, 2), *((40 + 4 * k, 3) for k in range(25)), (160, 1), (164, 2)):
+        logp[start:start + 3] = -9
+        logp[start:start + 3, letter] = -0.05  # "ab", two seconds of "ccc…", "ab"
+    lines = [{"start": 0, "end": 4, "units": ["ab"]}, {"start": 0, "end": 4, "units": ["ab"]}]
+    (a, b), others = w.time_units(logp, lines, 4.0, vocab, 0, wildcard=0.5)
+    assert a["times"] == [0.2] and b["times"] == [3.2]
+    long = [x for x in others if x[1] - x[0] > 1]
+    assert len(long) == 1 and 0.7 < long[0][0] < 0.9 and 2.7 < long[0][1] < 2.9
