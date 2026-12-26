@@ -232,14 +232,16 @@ class RecognitionMixin:
             self._run_job(FunctionJob(
                 lambda progress, cancel: english_song.analyze(path, progress=progress, cancel=cancel),
                 lambda r: (f"Lyrics: {r.timed} of {r.lines} line(s) timed syllable by syllable, {r.uncertain} likely "
-                           f"misheard (flagged), {r.repeats} repeated passage(s). Export → Karaoke, or Home → Lyrics "
-                           "video.")), "listen")
+                           f"misheard (flagged), {r.repeats} repeated passage(s). Export → Karaoke video… makes "
+                           "the video.")), "listen")
             return
         from ..services.lyrics import analyze
         self._run_job(FunctionJob(lambda progress, cancel: analyze(path, progress=progress, cancel=cancel),
                                   lambda r: (f"Lyrics: {r.uncertain} of {r.lines} line(s) uncertain (flagged, left "
                                              f"as heard; alternatives on keys 1–9), {r.repeats} repeated passage(s). "
-                                             "Export → Karaoke for timed lyrics.")), "listen")
+                                             + (f"The syllables could not be timed: {r.fine_timing_error}. "
+                                                if r.fine_timing_error else "")
+                                             + "Export → Karaoke video… makes the video.")), "listen")
 
     def label_speakers(self) -> None:
         if not self.project_path or self.running or not self.info:

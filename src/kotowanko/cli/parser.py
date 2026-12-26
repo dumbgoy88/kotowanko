@@ -167,8 +167,12 @@ def build_parser() -> argparse.ArgumentParser:
     lv = sub.add_parser("lyric-video", parents=[common],
                         help="a song and a picture → a karaoke video (Japanese with romaji and English, or English)")
     lv.add_argument("song", help="audio (or video) file with the song; only read")
-    lv.add_argument("picture", help="picture shown behind the lyrics (any size: fitted over a blurred fill)")
-    lv.add_argument("-o", "--output", help="video to write (.mp4 or .mkv; default: '<song> (lyrics).mp4')")
+    lv.add_argument("picture", nargs="?", help="picture shown behind the lyrics (any size: fitted over a blurred fill; "
+                                               "default: the song's own cover, in the file or beside it)")
+    lv.add_argument("-o", "--output", help="video to write (.mp4 or .mkv; default: '<song> (lyrics).mp4', or "
+                                           "'(sing along)' with --no-singer)")
+    lv.add_argument("--no-singer", action="store_true",
+                    help="take the singer out of the sound, to sing along (needs a vocal separation pack)")
     lv.add_argument("--language", choices=["ja", "en"],
                     help="what is sung (default: English when --lyrics is plainly English, else Japanese)")
     lv.add_argument("--lines",
@@ -179,7 +183,8 @@ def build_parser() -> argparse.ArgumentParser:
     lv.add_argument("--project", help="lyrics project to use or create (default: the song's project)")
     lv.add_argument("--again", action="store_true", help="recognise again even if the project has lyrics")
     lv.add_argument("--no-second", action="store_true", help="skip the second hearing (faster, fewer flags)")
-    lv.add_argument("--model", help="local translation model for the English (default translator)")
+    lv.add_argument("--model", help="translator for the English that is missing (default: the default translator). One "
+                                    "where several vote also does again what a single translator wrote")
     lv.add_argument("--size", default="1920x1080")
     lv.add_argument("--fps", type=int, default=30)
     lv.add_argument("--overwrite", action="store_true")

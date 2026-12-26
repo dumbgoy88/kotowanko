@@ -32,7 +32,7 @@ def cmd_lyrics(args) -> int:
             from ..services import english_song
             res = english_song.analyze(project, _progress_printer(args), cancel)
         else:
-            res = analyze(project, None if args.no_second else "accurate", _progress_printer(args), cancel)
+            res = analyze(project, not args.no_second, _progress_printer(args), cancel)
     except Cancelled:
         return EXIT_CANCEL
     except FileNotFoundError as exc:
@@ -67,8 +67,9 @@ def cmd_lyric_video(args) -> int:
     if args.model and split_id(args.model):
         print(f"Sending the lyrics to {HOSTED[split_id(args.model)[0]]} for the English.", file=sys.stderr)
     song = Path(args.song)
-    dest = Path(args.output) if args.output else song.with_name(f"{song.stem} (lyrics).mp4")
-    req = LyricVideoRequest(song, Path(args.picture), dest, project=Path(args.project) if args.project else None,
+    dest = Path(args.output) if args.output else \
+        song.with_name(f"{song.stem} ({'sing along' if args.no_singer else 'lyrics'}).mp4")
+    req = LyricVideoRequest(song, Path(args.picture) if args.picture else None, dest, singer=not args.no_singer, project=Path(args.project) if args.project else None,
                             language=language, lines=lines, size=(w, h), fps=args.fps, second_hearing=not args.no_second,
                             translator=args.model, recognise="always" if args.again else "if-needed",
                             overwrite=args.overwrite,
@@ -89,6 +90,8 @@ def cmd_lyric_video(args) -> int:
         for m in res.aligned.get("unlisted") or []:
             print(f"sung but not in your lyrics: {_mmss(m['start'])}–{_mmss(m['end'])} (heard: {m['heard']}); "
                   "add the missing lines and run again", file=sys.stderr)
+    if res.timing_error:
+        print(f"the lines could not be timed more precisely: {res.timing_error}", file=sys.stderr)
     _print(args, res.to_json(), f"{res.dest}\n{res.lines} lyric line(s), {res.uncertain} uncertain "
                                 f"(fix them in the editor: {res.project}, then run again) · {res.elapsed_s} s\n"
                                 f"checked: {res.detail}")

@@ -32,7 +32,10 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
   RoFormer vocals (on the graphics card) for the words, Echora's aligner for the syllables, two rows that take turns.
   94% of the words within 0.3 s on 20 public songs with hand-timed words (BENCHMARKS.md). The English timing pack is
   installed here.
-- Branch `quality-phase1` holds this work, not merged; pushed up to `12a00f6`, the English songs are local. Full suite: `.venv/bin/python -m pytest -q`, passing.
+- **Japanese songs** (`services/lyrics.py`): Whisper on RoFormer's vocals with Haas as second opinion, every syllable timed by
+  the aligner: 49 → 16% of the sounds wrong on 20 anime songs not used to choose, 34 → 89% of the syllables within 0.3 s.
+- **Export → Karaoke video…** uses the editor's lines; the video can leave the singer out and have the vote translate.
+- Branch `quality-phase1` holds this work, not merged; pushed. Full suite: `.venv/bin/python -m pytest -q`, passing.
 
 ## The user's machine (decisions in force)
 - Translator: PLaMo-3-translate-8B (default, local). `best` (the vote) is set up beside it; its models are in
@@ -41,8 +44,8 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
   haas-weights --original` (settings before: `config.json.before-trained-haas`). More training hours gave nothing; what is
   left to hear is names without a cast, background voices and overlaps.
 - A name said where English would say "you" stays a name (the user: fine as it was said). Don't turn it into "you".
-- Installed optional packs: diarization, enhancement, Spleeter, RoFormer (kept by the user, opt-in in config),
-  karaoke-timing (on: refines pasted lyrics), karaoke-timing-en (English songs; brought the GPU separation).
+- Installed optional packs: diarization, enhancement, Spleeter, RoFormer (used for songs),
+  karaoke-timing (on: times every Japanese line), karaoke-timing-en (English songs; brought the GPU separation).
 - The user's Kaze wo Nuke project: second listen and translation done; **not** sent to any hosted service
   (user: "not yet"). Don't polish or translate it with Claude/Codex unless they ask.
 - The user's test songs live outside the repo, read-only; their names and lyrics never go into Git. Scratch

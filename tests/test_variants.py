@@ -233,3 +233,47 @@ def test_english_songs_prefer_the_better_separator(monkeypatch):
     assert V.separator(want) == "roformer" and V.separator() == "spleeter"
     monkeypatch.setattr(paths, "load_config", lambda: {"lyrics": {"separator": "spleeter"}})
     assert V.separator(want) == "spleeter"  # the user's choice wins
+
+
+@needs_ffmpeg
+def test_backing_track_is_the_song_minus_the_voices(tmp_path, monkeypatch):
+    """Subtracted sample by sample, both channels; the slow separation runs once for the backing track and the
+    recognition."""
+    import subprocess
+
+    import numpy as np
+
+    from kotowanko.media.probe import probe
+    from kotowanko.services import karaoke_timing
+
+    song = tmp_path / "song.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=300:d=2:r=44100", "-f", "lavfi", "-i",
+                    "sine=f=500:d=2:r=44100", "-filter_complex", "[0][1]amerge", "-y", str(song)], check=True)
+    monkeypatch.setattr(speech_models, "installed", lambda pack: True)
+    monkeypatch.setattr(speech_models, "model_paths", lambda pack: {"model": tmp_path / "m.onnx"})
+    monkeypatch.setattr(karaoke_timing, "gpu_python", lambda: Path("fake"))
+
+    def pcm(path):
+        with wave.open(str(path), "rb") as w:
+            assert (w.getnchannels(), w.getframerate()) == (2, 44100)
+            return np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2).astype(int)
+    runs = []
+
+    def worker(python, script, request, on_event=None, cancel=None):  # the "voice": the left channel at half volume
+        runs.append(script)
+        voice = pcm(request["audio"]) // 2
+        voice[:, 1] = 0
+        with wave.open(request["out"], "wb") as w:
+            w.setparams((2, 2, 44100, 0, "NONE", ""))
+            w.writeframes(voice.astype("<i2").tobytes())
+    monkeypatch.setattr(variants, "run_worker", worker)
+    info = probe(song)
+    left = pcm(variants.backing_track(info, info.default_audio(), tmp_path / "backing.wav"))
+    whole = pcm(song)
+    assert len(left) == len(whole)
+    assert np.abs(left[:, 1] - whole[:, 1]).max() <= 2 and np.abs(left[:, 0] - whole[:, 0] / 2).max() <= 2
+    variants.extract_variant(info, info.default_audio(), Fraction(0), None, "vocals", separator_kind="roformer")
+    assert len(runs) == 1
+    monkeypatch.setattr(speech_models, "installed", lambda pack: False)
+    with pytest.raises(RuntimeError, match="separation pack"):
+        variants.backing_track(info, info.default_audio(), tmp_path / "b.wav")

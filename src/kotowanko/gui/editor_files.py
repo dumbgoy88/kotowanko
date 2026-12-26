@@ -1,4 +1,4 @@
-"""Editor page: opening media and projects, relinking, saving, exports, video, Anki."""
+"""Editor page: opening media and projects, relinking, saving, exports, video, karaoke video, Anki."""
 
 from __future__ import annotations
 
@@ -246,6 +246,29 @@ class FilesMixin:
             if r != QMessageBox.Yes:
                 return
         self._run_job(VideoJob(req), "study")
+
+    def make_karaoke_video(self) -> None:
+        """The lines as they are here, over a picture, lighting up as they are sung (services/lyric_video.py)."""
+        self.commit_edit(advance=False)
+        if not self.project_path or not self.info or not self.model.segs or self.running:
+            return
+        from ..services.lyric_video import language_of_lines
+        from .lyric_video_dialog import LyricVideoDialog
+        lines = [s for s in self.model.segs if s.text_ja.strip()]
+        self.player.pause()
+        if self.tr_session is not None:
+            self.tr_session.close()  # the video may need the GPU for its own models; it loads again when next used
+        keep = self.current.id if self.current else None
+        if self.project:  # the window writes to it: the timing it finds, and missing English
+            self.project.close()
+            self.project = None
+        dlg = LyricVideoDialog(self, None, self.settings, (self.info.path, self.project_path, language_of_lines(lines)))
+        dlg.exec()
+        self.project = Project.open(self.project_path)
+        self.current = None
+        self.reload_segments(keep)
+        if dlg.result:
+            self.status.emit(f"✓ {dlg.result.dest.name}: {dlg.result.detail}")
 
     def _on_video_done(self, res) -> None:
         if self.project_path and self.project_path.exists():

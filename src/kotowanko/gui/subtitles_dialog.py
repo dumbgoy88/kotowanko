@@ -17,6 +17,31 @@ LANGUAGES = (("en", "English"), ("ja", "Japanese"), ("romaji", "Romaji"))
 MAX_SERIES = 4  # rows for the characters; the rest is asked about on Start like any new series
 
 
+def add_translators(combo: QComboBox, chosen: str, normal: str, slower: str) -> list:
+    """The local ways to translate: one translator, or several that vote. Each item's data is (model id, note).
+    Returns all configured models."""
+    from ..services.vote import MIN_VOTERS, voters
+    from ..translate.server import list_models
+    try:
+        models = list_models()
+    except Exception:  # a broken config must not keep the window from opening; the run reports it
+        models = []
+    combo.addItem("Normal", ("", normal))
+    for m in models:
+        if m.kind != "vote":
+            continue
+        ready = len(voters(m)[0])
+        combo.addItem(m.label or m.id, (m.id, f"{ready} translators on this computer translate every line and the "
+                                              f"version they agree on is kept. {slower}"))
+        i = combo.count() - 1
+        if ready < MIN_VOTERS:
+            combo.setItemText(i, f"{m.label or m.id} (only {ready} of {len(m.voters)} translators ready)")
+            combo.model().item(i).setEnabled(False)
+        elif m.id == chosen:
+            combo.setCurrentIndex(i)
+    return models
+
+
 class SubtitlesDialog(QDialog):
     """``options()`` is what the queue takes, ``chosen_files()`` the episodes without those left out.
 
@@ -116,26 +141,8 @@ class SubtitlesDialog(QDialog):
         return [s for s in out if s and s != "untitled"]
 
     def _fill_models(self) -> None:
-        from ..services.vote import MIN_VOTERS, voters
-        from ..translate.server import list_models
-        try:
-            models = list_models()
-        except Exception:  # a broken config must not keep the window from opening; the run reports it
-            models = []
-        self.translator.addItem("Normal", ("", "One translator. Fast."))
-        for m in models:
-            if m.kind != "vote":
-                continue
-            ready = len(voters(m)[0])
-            note = (f"{ready} translators on this computer translate every line and the version they agree on is kept. "
-                    "Better, but several minutes more per episode.")
-            self.translator.addItem(m.label or m.id, (m.id, note))
-            if ready < MIN_VOTERS:
-                i = self.translator.count() - 1
-                self.translator.setItemText(i, f"{m.label or m.id} (only {ready} of {len(m.voters)} translators ready)")
-                self.translator.model().item(i).setEnabled(False)
-            elif m.id == self.settings.value("oneclick_translator", "", type=str):
-                self.translator.setCurrentIndex(self.translator.count() - 1)
+        models = add_translators(self.translator, self.settings.value("oneclick_translator", "", type=str),
+                                 "One translator. Fast.", "Better, but several minutes more per episode.")
         self.polish.addItem("Nobody", "")
         found = available()
         if found.get("claude"):

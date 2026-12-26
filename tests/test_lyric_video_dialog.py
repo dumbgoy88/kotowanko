@@ -87,3 +87,68 @@ def test_what_is_sent_to_the_video(app, dialog, monkeypatch):
     assert [(r.language, r.lines) for r in dialog.asked] == [
         ("ja", ("karaoke", "romaji", "en")), ("en", ("karaoke", "next")), ("en", ("karaoke",))]
     dlg.close()
+
+
+def test_from_the_editor_it_uses_the_edited_lines(app, dialog, tmp_path, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: pytest.fail("asked something"))
+    song, project = tmp_path / "song.flac", tmp_path / "edited.koto"
+    dlg = D.LyricVideoDialog(settings=QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat),
+                             edited=(song, project, "ja"))
+    dlg.show()
+    app.processEvents()
+    assert not any(w.isVisible() for w in (dlg.song, dlg.language, dlg.lyrics, dlg.again, dlg.fix_btn))
+    assert dlg.dest.text() == str(tmp_path / "song (lyrics).mp4")
+    dlg._start()  # no picture: the song's own cover
+    while dlg.job is not None:
+        app.processEvents()
+        dlg.thread and dlg.thread.wait(10)
+    req = dialog.asked[-1]
+    assert (req.audio, req.project, req.image, req.language) == (song, project, None, "ja")
+    assert req.recognise == "if-needed" and req.lyrics_text is None and req.singer and req.translator is None
+    dlg.close()
+
+
+def test_the_singer_can_be_taken_out(app, dialog, monkeypatch):
+    from kotowanko.services import variants
+    dlg = dialog()
+    assert not dlg.no_singer.isEnabled()  # no separation pack here
+    dlg.close()
+    monkeypatch.setattr(variants, "backing_separator", lambda: "roformer")
+    dlg = dialog()
+    dlg.song.setText(str(dialog.folder / "song.flac"))
+    dlg._name_video()
+    dlg.no_singer.setChecked(True)
+    assert dlg.dest.text().endswith("song (sing along).mp4")  # does not replace the video with the singer
+    dlg.no_singer.setChecked(False)
+    assert dlg.dest.text().endswith("song (lyrics).mp4")
+    dlg.dest.setText("mine.mp4")
+    dlg.no_singer.setChecked(True)
+    assert dlg.dest.text() == "mine.mp4"
+    start(app, dlg, dialog.folder)
+    assert not dialog.asked[-1].singer
+    dlg.close()
+
+
+def test_best_quality_is_offered_where_english_is_shown(app, dialog, monkeypatch):
+    from types import SimpleNamespace
+
+    from kotowanko.services import vote
+    from kotowanko.translate import server
+    models = [SimpleNamespace(kind="vote", id="best", label="Best quality", voters=["a", "b", "c"])]
+    monkeypatch.setattr(server, "list_models", lambda *a: models)
+    monkeypatch.setattr(vote, "voters", lambda m: (["a", "b", "c"], []))
+    dlg = dialog()
+    assert dlg.english.isVisible() and dlg.translator.count() == 2
+    dlg.translator.setCurrentIndex(1)
+    dlg.translator.activated.emit(1)
+    assert "3 translators" in dlg.translator_note.text()
+    start(app, dlg, dialog.folder)
+    assert dialog.asked[-1].translator == "best"
+    dlg.show_boxes["en"].setChecked(False)
+    assert not dlg.english.isVisible()
+    start(app, dlg, dialog.folder)
+    assert dialog.asked[-1].translator is None
+    dlg.close()
+    again = dialog()
+    assert again.translator.currentData()[0] == "best"  # remembered
+    again.close()

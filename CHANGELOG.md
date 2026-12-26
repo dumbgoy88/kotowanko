@@ -1,6 +1,17 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **Export → Karaoke video…** in the editor: a video of the lines as they are there, corrections and translation included.
+  No picture needed when the song has a cover, in the file or beside it.
+- **Take the singer out**: karaoke videos with only the music, to sing along to (`--no-singer` on the command line).
+- **Best quality in the lyrics video**: several translators vote on the English of a song in one go (`--model`).
+- **Japanese songs are heard and timed far better** (with the high-quality vocal separation and the karaoke timing pack):
+  on 20 anime openings and endings with syllables timed by hand, 16% of the sounds are wrong instead of 49%, and 89% of
+  the syllables light up within 0.3 s of being sung instead of 34%. Whisper hears the separated voice, Haas is the second
+  opinion and adds lines Whisper missed, and the karaoke aligner now times heard and corrected lines too, not only pasted
+  ones. Songs heard before keep their lines; tick *Listen to the song again* to hear them the new way.
+- **Pasted Japanese lyrics are placed by the aligner over the whole song**: with a verse missing from the sheet the other
+  lines stay where they are sung, and the missing part is reported.
 - **English karaoke videos.** Lyrics video… asks what the song is sung in (pasted lyrics choose it for you). For an
   English song the words light up syllable by syllable, and the next line already waits in a second row to read ahead.
   Lyrics can be pasted, corrected in the editor, or left as heard; singing that is missing from a pasted sheet is

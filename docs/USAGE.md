@@ -117,26 +117,29 @@ Models page. Each pack is about 10–35 MB.
 
 ### Songs (lyrics mode)
 
-Choose the **Lyrics** preset, or run `kotowanko lyrics song.flac`. The vocals are separated first, then
-recognised with voice detection tuned for singing. A second recogniser listens to the same vocals:
+Choose the **Lyrics** preset, or run `kotowanko lyrics song.flac`. The vocals are separated from the music, two
+recognisers listen to them, and every syllable is timed:
 
-- Lines both recognisers heard alike stay as they are.
-- Lines they heard differently, and lines only one heard (backing vocals, artefacts), are flagged as
-  uncertain and left unresolved. The other hearing and a kana-only phonetic guess are offered as alternatives.
+- Whisper writes the lines. Haas (or ReazonSpeech, when Haas isn't installed) listens to the same vocals as a second
+  opinion.
+- Lines the two heard differently are flagged as uncertain and left as they are. The other hearing and a kana-only
+  phonetic guess are offered as alternatives.
+- Singing only the second recogniser heard is added as a line, flagged too.
 - Repeated passages (choruses) are linked, so you can make them consistent.
-- Where the two hearings roughly agree, the line takes Whisper's words (better on singing: 12.8% vs 19.8% kana
-  errors on a test song) with ReazonSpeech's timing; ReazonSpeech's wording stays an alternative.
+- "Thanks for watching" and the like, which Whisper writes over music, are left out.
 
-The **Vocal separation, high quality** pack (Mel-Band RoFormer, 464 MB, MIT) is optional and off by default:
-on the Japanese test song it didn't improve the final lyrics and took 9½ minutes instead of 1 (on the CPU; English
-songs use it, see below). To use it anyway, add
-`"lyrics": {"separator": "roformer"}` to `~/.config/kotowanko/config.json`.
+This needs the **Vocal separation, high quality** pack (Mel-Band RoFormer, 464 MB, MIT). With a karaoke timing pack it
+runs on the graphics card (under a minute a song, ~4 GB of its memory), otherwise on the CPU in about twice the length
+of the song. Without the pack, or with `"lyrics": {"separator": "spleeter"}` in `~/.config/kotowanko/config.json`, songs
+are heard the older way: Spleeter's vocals, ReazonSpeech first and Whisper second. On 20 anime
+openings and endings the new way misheard or missed far less (16% of the sounds wrong instead of 49%; BENCHMARKS.md).
 
-Export with **Karaoke** for ASS with per-syllable timing.
+**Export → Karaoke video…** makes a video of the lines as they are in the editor (see below); **Karaoke** in the
+subtitle list saves them as ASS with per-syllable timing.
 
-**Precise karaoke timing** (optional pack, ~2.3 GB): with it installed, pasted lyrics (see Lyrics video) get
-every syllable timed by a karaoke-tuned forced aligner, NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn (the
-model behind yohane). On a test song syllables landed about twice as close to the singing. It builds its own
+**Precise karaoke timing** (optional pack, ~2.3 GB): with it installed, every syllable is timed by a karaoke-tuned
+forced aligner, NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn (the model behind yohane): of the lines as heard, of
+lines you corrected, and of pasted lyrics. It builds its own
 CPU PyTorch environment, runs about 40 s per song and needs ~8 GB of free memory while it runs. The model is
 licensed **CC BY-NC-SA 4.0: non-commercial use only**. Install it on the Models page or with
 `kotowanko models install karaoke-timing --yes`; turn it off with `"lyrics": {"fine_timing": false}` in
@@ -160,13 +163,23 @@ Two packs make the difference (Models page → Data packs):
 ### Lyrics video
 
 **Lyrics video…** on the Home page takes a song and a picture and makes a video. Choose what is **sung in** the song;
-pasting lyrics chooses it for you.
+pasting lyrics chooses it for you. Leave the picture empty to use the song's own cover: a `cover.jpg`, `folder.jpg` or
+picture named like the song beside it, or the one inside the file.
+
+**From the editor:** open the song, let it be recognised with the **Lyrics** preset, correct and translate it as you
+like (**Best quality…** too), then **Export → Karaoke video…**. It uses the lines exactly as they are there.
+
+**English by** decides who translates a Japanese song: *Normal* fills in lines that have no English yet, *Best quality*
+has several translators vote on every line. Lines you wrote or approved always stay.
+
+**Take the singer out** leaves the music to sing along to. The voices are separated and subtracted, so the rest of the
+music stays as it is; backing vocals go too. It uses the high quality separation when installed, else Spleeter, which
+leaves traces of the voice. The video is then named `(sing along)` instead of `(lyrics)`.
 
 **An English song** gets two rows of text. The line being sung lights up syllable by syllable, and the next one already
 waits in the other row, so you can read ahead; untick *The next line* for one row. Long lines are shown in two parts.
 Paste the real lyrics if you have them: they are used as written, `[Chorus]` labels are dropped and a line marked
-`(x2)` is sung twice. Kotowanko tells you about singing that isn't in your sheet. The song's own sound stays, singer
-included.
+`(x2)` is sung twice. Kotowanko tells you about singing that isn't in your sheet.
 
 **A Japanese song** shows the picture fitted over a
 blurred copy of itself (any size or shape), with the Japanese lighting up as it's sung, romaji under it and
@@ -190,6 +203,8 @@ kotowanko lyric-video song.flac cover.jpg -o "song (lyrics).mp4"
 kotowanko lyric-video song.flac cover.jpg --lines karaoke,romaji --size 1280x720
 kotowanko lyric-video song.flac cover.jpg --lyrics lyrics.txt     # the real lyrics, timed to the song
 kotowanko lyric-video song.flac cover.jpg --language en           # an English song (or paste its lyrics)
+kotowanko lyric-video song.flac --no-singer                       # to sing along to, with the song's own cover
+kotowanko lyric-video song.flac cover.jpg --model best            # several translators vote on the English
 ```
 
 A 96-second song rendered in 16 s at 1080p once recognised.

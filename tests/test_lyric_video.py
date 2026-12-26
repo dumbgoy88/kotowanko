@@ -105,3 +105,88 @@ def test_rerun_with_similar_count_replaces(tmp_path):
     path = srt(tmp_path, [(1.0 + i, 1.8 + i, f"歌詞{i}") for i in range(10)])
     out, texts = _store(path, [f"新{i}" for i in range(8)], allow_fewer=False)
     assert out[4] is None and len(texts) == 8
+
+
+def make_song(tmp_path, name="song.flac", cover=False, seconds=7):
+    song, pic = tmp_path / name, tmp_path / "pic.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=f=440:d={seconds}:r=44100", "-ac", "2", "-y",
+                    str(song)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=400x300", "-frames:v", "1", "-y",
+                    str(pic)], check=True)
+    if cover:
+        inside = tmp_path / f"with-cover{song.suffix}"
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(song), "-i", str(pic), "-map", "0:a", "-map", "1:v", "-c:a",
+                        "copy", "-c:v", "png", "-disposition:v", "attached_pic", "-y", str(inside)], check=True)
+        return inside, pic
+    return song, pic
+
+
+@ffmpeg
+def test_the_songs_own_cover(tmp_path):
+    song, _pic = make_song(tmp_path)
+    assert LV.song_picture(song) is None  # "pic.png" beside it could be anything
+    (tmp_path / "Cover.JPG").write_bytes(b"x")
+    assert LV.song_picture(song).name == "Cover.JPG"
+    (tmp_path / "song.png").write_bytes(b"x")
+    assert LV.song_picture(song).name == "song.png"  # the song's own name first
+
+
+@ffmpeg
+def test_a_cover_inside_the_file_is_enough(tmp_path):
+    path = srt(tmp_path, [(1.0, 2.5, "こんにちは"), (4.0, 5.5, "さようなら")])
+    song, pic = make_song(tmp_path, cover=True)
+    assert LV.song_picture(song) == song
+    ask = dict(project=path, lines=("karaoke",), size=(640, 360), fps=10)
+    res = LV.make_lyric_video(LV.LyricVideoRequest(song, None, tmp_path / "out.mp4", **ask))
+    assert res.verified and res.lines == 2
+    plain, _ = make_song(tmp_path, "plain.flac")
+    with pytest.raises(LV.MediaError, match="choose a picture"):
+        LV.make_lyric_video(LV.LyricVideoRequest(plain, None, tmp_path / "no.mp4", **ask))
+
+
+@ffmpeg
+def test_without_the_singer(tmp_path, monkeypatch):
+    """The sound is the backing track, and only that; without a separation pack it says so before doing anything."""
+    from kotowanko.services import variants
+    path = srt(tmp_path, [(1.0, 2.5, "こんにちは"), (4.0, 5.5, "さようなら")])
+    song, pic = make_song(tmp_path)
+    req = LV.LyricVideoRequest(song, pic, tmp_path / "out.mp4", project=path, lines=("karaoke",), size=(640, 360),
+                               fps=10, singer=False)
+    with pytest.raises(RuntimeError, match="separation pack"):
+        LV.make_lyric_video(req)
+    monkeypatch.setattr(variants, "backing_separator", lambda: "roformer")
+
+    def all_voice(wide, kind, progress=None, cancel=None):  # everything is the singer: silence is left
+        return wide.path
+    monkeypatch.setattr(variants, "_wide_vocals", all_voice)
+    res = LV.make_lyric_video(req)
+    assert res.verified
+    loud = subprocess.run(["ffmpeg", "-i", str(res.dest), "-af", "volumedetect", "-vn", "-f", "null", "-"],
+                          capture_output=True, text=True).stderr
+    assert float(loud.split("max_volume:")[1].split()[0]) < -60
+
+
+def test_who_translates_what(tmp_path, monkeypatch):
+    from kotowanko.services import translate as TR
+    from kotowanko.translate import server
+    path = srt(tmp_path, [(1.0 + i, 1.8 + i, f"歌詞{i}") for i in range(6)])
+    records = [dict(text="by one", state="machine", model="one"), dict(text="by the vote", state="machine", model="best"),
+               dict(text="mine", state="manual", model=""), dict(text="", state="machine", model="one", cont=True),
+               None, dict(text="old", state="machine", model="best", stale=True, problems=[])]
+    with Project.open(path) as p, p.edit("EN") as g:
+        ids = [s.id for s in p.segments()]
+        for seg, rec in zip(p.segments(), records):
+            before = seg.snapshot()
+            if rec:
+                seg.translations["en"] = {"stale": False, "problems": ["odd"], **rec}
+            g.update(seg, before)
+    asked = []
+    monkeypatch.setattr(server, "get_model", lambda m: SimpleNamespace(id=m, kind="vote" if m == "best" else "gguf"))
+    monkeypatch.setattr(TR, "translate_project",
+                        lambda req, *a: (asked.append(req), SimpleNamespace(translated=len(req.segment_ids)))[1])
+    # one translator only fills gaps, even where the better ones left a note on a line
+    assert LV._translate(path, None, None, None) == 2 and asked[-1].segment_ids == [ids[4], ids[5]]
+    assert not asked[-1].force
+    # several that vote do again what one wrote
+    assert LV._translate(path, "best", None, None) == 4 and asked[-1].force
+    assert asked[-1].segment_ids == [ids[0], ids[3], ids[4], ids[5]]

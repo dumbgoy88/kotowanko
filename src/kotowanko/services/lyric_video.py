@@ -6,12 +6,13 @@ Steps (each reuses what the editor already does):
 1. Recognise the song in lyrics mode (vocals separated, second hearing, uncertain lines flagged) into a
    project. If the song's project already has lines, they are used as they are, so lyrics corrected in the
    editor are what the video shows.
-2. Translate lines that have no English yet with the local translator (only when English is shown).
+2. Translate lines that have no English yet with the local translator (only when English is shown). With a "vote"
+   translator (Best quality) every line one translator wrote is done again.
 3. Write an ASS file: the Japanese line fills syllable by syllable (\\kf) from the recogniser's character
    times, romaji under it, English at the bottom. Lines stack by themselves when one wraps. An English song
    gets two rows that take turns, so the line you read ahead stays where it is when its turn comes.
 4. Render: the picture fitted over a blurred, darkened copy of itself (any aspect ratio), as one PNG, then
-   that still with the lyrics drawn in, the song's audio, length of the song.
+   that still with the lyrics drawn in, the song's audio (or the song without its singer), length of the song.
 
 The song and the picture are only read. The video is written to a temporary file and renamed only after it
 checks out: duration equals the song's, one video and one audio stream, and lyrics are visible at their times
@@ -47,7 +48,7 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".ti
 @dataclass
 class LyricVideoRequest:
     audio: Path
-    image: Path
+    image: Path | None  # None: the song's own cover (``song_picture``)
     dest: Path
     project: Path | None = None  # default: the song's project in the projects folder
     language: str = "ja"  # what is sung: "ja" or "en"
@@ -56,9 +57,10 @@ class LyricVideoRequest:
     fps: int = 30
     second_hearing: bool = True  # lyrics mode: a second recogniser flags lines it heard differently
     translator: str | None = None  # model id for English (default translator when None)
+    singer: bool = True  # False: the sound is the song without its singer, to sing along to
     recognise: str = "if-needed"  # "if-needed" | "always"
     overwrite: bool = False
-    stream_index: int | None = None
+    stream_index: int | None = None  # as in the file; default: the track the project's lines come from
     lyrics_text: str | None = None  # pasted lyrics: used as the text, only their timing comes from the song
 
 
@@ -76,6 +78,7 @@ class LyricVideoResult:
     checks: dict = field(default_factory=dict)
     elapsed_s: float = 0.0
     language: str = "ja"
+    timing_error: str = ""  # why the karaoke aligner could not time the lines (their earlier times are used)
 
     def to_json(self) -> dict:
         d = dict(self.__dict__)
@@ -288,7 +291,10 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
     from .video import _duration, _finish, _gray_frame, _diff, _streams
     progress = progress or (lambda f, s: None)
     t0 = time.monotonic()
-    audio, image, dest = Path(req.audio).resolve(), Path(req.image).resolve(), Path(req.dest)
+    audio, dest = Path(req.audio).resolve(), Path(req.dest)
+    image = Path(req.image).resolve() if req.image else song_picture(audio)
+    if image is None:
+        raise MediaError(f"{audio.name} has no cover, in the file or beside it: choose a picture")
     if dest.suffix.lower() not in (".mp4", ".mkv"):
         raise MediaError("the lyrics video is written as .mp4 or .mkv")
     if dest.resolve() in (audio, image):
@@ -305,20 +311,22 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
         raise MediaError(f"{audio.name} has no audio")
     if image.suffix.lower() not in IMAGE_SUFFIXES and not any(s.kind == "video" for s in probe(image).streams):
         raise MediaError(f"{image.name} is not a picture")
+    from . import variants
+    if not req.singer and variants.backing_separator() is None:
+        raise RuntimeError("removing the singer needs a vocal separation pack (Models page → Data packs)")
     project = Path(req.project) if req.project else tsvc.default_project_path(audio)
 
     def stage(lo, hi):
         return lambda f, s: progress(lo + (hi - lo) * f, s)
 
     # 1. lyrics
-    recognised, uncertain = False, 0
+    recognised, uncertain, timing_error = False, 0, ""
     have = other = False
     if project.exists() and req.recognise != "always":
         with Project.open(project) as p:
             segs = [s for s in p.segments() if s.text_ja.strip()]
-            # a song heard in the other language before (the wrong one was chosen) is heard again. Most lines
-            # decide: a Japanese song has English ones, and a line added by hand carries no language
-            other = bool(segs) and english != (sum(s.formatting.get("lang") == "en" for s in segs) * 2 > len(segs))
+            # a song heard in the other language before (the wrong one was chosen) is heard again
+            other = bool(segs) and req.language != language_of_lines(segs)
             have = bool(segs) and not other
     pasted = bool(req.lyrics_text and req.lyrics_text.strip())
     if not have:
@@ -329,17 +337,26 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
                         stage(0.0, 0.45), cancel)
         recognised = True
         if not english:
-            uncertain = analyze(project, "accurate" if req.second_hearing else None, stage(0.45, 0.6),
-                                cancel).uncertain
+            heard = analyze(project, req.second_hearing, stage(0.45, 0.6), cancel,
+                            fine_timing=not pasted)
+            uncertain, timing_error = heard.uncertain, heard.fine_timing_error
         elif not pasted:
             from . import english_song
-            uncertain = english_song.analyze(project, stage(0.45, 0.6), cancel).uncertain
+            heard = english_song.analyze(project, stage(0.45, 0.6), cancel)
+            uncertain, timing_error = heard.uncertain, heard.fine_timing_error
     else:
         with Project.open(project) as p:
             uncertain = sum(1 for s in p.segments() if any(f.get("code") == "uncertain_lyric" for f in s.flags))
         if english and not pasted:  # lines corrected in the editor are timed again
             from . import english_song
-            english_song.retime(project, stage(0.3, 0.6), cancel)
+            again = english_song.retime(project, stage(0.3, 0.6), cancel)
+            timing_error = again.fine_timing_error if again else ""
+        elif not pasted:
+            from .lyrics import retime
+            try:
+                retime(project, stage(0.3, 0.6), cancel)
+            except (RuntimeError, OSError, ValueError) as e:  # a video with the times there are beats none
+                timing_error = (str(e).splitlines() or [type(e).__name__])[0][:300]
     if cancel is not None and cancel.is_set():
         raise Cancelled()
     aligned = None
@@ -352,11 +369,8 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
     # 2. English
     translated = 0
     if "en" in lines and not english:
-        from . import translate as trsvc
         progress(0.6, "translating the lyrics")
-        tr = trsvc.translate_project(trsvc.TranslateRequest(project=project, model=req.translator, names="off"),
-                                     stage(0.6, 0.7), cancel)
-        translated = tr.translated
+        translated = _translate(project, req.translator, stage(0.6, 0.7), cancel)
     # 3. subtitles, 4. picture and video
     work = Path(tempfile.mkdtemp(prefix="kotowanko-lyricvideo-"))
     tmp = dest.with_name(f".{dest.stem}.kotowanko-tmp{dest.suffix}")
@@ -366,6 +380,7 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
             text, shown = english_ass(p, lines, req.size, float(info.duration or 0) or None) if english else \
                 lyric_ass(p, lines, req.size)
             n_lines = sum(1 for s in p.segments() if s.text_ja.strip())
+            heard = next((s.stream_index for s in p.segments() if s.text_ja.strip()), None)
         if not shown:
             raise MediaError("no lyrics were recognised in this song (is it instrumental?)")
         subs = work / "lyrics.ass"
@@ -377,14 +392,18 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
         if not bg.is_file():
             raise MediaError(f"could not read the picture {image.name}")
         total = float(info.duration or 0) or _duration(audio)
-        a_index = f"1:a:{req.stream_index}" if req.stream_index is not None else "1:a:0"
-        stream = next((s for s in info.audio_streams() if req.stream_index in (None, s.type_index)), None)
-        codec = (stream.codec or "") if stream else ""
+        stream = next((s for i in (req.stream_index, heard) for s in info.audio_streams() if s.index == i),
+                      None) or info.default_audio()
+        sound, a_index, codec = audio, f"1:{stream.index}", stream.codec or ""
+        if not req.singer:
+            progress(0.7, "taking the singer out")
+            sound = variants.backing_track(info, stream, work / "backing.wav", stage(0.7, 0.75), cancel)
+            a_index, codec = "1:a:0", ""
         copy = codec in ("aac", "mp3") or (dest.suffix.lower() == ".mkv" and codec not in ("", "pcm_s16le",
                                                                                            "pcm_s24le"))
         acodec = ["-c:a", "copy"] if copy else ["-c:a", "aac", "-b:a", "256k"]
         dest.parent.mkdir(parents=True, exist_ok=True)
-        args = ["-loop", "1", "-framerate", str(req.fps), "-i", str(bg), "-i", str(audio),
+        args = ["-loop", "1", "-framerate", str(req.fps), "-i", str(bg), "-i", str(sound),
                 "-map", "0:v:0", "-map", a_index, "-t", f"{total:.3f}",
                 "-vf", f"subtitles=filename={_filter_path(subs)},format=yuv420p",
                 "-c:v", "libx264", "-preset", "medium", "-tune", "stillimage", "-crf", "20", "-r", str(req.fps),
@@ -392,7 +411,7 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
         if dest.suffix.lower() == ".mp4":
             args += ["-movflags", "+faststart"]
         args += ["-y", str(tmp)]
-        run_ffmpeg(args, total, stage(0.72, 0.97), cancel, stage="rendering the video")
+        run_ffmpeg(args, total, stage(0.75, 0.97), cancel, stage="rendering the video")
         progress(0.97, "checking the video")
         ok, detail, checks = _verify(tmp, bg, total, shown, _duration, _streams, _gray_frame, _diff)
         if not ok:
@@ -402,7 +421,52 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
         shutil.rmtree(work, ignore_errors=True)
     progress(1.0, "done")
     return LyricVideoResult(dest.resolve(), project, n_lines, uncertain, translated, aligned, recognised, ok, detail,
-                            checks, round(time.monotonic() - t0, 1), req.language)
+                            checks, round(time.monotonic() - t0, 1), req.language, timing_error)
+
+
+def _translate(project: Path, model: str | None, progress: ProgressFn, cancel) -> int:
+    """English for the lines that have none. A vote (Best quality) also does again what a single translator wrote;
+    lines you wrote or approved stay, and so does what the vote wrote before."""
+    from ..translate.server import get_model
+    from . import translate as trsvc
+    vote = None
+    if model:
+        found = get_model(model)
+        vote = found.id if found.kind == "vote" else None
+    todo = []
+    with Project.open(project) as p:
+        for s in p.segments():
+            tr = s.translations.get("en") or {}
+            if not ((tr.get("text") or "").strip() or tr.get("cont")) or tr.get("stale") or (
+                    vote and tr.get("state") == "machine" and tr.get("model") != vote):
+                todo.append(s.id)
+    if not todo:
+        return 0
+    return trsvc.translate_project(trsvc.TranslateRequest(
+        project=project, model=model, names="off", segment_ids=todo, force=bool(vote)), progress, cancel).translated
+
+
+def language_of_lines(segs: list) -> str:
+    """What a song's lines are sung in. Most lines decide: a Japanese song has English ones, and a line added by hand
+    carries no language."""
+    return "en" if sum(s.formatting.get("lang") == "en" for s in segs) * 2 > len(segs) else "ja"
+
+
+def song_picture(song: Path) -> Path | None:
+    """The picture that comes with a song: a cover beside it, or the one inside the file (the song itself then: its
+    picture is read like a video's first frame)."""
+    try:
+        beside = sorted((f for f in song.parent.iterdir() if f.suffix.lower() in IMAGE_SUFFIXES),
+                        key=lambda f: f.name.lower())
+        # only pictures named as the album's or the song's: a folder of downloads is full of others
+        for stem in (song.stem.lower(), "cover", "folder", "front", "album"):
+            if found := next((f for f in beside if f.stem.lower() == stem), None):
+                return found
+        # not a video's own picture: its first frame is usually black
+        return song if any((s.get("disposition") or {}).get("attached_pic") for s in probe(song).raw["streams"]) \
+            else None
+    except (OSError, MediaError):
+        return None
 
 
 def _verify(out: Path, bg: Path, total: float, shown: list[tuple[float, float]], _duration, _streams,

@@ -1,5 +1,6 @@
 """Lyrics video: a song and a picture in, a karaoke video out (a Japanese song with romaji and English, or an
-English song with the next line to read ahead)."""
+English song with the next line to read ahead). Opened from Home for any song, or from the editor's Export for the
+lines being edited there."""
 
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QHBox
 
 from ..media.extract import Cancelled
 from . import file_picker
+from .subtitles_dialog import add_translators
 
 AUDIO_FILTER = "Songs (*.flac *.mp3 *.m4a *.aac *.ogg *.opus *.wav *.wma *.mka *.mkv *.mp4 *.webm);;All files (*)"
 IMAGE_FILTER = "Pictures (*.jpg *.jpeg *.png *.webp *.bmp *.gif *.avif *.jxl *.tif *.tiff);;All files (*)"
@@ -42,9 +44,13 @@ class LyricVideoJob(QObject):
 
 
 class LyricVideoDialog(QDialog):
-    def __init__(self, parent=None, open_in_editor=None, settings: QSettings | None = None):
+    def __init__(self, parent=None, open_in_editor=None, settings: QSettings | None = None,
+                 edited: tuple[Path, Path, str] | None = None):
+        """``edited``: (song, project, language) when the lines come from the editor: they are used as they are, so
+        there is no song to pick, no lyrics to paste and nothing to listen to again."""
         super().__init__(parent)
-        self.setWindowTitle("Lyrics video")
+        self.edited = edited
+        self.setWindowTitle("Karaoke video" if edited else "Lyrics video")
         self.setMinimumWidth(640)
         self.open_in_editor = open_in_editor
         self.settings = settings or QSettings("kotowanko", "kotowanko")
@@ -55,17 +61,19 @@ class LyricVideoDialog(QDialog):
         self.intro = QLabel()
         self.intro.setWordWrap(True)
         lay.addWidget(self.intro)
-        form = QFormLayout()
+        self.form = form = QFormLayout()
         self.language = QComboBox()
         self.language.addItem("Japanese", "ja")
         self.language.addItem("English", "en")
         self.language.setToolTip("What is sung")
         self.language.setCurrentIndex(max(0, self.language.findData(self.settings.value("lyricvideo_language", "ja"))))
         self.language.activated.connect(lambda _i: self._language_chosen())
+        self._named = ""  # the name given to the video here
         self._asked = False  # the language was picked here: pasted lyrics no longer change it
         form.addRow("Sung in", self.language)
         self.song = self._file_row(form, "Song", AUDIO_FILTER, self._song_chosen)
         self.picture = self._file_row(form, "Picture", IMAGE_FILTER)
+        self.picture.setPlaceholderText("the song's own cover")
         self.dest = self._file_row(form, "Save as", "Video (*.mp4 *.mkv)", save=True)
         lay.addLayout(form)
         self.lyrics_label = QLabel()
@@ -91,6 +99,34 @@ class LyricVideoDialog(QDialog):
             shows.addWidget(cb)
         shows.addStretch(1)
         lay.addLayout(shows)
+        self.translator = QComboBox()
+        add_translators(self.translator, self.settings.value("lyricvideo_translator", "", type=str),
+                        "One translator, for the lines that have no English yet.",
+                        "Lines you wrote or approved stay. Takes a few minutes.")
+        self.translator.activated.connect(
+            lambda _i: self.settings.setValue("lyricvideo_translator", self.translator.currentData()[0]))
+        self.translator.currentIndexChanged.connect(lambda _i: self._translator_note())
+        self.translator_note = QLabel()
+        self.translator_note.setWordWrap(True)
+        self.translator_note.setObjectName("muted")
+        self.english = QWidget()
+        by = QHBoxLayout(self.english)
+        by.setContentsMargins(0, 0, 0, 0)
+        by.addWidget(QLabel("English by"))
+        by.addWidget(self.translator)
+        by.addWidget(self.translator_note, 1)
+        lay.addWidget(self.english)
+        self.show_boxes["en"].toggled.connect(lambda _on: self._show_language())
+        self.no_singer = QCheckBox("Take the singer out, to sing along to the music")
+        self.no_singer.toggled.connect(lambda _on: self._name_video())
+        from ..services.variants import backing_separator
+        kind = backing_separator()
+        self.no_singer.setEnabled(kind is not None)
+        self.no_singer.setToolTip({
+            None: "Needs a vocal separation pack (Models page → Data packs)",
+            "spleeter": "The better separation pack (RoFormer, Models page → Data packs) leaves less of the voice"}.get(
+                kind, "The voices are separated from the music and left out. Backing vocals go too."))
+        lay.addWidget(self.no_singer)
         self.again = QCheckBox("Listen to the song again (replaces the lyrics already found, and your corrections)")
         lay.addWidget(self.again)
         self.progress = QProgressBar()
@@ -124,7 +160,30 @@ class LyricVideoDialog(QDialog):
         for b in (self.cancel_btn, self.go, close):
             row.addWidget(b)
         lay.addLayout(row)
+        if edited:
+            song, _project, language = edited
+            self.song.setText(str(song))
+            self.language.setCurrentIndex(self.language.findData(language))
+            for w in (self.lyrics_label, self.lyrics, self.again, self.fix_btn):
+                w.hide()
+            for w in (self.language, self.song.parentWidget()):
+                form.setRowVisible(w, False)
+            self._name_video()
+        self._translator_note()
         self._show_language()
+
+    def _translator_note(self) -> None:
+        self.translator_note.setText(self.translator.currentData()[1])
+        QTimer.singleShot(0, self, self._fit)
+
+    def _name_video(self) -> None:
+        """A name beside the song, kept up to date until another one is typed or chosen: a video with and one without
+        the singer do not replace each other."""
+        if not self.song.text() or self.dest.text() not in ("", self._named):
+            return
+        song = Path(self.song.text())
+        self._named = str(song.with_name(f"{song.stem} ({'sing along' if self.no_singer.isChecked() else 'lyrics'}).mp4"))
+        self.dest.setText(self._named)
 
     def _language_chosen(self) -> None:
         self._asked = True
@@ -149,6 +208,8 @@ class LyricVideoDialog(QDialog):
                  "a video of the picture with the lyrics: Japanese that lights up as it is sung, romaji, and an "
                  "English translation made on this computer")
         self.intro.setText(
+            f"Makes {shows}.\n\nYour lines are used as they are in the editor, corrections and English included. Only their "
+            "timing is made precise, syllable by syllable." if self.edited else
             f"Pick {'an English' if english else 'a Japanese'} song and a picture. Kotowanko listens to the song "
             f"(vocals separated from the music), and makes {shows}.\n\nSung lyrics are hard to hear: check them first "
             "with Fix lyrics in the editor, then make the video again. Your corrections are used.")
@@ -165,7 +226,14 @@ class LyricVideoDialog(QDialog):
                          "non-commercial license).")
         for line, cb in self.show_boxes.items():
             cb.setVisible((line == "next") if english else (line != "next"))
-        QTimer.singleShot(0, self, self.adjustSize)
+        self.english.setVisible(not english and self.show_boxes["en"].isChecked())
+        QTimer.singleShot(0, self, self._fit)
+
+    def _fit(self, grow: bool = False) -> None:
+        """As tall as the text needs at this width (``adjustSize`` cuts wrapped lines off)."""
+        need = self.layout().totalHeightForWidth(self.width())
+        if not grow or need > self.height():
+            self.resize(self.width(), need)
 
     def _file_row(self, form: QFormLayout, label: str, filt: str, chosen=None, save: bool = False) -> QLineEdit:
         edit = QLineEdit()
@@ -192,8 +260,7 @@ class LyricVideoDialog(QDialog):
         return edit
 
     def _song_chosen(self, path: Path) -> None:
-        if not self.dest.text():
-            self.dest.setText(str(path.with_name(f"{path.stem} (lyrics).mp4")))
+        self._name_video()
         self.fix_btn.setEnabled(True)
 
     def _project(self) -> Path:
@@ -214,12 +281,14 @@ class LyricVideoDialog(QDialog):
 
     def _start(self) -> None:
         from ..services.lyric_video import LyricVideoRequest
-        song, pic, dest = (Path(e.text().strip()) for e in (self.song, self.picture, self.dest))
+        song, dest = (Path(e.text().strip()) for e in (self.song, self.dest))
+        pic = Path(self.picture.text().strip()) if self.picture.text().strip() else None
         english = self.language.currentData() == "en"
         lines = tuple(c for c, cb in self.show_boxes.items()
                       if (cb.isChecked() and (c == "next") == english) or (english and c == "karaoke"))
-        if not song.is_file() or not pic.is_file():
-            QMessageBox.warning(self, "Kotowanko", "Choose a song and a picture.")
+        if not song.is_file() or (pic is not None and not pic.is_file()):
+            QMessageBox.warning(self, "Kotowanko", "Choose a song and a picture (or no picture, for the song's own "
+                                                   "cover).")
             return
         if not lines:
             QMessageBox.warning(self, "Kotowanko", "Choose at least one kind of line to show.")
@@ -232,7 +301,10 @@ class LyricVideoDialog(QDialog):
             if QMessageBox.question(self, "Kotowanko", f"{dest.name} exists. Replace it?") != QMessageBox.Yes:
                 return
             overwrite = True
-        req = LyricVideoRequest(song, pic, dest, language=self.language.currentData(), lines=lines, overwrite=overwrite,
+        req = LyricVideoRequest(song, pic, dest, project=self.edited[1] if self.edited else None,
+                                singer=not self.no_singer.isChecked(),
+                                translator=self.translator.currentData()[0] or None if "en" in lines else None,
+                                language=self.language.currentData(), lines=lines, overwrite=overwrite,
                                 recognise="always" if self.again.isChecked() else "if-needed",
                                 lyrics_text=self.lyrics.toPlainText().strip() or None)
         self.job = LyricVideoJob(req)
@@ -250,6 +322,7 @@ class LyricVideoDialog(QDialog):
         self.go.setEnabled(False)
         self.cancel_btn.show()
         self.status.setText("starting…")
+        self._fit(grow=True)
         self.thread.start()
 
     def _progress(self, f: float, stage: str) -> None:
@@ -276,12 +349,16 @@ class LyricVideoDialog(QDialog):
             unsure = f" {res.uncertain} of {res.lines} lines {why}: worth a listen in the editor." \
                 if res.uncertain else ""
         self.status.setText(f"Saved {res.dest.name} ({res.lines} lyric lines, {res.elapsed_s} s). "
-                            f"Checked: {res.detail}.{unsure}")
+                            f"Checked: {res.detail}.{unsure}"
+                            + (f" The lines could not be timed more precisely ({res.timing_error})."
+                               if res.timing_error else ""))
         for b in (self.fix_btn, self.play_btn, self.folder_btn):
             b.setEnabled(True)
+        self._fit(grow=True)
 
     def _failed(self, msg: str, cancelled: bool) -> None:
         self.status.setText("Cancelled; nothing was written." if cancelled else f"Failed: {msg}")
+        self._fit(grow=True)
 
     def _cancel(self) -> None:
         if self.job:

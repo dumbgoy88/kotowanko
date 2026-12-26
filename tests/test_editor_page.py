@@ -258,3 +258,36 @@ def test_a_vote_is_not_offered_for_polishing(page, text):
     dlg = ReviewDialog(text, "polish", 0)
     assert not any("Best" in dlg.who.itemText(i) for i in range(dlg.who.count()))
     dlg.deleteLater()
+
+
+@needs_ffmpeg
+def test_karaoke_video_uses_the_lines_and_shows_what_it_changed(page, tmp_path, monkeypatch):
+    """Export → Karaoke video…: the window gets this song and project, may write to it, and the editor shows that."""
+    from types import SimpleNamespace
+
+    from kotowanko.gui import lyric_video_dialog as D
+    media = make_offset_media(tmp_path, "mkv")
+    t = page.transcribe
+    page.open_path(_project(tmp_path, media, 3))
+    seen = []
+
+    class Window:
+        def __init__(self, parent, open_in_editor, settings, edited):
+            seen.append(edited)
+            self.result = SimpleNamespace(dest=tmp_path / "song (lyrics).mp4", detail="fine")
+
+        def exec(self):
+            assert t.project is None  # the editor does not hold the file meanwhile
+            with Project.open(t.project_path) as p, p.edit("Translate") as g:
+                seg = p.segments()[1]
+                before = seg.snapshot()
+                seg.translations["en"] = {"text": "Under the rain", "state": "machine", "stale": False}
+                g.update(seg, before)
+    monkeypatch.setattr(D, "LyricVideoDialog", Window)
+    t.table.selectRow(1)
+    t.exportbar_btn.click()
+    assert t.karaoke_btn.isVisible() and t.karaoke_btn.isEnabled()
+    t.karaoke_btn.click()
+    assert seen == [(media, t.project_path, "ja")]
+    assert t.project is not None and t.current is t.model.segs[1]
+    assert t.en_editor.toPlainText() == "Under the rain"

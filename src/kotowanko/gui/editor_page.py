@@ -112,7 +112,7 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
             lambda: self.best_act.setVisible(self.vote_model() is not None))
         self.exportbar_btn = QPushButton("Export")
         self.exportbar_btn.setCheckable(True)
-        self.exportbar_btn.setToolTip("Subtitle files, a video with subtitles, Anki vocabulary")
+        self.exportbar_btn.setToolTip("Subtitle files, a video with subtitles, a karaoke video, Anki vocabulary")
         (self.more_btn, self.review_act, self.recheck_act, self.speakers_act, self.why_act) = self._menu_button(
             "More", (
                 ("Next line to review\tN", lambda: self.jump_review(1), ""),
@@ -206,13 +206,17 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
         self.video_btn = QPushButton("Video…")
         self.video_btn.setToolTip("Add subtitle tracks to a copy of the video, or burn them into the picture")
         self.video_btn.clicked.connect(self.make_video)
+        self.karaoke_btn = QPushButton("Karaoke video…")
+        self.karaoke_btn.setToolTip("For a song: a video of a picture with these lines lighting up as they are sung, with "
+                                    "or without the singer")
+        self.karaoke_btn.clicked.connect(self.make_karaoke_video)
         self.anki_btn = QPushButton("Anki…")
         self.anki_btn.setToolTip("Export this project's vocabulary (word, reading, meaning, example line) as an "
                                  "Anki-importable TSV (needs the offline dictionary)")
         self.anki_btn.clicked.connect(self.export_anki)
         self.export_bar = self._panel(self.exportbar_btn, (
             QLabel("Subtitles"), self.export_lang, self.export_fmt, self.preview_btn, self.export_btn, None,
-            QLabel("Or make"), self.video_btn, self.anki_btn))
+            QLabel("Or make"), self.video_btn, self.karaoke_btn, self.anki_btn))
         root.addWidget(self.export_bar)
 
         # -- progress (only while something runs) ----------------------------------------------------
@@ -880,7 +884,8 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
             (idle and has_segs, (self.tr_missing_act, self.best_act, self.polish_act, self.hosted_act, self.names_act,
                                  self.export_btn, self.export_fmt, self.anki_btn, self.review_act)),
             (has_segs and has_media and self.player.ok, (self.preview_btn,)),
-            (idle and has_segs and has_media, (self.video_btn, self.speakers_act, self.recheck_act)),
+            (idle and has_segs and has_media, (self.video_btn, self.karaoke_btn, self.speakers_act,
+                                               self.recheck_act)),
             (idle and self.project is not None and has_media, (self.why_act,)),
             (idle and has_seg, (self.editor, self.en_editor, self.approve_btn, self.line_btn)),
             (idle and has_seg and has_media, (self.harder_act,)),
