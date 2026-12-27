@@ -10,6 +10,7 @@
   No picture needed when the song has a cover, in the file or beside it.
 - **The romaji fills in too**, sound by sound with the Japanese above it, in karaoke videos and in karaoke subtitles saved
   with romaji. Saved karaoke subtitles now go from white to yellow like the video (they started out red).
+  In the videos it is half as large again and bold, to sing from.
 - **Romaji reads words the way they are said**, everywhere: 母さん is "kā-san" (it was "haha-san"), お兄ちゃん "onii-chan", 私
   "watashi", 明日 "ashita", 木の下 "ki no shita". Readings you set yourself stay.
 - **Take the singer out**: karaoke videos with only the music, to sing along to (`--no-singer` on the command line).

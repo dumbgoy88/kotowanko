@@ -102,8 +102,9 @@ def lyric_styles(size: tuple[int, int]) -> dict[str, AssStyle]:
         # karaoke: Secondary is the colour before a syllable is sung, Primary after
         "karaoke": AssStyle("Lyric", "Noto Sans CJK JP", round(76 * s), primary="&H0060D8FF",
                             secondary="&H00FFFFFF", outline=4 * s, bold=1, **common),
-        "romaji": AssStyle("Romaji", "Noto Sans", round(44 * s), primary="&H0060D8FF", secondary="&H00FFFFFF",
-                           outline=3 * s, italic=0, **common),
+        # nearly as large as the Japanese: many sing from it. 1 of 309 lines wraps at 72, none at 68
+        "romaji": AssStyle("Romaji", "Noto Sans", round(68 * s), primary="&H0060D8FF", secondary="&H00FFFFFF",
+                           outline=4 * s, bold=1, **common),
         "en": AssStyle("English", "Noto Sans", round(50 * s), primary="&H00B4F0FF", outline=3 * s, italic=1,
                        **common),
     }
