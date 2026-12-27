@@ -165,10 +165,12 @@ def build_parser() -> argparse.ArgumentParser:
     e.set_defaults(func=cmd_export)
 
     lv = sub.add_parser("lyric-video", parents=[common],
-                        help="a song and a picture → a karaoke video (Japanese with romaji and English, or English)")
+                        help="a song and a picture or video → a karaoke video (Japanese with romaji and English, or English)")
     lv.add_argument("song", help="audio (or video) file with the song; only read")
-    lv.add_argument("picture", nargs="?", help="picture shown behind the lyrics (any size: fitted over a blurred fill; "
-                                               "default: the song's own cover, in the file or beside it)")
+    lv.add_argument("background", nargs="?",
+                    help="picture or video behind the lyrics (any size: fitted over a blurred fill; default: the song's "
+                         "own video or cover). A video plays without its sound, in step with the song when the song "
+                         "is in it, and repeats when it is too short")
     lv.add_argument("-o", "--output", help="video to write (.mp4 or .mkv; default: '<song> (lyrics).mp4', or "
                                            "'(sing along)' with --no-singer)")
     lv.add_argument("--no-singer", action="store_true",
@@ -186,7 +188,7 @@ def build_parser() -> argparse.ArgumentParser:
     lv.add_argument("--model", help="translator for the English that is missing (default: the default translator). One "
                                     "where several vote also does again what a single translator wrote")
     lv.add_argument("--size", default="1920x1080")
-    lv.add_argument("--fps", type=int, default=30)
+    lv.add_argument("--fps", type=int, help="frames per second (default: the background video's own, else 30)")
     lv.add_argument("--overwrite", action="store_true")
     lv.set_defaults(func=cmd_lyric_video)
 

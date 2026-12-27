@@ -248,7 +248,7 @@ class FilesMixin:
         self._run_job(VideoJob(req), "study")
 
     def make_karaoke_video(self) -> None:
-        """The lines as they are here, over a picture, lighting up as they are sung (services/lyric_video.py)."""
+        """The lines as they are here, over a picture or a video, lighting up as they are sung (services/lyric_video.py)."""
         self.commit_edit(advance=False)
         if not self.project_path or not self.info or not self.model.segs or self.running:
             return

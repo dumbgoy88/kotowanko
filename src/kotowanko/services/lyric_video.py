@@ -1,4 +1,4 @@
-"""A lyrics video from a song and a picture: karaoke Japanese, romaji and English over the image, or, for an
+"""A lyrics video from a song and a picture or a video: karaoke Japanese, romaji and English over it, or, for an
 English song, sing-along lines that light up syllable by syllable with the next line already in view.
 
 Steps (each reuses what the editor already does):
@@ -9,14 +9,15 @@ Steps (each reuses what the editor already does):
 2. Translate lines that have no English yet with the local translator (only when English is shown). With a "vote"
    translator (Best quality) every line one translator wrote is done again.
 3. Write an ASS file: the Japanese line fills syllable by syllable (\\kf) from the time each
-   character is sung, romaji under it filling the same way, English at the bottom. Lines stack by themselves when one wraps. An English song
-   gets two rows that take turns, so the line you read ahead stays where it is when its turn comes.
-4. Render: the picture fitted over a blurred, darkened copy of itself (any aspect ratio), as one PNG, then
-   that still with the lyrics drawn in, the song's audio (or the song without its singer), length of the song.
+   character is sung, romaji under it filling the same way, English at the bottom. Lines stack by themselves when
+   one wraps. An English song gets two rows that take turns, so the line you read ahead stays where it is when its
+   turn comes.
+4. Render: the background (``lyric_background``: a picture, drawn once as a PNG, or a video that plays along) with
+   the lyrics drawn in, the song's audio (or the song without its singer), length of the song.
 
-The song and the picture are only read. The video is written to a temporary file and renamed only after it
+The song and the background are only read. The video is written to a temporary file and renamed only after it
 checks out: duration equals the song's, one video and one audio stream, and lyrics are visible at their times
-(frames then differ from the plain background) but not between lines.
+(frames then differ from the same frame of the plain background) but not between lines.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from ..formats.ass import AssRaw, AssStyle, escape_text, write_ass
 from ..media.extract import Cancelled, run_ffmpeg
 from ..media.probe import MediaError, probe
 from ..project.store import Project
+from .lyric_background import fit_to_song, open_background, picture_filter, song_picture, video_filter, video_input
 
 ProgressFn = Callable[[float, str], None]
 LINES = ("karaoke", "romaji", "en")  # what can be shown, top to bottom
@@ -42,19 +44,20 @@ LEAD_IN = Fraction(1, 2)  # a line appears up to half a second before it is sung
 READ_AHEAD = 2.0  # seconds the first lines after a pause are shown before they are sung
 SCREEN_GAP = 5.0  # a pause this long clears the screen
 ROW_CHARS = 42  # longer English lines are shown in two parts, each when it is sung
-IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".avif", ".jxl"}
+# without these, players take HD video for bt709 while FFmpeg drew it in a DVD's colours
+COLOURS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
 
 
 @dataclass
 class LyricVideoRequest:
     audio: Path
-    image: Path | None  # None: the song's own cover (``song_picture``)
+    background: Path | None  # a picture or a video; None: the song's own video or cover (``song_picture``)
     dest: Path
     project: Path | None = None  # default: the song's project in the projects folder
     language: str = "ja"  # what is sung: "ja" or "en"
     lines: tuple[str, ...] | None = None  # default: everything the language can show
     size: tuple[int, int] = (1920, 1080)
-    fps: int = 30
+    fps: int | None = None  # default: the background video's own; 30 over a picture
     second_hearing: bool = True  # lyrics mode: a second recogniser flags lines it heard differently
     translator: str | None = None  # model id for English (default translator when None)
     singer: bool = True  # False: the sound is the song without its singer, to sing along to
@@ -79,6 +82,7 @@ class LyricVideoResult:
     elapsed_s: float = 0.0
     language: str = "ja"
     timing_error: str = ""  # why the karaoke aligner could not time the lines (their earlier times are used)
+    background: str = ""  # what was done with a background video: lined up with the song, repeated
 
     def to_json(self) -> dict:
         d = dict(self.__dict__)
@@ -267,23 +271,6 @@ def english_ass(proj: Project, lines: tuple[str, ...], size: tuple[int, int],
     return write_ass(events, styles, title=proj.get_meta("title") or proj.path.stem, play_res=size), shown
 
 
-# --- picture ------------------------------------------------------------------------------------
-
-def background_filter(size: tuple[int, int]) -> str:
-    """Any picture → WxH: fitted over a blurred, darkened fill of itself, darker towards the bottom."""
-    w, h = size
-    band, steps = round(h * 0.45), 18
-    # a soft shade behind the lyrics: thin boxes, each a little darker towards the bottom
-    shade = ",".join(f"drawbox=x=0:y={h - band + band * i // steps}:w={w}:"
-                     f"h={band * (i + 1) // steps - band * i // steps}:"
-                     f"color=black@{0.03 * (i + 1) ** 0.9:.3f}:t=fill" for i in range(steps))
-    return (f"[0:v]split=2[a][b];"
-            f"[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=40:3,"
-            f"eq=brightness=-0.18:saturation=0.8[bg];"
-            f"[b]scale={w}:{h}:force_original_aspect_ratio=decrease[fg];"
-            f"[bg][fg]overlay=(W-w)/2:(H-h)/2:format=rgb,format=gbrp,{shade},format=rgb24")
-
-
 def _filter_path(p: Path) -> str:
     from .video import _filter_path as fp
     return fp(p)
@@ -294,17 +281,17 @@ def _filter_path(p: Path) -> str:
 def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
                      cancel: threading.Event | None = None) -> LyricVideoResult:
     from . import transcribe as tsvc
-    from .video import _duration, _finish, _gray_frame, _diff, _streams
+    from .video import _duration, _finish
     progress = progress or (lambda f, s: None)
     t0 = time.monotonic()
     audio, dest = Path(req.audio).resolve(), Path(req.dest)
-    image = Path(req.image).resolve() if req.image else song_picture(audio)
-    if image is None:
-        raise MediaError(f"{audio.name} has no cover, in the file or beside it: choose a picture")
+    behind = Path(req.background).resolve() if req.background else song_picture(audio)
+    if behind is None:
+        raise MediaError(f"{audio.name} has no cover, in the file or beside it: choose a picture or a video")
     if dest.suffix.lower() not in (".mp4", ".mkv"):
         raise MediaError("the lyrics video is written as .mp4 or .mkv")
-    if dest.resolve() in (audio, image):
-        raise FileExistsError("refusing to overwrite the song or the picture")
+    if dest.resolve() in (audio, behind):
+        raise FileExistsError("refusing to overwrite the song or its background")
     if dest.exists() and not req.overwrite:
         raise FileExistsError(f"{dest} exists (choose overwrite to replace it)")
     english = req.language == "en"
@@ -315,8 +302,7 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
     info = probe(audio)
     if not info.audio_streams():
         raise MediaError(f"{audio.name} has no audio")
-    if image.suffix.lower() not in IMAGE_SUFFIXES and not any(s.kind == "video" for s in probe(image).streams):
-        raise MediaError(f"{image.name} is not a picture")
+    bg = open_background(behind)
     from . import variants
     if not req.singer and variants.backing_separator() is None:
         raise RuntimeError("removing the singer needs a vocal separation pack (Models page → Data packs)")
@@ -391,12 +377,6 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
             raise MediaError("no lyrics were recognised in this song (is it instrumental?)")
         subs = work / "lyrics.ass"
         subs.write_text(text, encoding="utf-8")
-        bg = work / "background.png"
-        progress(0.7, "preparing the picture")
-        run_ffmpeg(["-i", str(image), "-frames:v", "1", "-filter_complex", background_filter(req.size),
-                    "-y", str(bg)], None, None, cancel, stage="preparing the picture")
-        if not bg.is_file():
-            raise MediaError(f"could not read the picture {image.name}")
         total = float(info.duration or 0) or _duration(audio)
         stream = next((s for i in (req.stream_index, heard) for s in info.audio_streams() if s.index == i),
                       None) or info.default_audio()
@@ -409,17 +389,38 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
                                                                                            "pcm_s24le"))
         acodec = ["-c:a", "copy"] if copy else ["-c:a", "aac", "-b:a", "256k"]
         dest.parent.mkdir(parents=True, exist_ok=True)
-        args = ["-loop", "1", "-framerate", str(req.fps), "-i", str(bg), "-i", str(sound),
-                "-map", "0:v:0", "-map", a_index, "-t", f"{total:.3f}",
-                "-vf", f"subtitles=filename={_filter_path(subs)},format=yuv420p",
-                "-c:v", "libx264", "-preset", "medium", "-tune", "stillimage", "-crf", "20", "-r", str(req.fps),
-                *acodec, "-map_metadata", "1"]
+        fps = Fraction(req.fps) if req.fps else bg.fps if bg.video else Fraction(30)
+        if bg.video:
+            progress(0.75, "looking for the song in the video")
+            fit_to_song(bg, info, total)
+            source, plain = video_input(bg), video_filter(bg, req.size, fps)
+        else:
+            still = work / "background.png"
+            run_ffmpeg(["-i", str(bg.path), "-frames:v", "1", "-filter_complex", picture_filter(req.size), "-y",
+                        str(still)], None, None, cancel, stage="preparing the picture")
+            if not still.is_file():
+                raise MediaError(f"could not read the picture {bg.path.name}")
+            source, plain = ["-loop", "1", "-framerate", str(fps), "-i", str(still)], \
+                "[0:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+        # the same run writes small copies of a few frames without the lyrics, to check the video against ("trim": the
+        # background is endless, and after the last of those frames nothing else would stop it)
+        frames, between = _frames_to_check(shown, total, fps)
+        small = work / "plain.gray"
+        pick = "+".join(f"eq(n\\,{n})" for n in [*frames, *between])
+        args = [*source, "-i", str(sound), "-filter_complex",
+                f"{plain},trim=end={total:.3f},split=2[p][q];"
+                f"[p]subtitles=filename={_filter_path(subs)},format=yuv420p[v];"
+                f"[q]select='{pick}',scale=320:180,format=gray[c]",
+                "-map", "[c]", "-fps_mode", "passthrough", "-f", "rawvideo", "-y", str(small),
+                "-map", "[v]", "-map", a_index, "-t", f"{total:.3f}",
+                "-c:v", "libx264", "-preset", "medium", *([] if bg.video else ["-tune", "stillimage"]), "-crf", "20",
+                "-r", str(fps), *COLOURS, *acodec, "-map_metadata", "1", "-map_chapters", "-1"]
         if dest.suffix.lower() == ".mp4":
             args += ["-movflags", "+faststart"]
         args += ["-y", str(tmp)]
         run_ffmpeg(args, total, stage(0.75, 0.97), cancel, stage="rendering the video")
         progress(0.97, "checking the video")
-        ok, detail, checks = _verify(tmp, bg, total, shown, _duration, _streams, _gray_frame, _diff)
+        ok, detail, checks = _verify(tmp, small, total, fps, frames, between)
         if not ok:
             raise MediaError("the lyrics video failed its check: " + detail)
     finally:
@@ -427,7 +428,7 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
         shutil.rmtree(work, ignore_errors=True)
     progress(1.0, "done")
     return LyricVideoResult(dest.resolve(), project, n_lines, uncertain, translated, aligned, recognised, ok, detail,
-                            checks, round(time.monotonic() - t0, 1), req.language, timing_error)
+                            checks, round(time.monotonic() - t0, 1), req.language, timing_error, bg.describe())
 
 
 def _translate(project: Path, model: str | None, progress: ProgressFn, cancel) -> int:
@@ -458,40 +459,10 @@ def language_of_lines(segs: list) -> str:
     return "en" if sum(s.formatting.get("lang") == "en" for s in segs) * 2 > len(segs) else "ja"
 
 
-def song_picture(song: Path) -> Path | None:
-    """The picture that comes with a song: a cover beside it, or the one inside the file (the song itself then: its
-    picture is read like a video's first frame)."""
-    try:
-        beside = sorted((f for f in song.parent.iterdir() if f.suffix.lower() in IMAGE_SUFFIXES),
-                        key=lambda f: f.name.lower())
-        # only pictures named as the album's or the song's: a folder of downloads is full of others
-        for stem in (song.stem.lower(), "cover", "folder", "front", "album"):
-            if found := next((f for f in beside if f.stem.lower() == stem), None):
-                return found
-        # not a video's own picture: its first frame is usually black
-        return song if any((s.get("disposition") or {}).get("attached_pic") for s in probe(song).raw["streams"]) \
-            else None
-    except (OSError, MediaError):
-        return None
-
-
-def _verify(out: Path, bg: Path, total: float, shown: list[tuple[float, float]], _duration, _streams,
-            _gray_frame, _diff) -> tuple[bool, str, dict]:
-    checks: dict = {}
-    d = _duration(out)
-    checks["duration_s"] = (round(total, 3), round(d, 3))
-    if abs(d - total) > 0.5:
-        return False, f"length {d:.2f}s differs from the song's {total:.2f}s", checks
-    kinds = [s.get("codec_type") for s in _streams(out)]
-    if kinds.count("video") != 1 or kinds.count("audio") != 1:
-        return False, f"streams {kinds}, expected one video and one audio", checks
-    import subprocess
-    from ..media.probe import require_tool
-    r = subprocess.run([require_tool("ffmpeg"), "-nostdin", "-v", "error", "-i", str(bg), "-vf",
-                        "scale=320:180,format=gray", "-f", "rawvideo", "-"], capture_output=True)
-    plain = r.stdout if r.returncode == 0 and len(r.stdout) == 320 * 180 else None
+def _frames_to_check(shown: list[tuple[float, float]], total: float, fps: Fraction) -> tuple[list[int], list[int]]:
+    """Numbers of a few frames with lyrics on them, and of one between lines when there is a pause."""
     spans = sorted(shown)
-    mids = sorted({round((a + b) / 2, 2) for a, b in spans if b - a > 0.6 and (a + b) / 2 < d - 0.5})
+    mids = sorted({round((a + b) / 2, 2) for a, b in spans if b - a > 0.6 and (a + b) / 2 < total - 0.5})
     picks = [mids[len(mids) * k // 5] for k in range(1, 5)] if len(mids) >= 5 else mids
     busy: list[list[float]] = []  # stretches with any lyric on screen (rows overlap)
     for a, b in spans:
@@ -502,23 +473,36 @@ def _verify(out: Path, bg: Path, total: float, shown: list[tuple[float, float]],
     gaps = [round((x[1] + y[0]) / 2, 2) for x, y in zip(busy, busy[1:]) if y[0] - x[1] > 1.5]
     if spans and spans[0][0] > 1.5:
         gaps.insert(0, round(spans[0][0] / 2, 2))
-    with_lyrics, between = [], None
-    if plain:
-        for t in picks:
-            f = _gray_frame(out, t)
-            if f:
-                with_lyrics.append(round(_diff(plain, f), 2))
-        if gaps:
-            f = _gray_frame(out, gaps[len(gaps) // 2])
-            if f:
-                between = round(_diff(plain, f), 2)
+    return sorted({int(t * fps) for t in picks}), [int(t * fps) for t in gaps[len(gaps) // 2:][:1]]
+
+
+def _verify(out: Path, plain: Path, total: float, fps: Fraction, frames: list[int],
+            between: list[int]) -> tuple[bool, str, dict]:
+    """``plain``: the background of those frames alone, small and grey, in the order they are played."""
+    from .video import _diff, _duration, _gray_frame, _streams
+    checks: dict = {}
+    d = _duration(out)
+    checks["duration_s"] = (round(total, 3), round(d, 3))
+    if abs(d - total) > 0.5:
+        return False, f"length {d:.2f}s differs from the song's {total:.2f}s", checks
+    kinds = [s.get("codec_type") for s in _streams(out)]
+    if kinds.count("video") != 1 or kinds.count("audio") != 1:
+        return False, f"streams {kinds}, expected one video and one audio", checks
+    size, raw = 320 * 180, plain.read_bytes() if plain.is_file() else b""
+    differs = {}
+    for k, n in enumerate(sorted({*frames, *between})):
+        alone, seen = raw[k * size:(k + 1) * size], _gray_frame(out, max(0.0, (n - 0.5) / float(fps)))
+        if len(alone) == size and seen:
+            differs[n] = round(_diff(alone, seen), 2)
+    with_lyrics = [differs[n] for n in frames if n in differs]
+    gap = next((differs[n] for n in between if n in differs), None)
     checks["frame_diff_with_lyrics"] = with_lyrics
-    checks["frame_diff_between_lines"] = between
-    floor = max(2.0, 2.5 * between) if between is not None else 2.0
+    checks["frame_diff_between_lines"] = gap
+    floor = max(2.0, 2.5 * gap) if gap is not None else 2.0
     if with_lyrics and sum(x >= floor for x in with_lyrics) * 2 <= len(with_lyrics):
-        return False, f"lyrics not clearly visible in sampled frames ({with_lyrics}, between lines {between})", checks
+        return False, f"lyrics not clearly visible in sampled frames ({with_lyrics}, between lines {gap})", checks
     detail = f"length matches the song ({d:.1f} s), lyrics visible in {sum(x >= floor for x in with_lyrics)}" \
              f" of {len(with_lyrics)} sampled frames"
-    if between is not None:
-        detail += f", plain background between lines (difference {between})"
+    if gap is not None:
+        detail += f", plain background between lines (difference {gap})"
     return True, detail, checks

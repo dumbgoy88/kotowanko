@@ -108,11 +108,12 @@ def _popcount(x) -> "np.ndarray":
     return ((x * 0x01010101) & 0xFFFFFFFF) >> 24
 
 
-def shared_frames(a, b) -> "np.ndarray":
-    """Boolean per frame of ``a``: the same audio occurs somewhere in ``b`` (runs ≥ MIN_SECONDS)."""
+def _runs(a, b) -> list[tuple[int, int, int, float]]:
+    """(lag, from, to, how well) wherever frames of ``a`` are the same audio as ``b``, ``lag`` frames on (runs ≥
+    MIN_SECONDS). How well: longer and closer is more."""
     import numpy as np
 
-    out = np.zeros(len(a), bool)
+    out = []
     index: dict[int, list[int]] = {}
     for j, v in enumerate(b.tolist()):
         index.setdefault(v, []).append(j)
@@ -132,8 +133,35 @@ def shared_frames(a, b) -> "np.ndarray":
         edges = np.flatnonzero(np.diff(np.concatenate(([0], good.astype(np.int8), [0]))))
         for s, e in zip(edges[::2], edges[1::2]):
             if e - s >= min_frames:
-                out[i0 + s:i0 + e] = True
+                out.append((lag, i0 + int(s), i0 + int(e), float((0.5 - errors[s:e]).sum())))
     return out
+
+
+def shared_frames(a, b) -> "np.ndarray":
+    """Boolean per frame of ``a``: the same audio occurs somewhere in ``b``."""
+    import numpy as np
+
+    out = np.zeros(len(a), bool)
+    for _lag, s, e, _score in _runs(a, b):
+        out[s:e] = True
+    return out
+
+
+def position(x, b, tries: int = 4) -> float | None:
+    """Where the recording ``x`` (samples) starts in the audio with the fingerprint ``b``, in seconds; below 0 when that
+    one starts later. None: it is not in there.
+
+    Two recordings rarely fall on the same 46 ms grid, and half a step apart far fewer values agree. So ``x`` is tried at
+    several places within a step, which also tells the position more exactly."""
+    found = []
+    for skip in (HOP * k // tries for k in range(tries)):
+        found += [(score, lag * STEP - skip / SR) for lag, _s, _e, score in _runs(fingerprint_audio(x[skip:]), b)]
+    return max(found)[1] if found else None
+
+
+def find(recording: Path, media: Path) -> float | None:
+    """``position`` of a song in another file. Both count from their first sound."""
+    return position(_decode(recording), fingerprint(media))
 
 
 def _spans(mask) -> list[tuple[float, float]]:

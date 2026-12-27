@@ -162,9 +162,16 @@ Two packs make the difference (Models page → Data packs):
 
 ### Lyrics video
 
-**Lyrics video…** on the Home page takes a song and a picture and makes a video. Choose what is **sung in** the song;
-pasting lyrics chooses it for you. Leave the picture empty to use the song's own cover: a `cover.jpg`, `folder.jpg` or
-picture named like the song beside it, or the one inside the file.
+**Lyrics video…** on the Home page takes a song and a background and makes a video. Choose what is **sung in** the song;
+pasting lyrics chooses it for you.
+
+The **background** is a picture or a video. Leave it empty to use the song's own: a music video plays behind its own
+lyrics, otherwise the cover is shown (a `cover.jpg`, `folder.jpg` or picture named like the song beside it, or the one
+inside the file). A video you choose plays without its own sound:
+- if the song can be heard in it, they run together. Pick the music video, or a whole episode with the opening, and
+  Kotowanko finds the place by comparing the sound. It must be the same recording, for at least 20 seconds;
+- any other video starts at its beginning;
+- one that is too short repeats.
 
 **From the editor:** open the song, let it be recognised with the **Lyrics** preset, correct and translate it as you
 like (**Best quality…** too), then **Export → Karaoke video…**. It uses the lines exactly as they are there.
@@ -181,10 +188,10 @@ waits in the other row, so you can read ahead; untick *The next line* for one ro
 Paste the real lyrics if you have them: they are used as written, `[Chorus]` labels are dropped and a line marked
 `(x2)` is sung twice. Kotowanko tells you about singing that isn't in your sheet.
 
-**A Japanese song** shows the picture fitted over a
+**A Japanese song** shows the background fitted over a
 blurred copy of itself (any size or shape), with the Japanese and the romaji under it lighting up as they are sung, and
 English at the bottom. Choose which of the three to show. The song is recognised in lyrics mode and the English
-comes from your local translator. The song and the picture are only read.
+comes from your local translator. The song and the background are only read.
 
 Sung lyrics are often misheard, so **paste the real lyrics** if you have them: they are used exactly as written
 and only their timing comes from the song. Kotowanko turns both the lyrics and what it heard into kana by
@@ -203,11 +210,13 @@ kotowanko lyric-video song.flac cover.jpg -o "song (lyrics).mp4"
 kotowanko lyric-video song.flac cover.jpg --lines karaoke,romaji --size 1280x720
 kotowanko lyric-video song.flac cover.jpg --lyrics lyrics.txt     # the real lyrics, timed to the song
 kotowanko lyric-video song.flac cover.jpg --language en           # an English song (or paste its lyrics)
+kotowanko lyric-video song.flac "music video.mkv"                 # a video behind the lyrics, in step with the song
+kotowanko lyric-video "music video.mkv"                           # a music video with its own picture and sound
 kotowanko lyric-video song.flac --no-singer                       # to sing along to, with the song's own cover
 kotowanko lyric-video song.flac cover.jpg --model best            # several translators vote on the English
 ```
 
-A 96-second song rendered in 16 s at 1080p once recognised.
+A 96-second song rendered in 16 s at 1080p once recognised (over a video about the same).
 
 ## Translate styled ASS or SSA
 

@@ -35,6 +35,8 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 - **Japanese songs** (`services/lyrics.py`): Whisper on RoFormer's vocals with Haas as second opinion, every syllable timed by
   the aligner: 49 → 15% of the sounds wrong on 20 anime songs not used to choose, 34 → 89% of the syllables within 0.3 s.
 - **Export → Karaoke video…** uses the editor's lines; the video can leave the singer out and have the vote translate.
+- **A video as the background** (`services/lyric_background.py`): lined up with the song by fingerprint when the song is in
+  it, repeated when too short; a music video opened as the song is its own background.
 - Branch `quality-phase1` holds this work, not merged; pushed. Full suite: `.venv/bin/python -m pytest -q`, passing.
 
 ## The user's machine (decisions in force)

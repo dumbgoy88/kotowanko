@@ -207,7 +207,7 @@ class TranscribePage(RecognitionMixin, TranslationMixin, FilesMixin, QWidget):
         self.video_btn.setToolTip("Add subtitle tracks to a copy of the video, or burn them into the picture")
         self.video_btn.clicked.connect(self.make_video)
         self.karaoke_btn = QPushButton("Karaoke video…")
-        self.karaoke_btn.setToolTip("For a song: a video of a picture with these lines lighting up as they are sung, with "
+        self.karaoke_btn.setToolTip("For a song: a picture or a video with these lines lighting up as they are sung, with "
                                     "or without the singer")
         self.karaoke_btn.clicked.connect(self.make_karaoke_video)
         self.anki_btn = QPushButton("Anki…")

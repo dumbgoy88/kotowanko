@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **A video behind the karaoke lyrics.** The background of a lyrics or karaoke video can be a video now. If the song can be
+  heard in it (a music video, a whole episode with the opening), they run together; one that is too short repeats, and its
+  own sound is not used. A music video opened as the song plays behind its own lyrics without choosing anything.
+- **Fixed: the shade behind the lyrics showed as stripes on bright pictures, and players showed the colours of picture
+  videos slightly off.**
 - **Export → Karaoke video…** in the editor: a video of the lines as they are there, corrections and translation included.
   No picture needed when the song has a cover, in the file or beside it.
 - **The romaji fills in too**, sound by sound with the Japanese above it, in karaoke videos and in karaoke subtitles saved

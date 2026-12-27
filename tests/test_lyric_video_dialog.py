@@ -39,7 +39,7 @@ def shown(dlg):
 
 def start(app, dlg, folder):
     dlg.song.setText(str(folder / "song.flac"))
-    dlg.picture.setText(str(folder / "cover.png"))
+    dlg.background.setText(str(folder / "cover.png"))
     dlg.dest.setText(str(folder / "out.mp4"))
     dlg._start()
     for _ in range(200):
@@ -103,7 +103,7 @@ def test_from_the_editor_it_uses_the_edited_lines(app, dialog, tmp_path, monkeyp
         app.processEvents()
         dlg.thread and dlg.thread.wait(10)
     req = dialog.asked[-1]
-    assert (req.audio, req.project, req.image, req.language) == (song, project, None, "ja")
+    assert (req.audio, req.project, req.background, req.language) == (song, project, None, "ja")
     assert req.recognise == "if-needed" and req.lyrics_text is None and req.singer and req.translator is None
     dlg.close()
 

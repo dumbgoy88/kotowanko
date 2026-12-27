@@ -6,7 +6,7 @@ Shared by the GUI and the CLI: put new behaviour here first. Which component own
 |---|---|---|
 | Recognition | `transcribe`, `pipeline`, `escalate`, `second_listen`, `consensus`, `line_cuts`, `crosscheck`, `diarize`, `variants`, `speech_models`, `resegment` | `asr/AGENTS.md` |
 | Translation | `translate`, `review`, `glossary`, `cast_lookup`, `theme_songs` | `translate/AGENTS.md`; below |
-| Songs | `lyrics`, `lyric_align`, `karaoke_timing`, `lyric_video`, `english_song` (text rules: `english/song_text.py`) | below |
+| Songs | `lyrics`, `lyric_align`, `karaoke_timing`, `lyric_video`, `lyric_background`, `english_song` (text rules: `english/song_text.py`) | below |
 | Import/export | `importer`, `export`, `video` (mux, burn-in), `queue` (batch), `study` (Anki), `romanize` | below |
 | Packs | `installers` (lists every optional pack; each shows source, size, license before installing) | — |
 
@@ -27,6 +27,11 @@ Shared by the GUI and the CLI: put new behaviour here first. Which component own
   score reaches `SURE`; below that our own place is kept.
 - `variants.backing_track`: the song minus RoFormer's voices. The separated voices are cached next to the audio, so
   recognising a song and taking its singer out separate only once.
+- `lyric_background`: a picture or a video behind the lyrics. `theme_songs.find` places the song in the video by fingerprint
+  (18 shows: exact to 6 ms, never found in another show; `scratch/bgvid/pos.py`). The song is tried at four offsets within a
+  fingerprint step: half a step apart two copies of one recording may not match at all. A video is endless (repeated, or
+  its last picture held), so the filter is cut to the song's length *before* it splits: an output with only a few frames
+  never reaches its own `-t` and FFmpeg runs forever.
 - Sheets from lyrics sites are messy: labels, recommendation lists, watermarks replacing lines, whole parts
   missing. Heard singing no lyric lines up with (≥ 8 sounds, ≥ 4 s) is reported (`AlignResult.unlisted`) and
   lines are kept out of it; never invent the missing words.
@@ -57,5 +62,5 @@ Shared by the GUI and the CLI: put new behaviour here first. Which component own
 - Never write next to or over source media; the queue publishes atomically and resumes without duplicates.
 
 ## Tests
-`test_lyric_align`, `test_karaoke_timing`, `test_lyric_video`, `test_english_song`, `test_japanese_song`, `test_importer`, `test_formats_out`, `test_srt`,
+`test_lyric_align`, `test_karaoke_timing`, `test_lyric_video`, `test_lyric_background`, `test_english_song`, `test_japanese_song`, `test_importer`, `test_formats_out`, `test_srt`,
 `test_video`, `test_queue`, `test_study`, `test_romanize_service`, `test_theme_songs`, `test_cli*`.

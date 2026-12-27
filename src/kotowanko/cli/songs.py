@@ -69,7 +69,8 @@ def cmd_lyric_video(args) -> int:
     song = Path(args.song)
     dest = Path(args.output) if args.output else \
         song.with_name(f"{song.stem} ({'sing along' if args.no_singer else 'lyrics'}).mp4")
-    req = LyricVideoRequest(song, Path(args.picture) if args.picture else None, dest, singer=not args.no_singer, project=Path(args.project) if args.project else None,
+    req = LyricVideoRequest(song, Path(args.background) if args.background else None, dest, singer=not args.no_singer,
+                            project=Path(args.project) if args.project else None,
                             language=language, lines=lines, size=(w, h), fps=args.fps, second_hearing=not args.no_second,
                             translator=args.model, recognise="always" if args.again else "if-needed",
                             overwrite=args.overwrite,
@@ -94,7 +95,7 @@ def cmd_lyric_video(args) -> int:
         print(f"the lines could not be timed more precisely: {res.timing_error}", file=sys.stderr)
     _print(args, res.to_json(), f"{res.dest}\n{res.lines} lyric line(s), {res.uncertain} uncertain "
                                 f"(fix them in the editor: {res.project}, then run again) · {res.elapsed_s} s\n"
-                                f"checked: {res.detail}")
+                                f"checked: {res.detail}" + (f"\n{res.background}" if res.background else ""))
     return EXIT_OK
 
 

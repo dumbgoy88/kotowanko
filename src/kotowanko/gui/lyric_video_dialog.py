@@ -1,4 +1,4 @@
-"""Lyrics video: a song and a picture in, a karaoke video out (a Japanese song with romaji and English, or an
+"""Lyrics video: a song and a picture or a video in, a karaoke video out (a Japanese song with romaji and English, or an
 English song with the next line to read ahead). Opened from Home for any song, or from the editor's Export for the
 lines being edited there."""
 
@@ -17,7 +17,10 @@ from . import file_picker
 from .subtitles_dialog import add_translators
 
 AUDIO_FILTER = "Songs (*.flac *.mp3 *.m4a *.aac *.ogg *.opus *.wav *.wma *.mka *.mkv *.mp4 *.webm);;All files (*)"
-IMAGE_FILTER = "Pictures (*.jpg *.jpeg *.png *.webp *.bmp *.gif *.avif *.jxl *.tif *.tiff);;All files (*)"
+_PICTURES = "*.jpg *.jpeg *.png *.webp *.bmp *.gif *.avif *.jxl *.tif *.tiff"
+_VIDEOS = "*.mkv *.mp4 *.webm *.mov *.m4v *.avi *.ts *.m2ts *.wmv *.mpg *.mpeg"
+BACKGROUND_FILTER = (f"Pictures and videos ({_PICTURES} {_VIDEOS});;Videos ({_VIDEOS});;Pictures ({_PICTURES});;"
+                     "All files (*)")
 
 
 class LyricVideoJob(QObject):
@@ -72,8 +75,10 @@ class LyricVideoDialog(QDialog):
         self._asked = False  # the language was picked here: pasted lyrics no longer change it
         form.addRow("Sung in", self.language)
         self.song = self._file_row(form, "Song", AUDIO_FILTER, self._song_chosen)
-        self.picture = self._file_row(form, "Picture", IMAGE_FILTER)
-        self.picture.setPlaceholderText("the song's own cover")
+        self.background = self._file_row(form, "Background", BACKGROUND_FILTER)
+        self.background.setPlaceholderText("a picture or a video (empty: the song's own video or cover)")
+        self.background.setToolTip("A video's own sound is not used. If the song can be heard in it, like in a music "
+                                   "video, they run together. A video that is too short repeats.")
         self.dest = self._file_row(form, "Save as", "Video (*.mp4 *.mkv)", save=True)
         lay.addLayout(form)
         self.lyrics_label = QLabel()
@@ -203,15 +208,15 @@ class LyricVideoDialog(QDialog):
         from ..services import karaoke_timing
         code = self.language.currentData()
         english = code == "en"
-        shows = ("a video of the picture with the lyrics lighting up syllable by syllable as they are sung, and the "
-                 "next line already in view" if english else
-                 "a video of the picture with the lyrics: Japanese that lights up as it is sung, romaji, and an "
-                 "English translation made on this computer")
+        shows = ("a video with the lyrics lighting up syllable by syllable as they are sung, and the next line already "
+                 "in view" if english else
+                 "a video with the lyrics: Japanese and romaji that light up as they are sung, and an English "
+                 "translation made on this computer")
         self.intro.setText(
             f"Makes {shows}.\n\nYour lines are used as they are in the editor, corrections and English included. Only their "
             "timing is made precise, syllable by syllable." if self.edited else
-            f"Pick {'an English' if english else 'a Japanese'} song and a picture. Kotowanko listens to the song "
-            f"(vocals separated from the music), and makes {shows}.\n\nSung lyrics are hard to hear: check them first "
+            f"Pick {'an English' if english else 'a Japanese'} song, and a picture or a video for the background. Kotowanko "
+            f"listens to the song (vocals separated from the music), and makes {shows}.\n\nSung lyrics are hard to hear: check them first "
             "with Fix lyrics in the editor, then make the video again. Your corrections are used.")
         self.lyrics_label.setText(
             "Lyrics (optional, recommended): paste the real lyrics and they are used as they are; only their timing "
@@ -282,13 +287,13 @@ class LyricVideoDialog(QDialog):
     def _start(self) -> None:
         from ..services.lyric_video import LyricVideoRequest
         song, dest = (Path(e.text().strip()) for e in (self.song, self.dest))
-        pic = Path(self.picture.text().strip()) if self.picture.text().strip() else None
+        behind = Path(self.background.text().strip()) if self.background.text().strip() else None
         english = self.language.currentData() == "en"
         lines = tuple(c for c, cb in self.show_boxes.items()
                       if (cb.isChecked() and (c == "next") == english) or (english and c == "karaoke"))
-        if not song.is_file() or (pic is not None and not pic.is_file()):
-            QMessageBox.warning(self, "Kotowanko", "Choose a song and a picture (or no picture, for the song's own "
-                                                   "cover).")
+        if not song.is_file() or (behind is not None and not behind.is_file()):
+            QMessageBox.warning(self, "Kotowanko", "Choose a song, and a picture or a video for the background (or none, "
+                                                   "for the song's own video or cover).")
             return
         if not lines:
             QMessageBox.warning(self, "Kotowanko", "Choose at least one kind of line to show.")
@@ -301,7 +306,7 @@ class LyricVideoDialog(QDialog):
             if QMessageBox.question(self, "Kotowanko", f"{dest.name} exists. Replace it?") != QMessageBox.Yes:
                 return
             overwrite = True
-        req = LyricVideoRequest(song, pic, dest, project=self.edited[1] if self.edited else None,
+        req = LyricVideoRequest(song, behind, dest, project=self.edited[1] if self.edited else None,
                                 singer=not self.no_singer.isChecked(),
                                 translator=self.translator.currentData()[0] or None if "en" in lines else None,
                                 language=self.language.currentData(), lines=lines, overwrite=overwrite,
@@ -350,6 +355,7 @@ class LyricVideoDialog(QDialog):
                 if res.uncertain else ""
         self.status.setText(f"Saved {res.dest.name} ({res.lines} lyric lines, {res.elapsed_s} s). "
                             f"Checked: {res.detail}.{unsure}"
+                            + (f" {res.background}" if res.background else "")
                             + (f" The lines could not be timed more precisely ({res.timing_error})."
                                if res.timing_error else ""))
         for b in (self.fix_btn, self.play_btn, self.folder_btn):

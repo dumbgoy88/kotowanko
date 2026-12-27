@@ -27,6 +27,16 @@ def test_shared_audio_is_found_where_it_is():
     assert not T.shared_frames(fa, fc).any()
 
 
+def test_where_a_recording_starts_in_another():
+    song = tones(40, seed=1)
+    for more in (0, 64, 128, 200):  # anywhere between two fingerprints
+        lead = tones(12, 4)[more:]
+        late = T.fingerprint_audio(np.concatenate([lead, song, tones(5, 5)]))
+        assert abs(T.position(song, late) - len(lead) / T.SR) < 0.02
+    assert abs(T.position(song, T.fingerprint_audio(song[15 * T.SR:])) + 15) < 0.02  # the other one starts later
+    assert T.position(song, T.fingerprint_audio(tones(60, 6))) is None
+
+
 def test_two_unrelated_episodes_share_nothing():
     fa, fb = T.fingerprint_audio(tones(60, 7)), T.fingerprint_audio(tones(60, 8))
     assert not T.shared_frames(fa, fb).any()
