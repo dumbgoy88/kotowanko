@@ -42,6 +42,7 @@ class VttCue:
     start_ms: int
     end_ms: int
     text: str
+    settings: str = ""  # where it shows: "line:0% position:59%"
 
 
 def parse_vtt(data: str) -> list[VttCue]:
@@ -58,7 +59,7 @@ def parse_vtt(data: str) -> list[VttCue]:
                     s = ((g[0] * 60 + g[1]) * 60 + g[2]) * 1000 + g[3]
                     e = ((g[4] * 60 + g[5]) * 60 + g[6]) * 1000 + g[7]
                     text = "\n".join(block[i + 1:]).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
-                    cues.append(VttCue(s, e, text))
+                    cues.append(VttCue(s, e, text, " ".join(l[m.end():].split())))
                     break
             block = []
     return cues

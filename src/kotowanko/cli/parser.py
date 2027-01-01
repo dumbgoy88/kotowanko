@@ -182,6 +182,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "English: karaoke, next (the next line, to read ahead; default both)")
     lv.add_argument("--lyrics", help="text file with the real lyrics: used as the text, only the timing comes from "
                                      "the song (sheets with romaji and translation lines are understood)")
+    lv.add_argument("--no-subtitles", action="store_true",
+                    help="YouTube: do not take the lyrics from the subtitles the uploader wrote (they are used when they "
+                         "are what is sung)")
     lv.add_argument("--project", help="lyrics project to use or create (default: the song's project)")
     lv.add_argument("--again", action="store_true", help="recognise again even if the project has lyrics")
     lv.add_argument("--no-second", action="store_true", help="skip the second hearing (faster, fewer flags)")

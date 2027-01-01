@@ -288,14 +288,14 @@ def _build_request(engine_id: str, model: engines.ModelEntry, audio: ExtractedAu
     raise RuntimeError(f"no request builder for {engine_id}")
 
 
-def loud_regions(audio: ExtractedAudio, below: float = 30, gap: float = 3.0,
+def loud_regions(audio: ExtractedAudio | Path, below: float = 30, gap: float = 3.0,
                  pad: float = 0.3) -> list[tuple[float, float]]:
     """Where separated vocals are louder than ``below`` dB under their loud parts (seconds), joined over pauses up to
     ``gap``. For singing: a voice detector is made for speech and passes over whole verses."""
     import wave
 
     import numpy as np
-    with wave.open(str(audio.path), "rb") as w:
+    with wave.open(str(getattr(audio, "path", audio)), "rb") as w:
         rate, pcm = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), np.int16)
     step = rate // 50
     if len(pcm) < step:

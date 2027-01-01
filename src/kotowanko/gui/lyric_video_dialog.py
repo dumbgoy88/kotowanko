@@ -92,6 +92,13 @@ class LyricVideoDialog(QDialog):
         self.lyrics.setMaximumHeight(150)
         self.lyrics.textChanged.connect(self._lyrics_changed)
         lay.addWidget(self.lyrics)
+        self.subtitles = QCheckBox("Use the uploader's subtitles as the lyrics, when they are what is sung")
+        self.subtitles.setToolTip("Many music videos on YouTube have them. They are compared with the singing first. "
+                                  "Lyrics you paste, and lines the song already has, are used instead.")
+        self.subtitles.setChecked(self.settings.value("lyricvideo_subtitles", True, type=bool))
+        self.subtitles.toggled.connect(lambda on: self.settings.setValue("lyricvideo_subtitles", on))
+        self.subtitles.hide()
+        lay.addWidget(self.subtitles)
         self.tip = QLabel()
         self.tip.setWordWrap(True)
         self.tip.setStyleSheet("color: palette(placeholder-text);")
@@ -191,6 +198,9 @@ class LyricVideoDialog(QDialog):
         from ..services.lyric_video import video_path
         song = self.song.text().strip()
         link = youtube.is_link(song)
+        if (theirs := not self.edited and (link or Path(song).parent == youtube.folder())) == self.subtitles.isHidden():
+            self.subtitles.setVisible(theirs)
+            QTimer.singleShot(0, self, lambda: self._fit(grow=True))
         self.dest.setPlaceholderText(f"named after the video, in {youtube.folder()}" if link else "")
         if self.dest.text() not in ("", self._named):
             return
@@ -323,7 +333,8 @@ class LyricVideoDialog(QDialog):
                                 translator=self.translator.currentData()[0] or None if "en" in lines else None,
                                 language=self.language.currentData(), lines=lines, overwrite=overwrite,
                                 recognise="always" if self.again.isChecked() else "if-needed",
-                                lyrics_text=self.lyrics.toPlainText().strip() or None)
+                                lyrics_text=self.lyrics.toPlainText().strip() or None,
+                                subtitles=self.subtitles.isChecked())
         self.job = LyricVideoJob(req)
         self.thread = QThread(self)
         self.job.moveToThread(self.thread)
@@ -354,8 +365,9 @@ class LyricVideoDialog(QDialog):
         if not self.dest.text().strip() or self.dest.text() == self._named:
             self._named = str(res.dest)
             self.dest.setText(self._named)
+        theirs = bool(res.lyrics_note)
         if res.aligned:
-            unsure = (f" Your lyrics: {res.aligned['matched']:.0%} of their sounds were found in the song"
+            unsure = (f" {'The subtitles' if theirs else 'Your lyrics'}: {res.aligned['matched']:.0%} of their sounds were found in the song"
                       + (f"; {res.aligned['estimated_lines']} line(s) are timed by estimate (flagged in the editor)."
                          if res.aligned["estimated_lines"] else ".")
                       + (f" {res.aligned['fine_timed']} line(s) timed syllable by syllable (karaoke aligner)."
@@ -363,8 +375,9 @@ class LyricVideoDialog(QDialog):
                       + (f" The karaoke aligner failed ({res.aligned['fine_timing_error']}); the lyric alignment's "
                          "timing is used." if res.aligned.get("fine_timing_error") else "")
                       + "".join(f" Sung at {int(m['start']) // 60}:{int(m['start']) % 60:02d}–"
-                                f"{int(m['end']) // 60}:{int(m['end']) % 60:02d} but not in your lyrics (heard: "
-                                f"{m['heard']}): add the missing lines and run again."
+                                f"{int(m['end']) // 60}:{int(m['end']) % 60:02d} but not in {'the subtitles' if theirs else 'your lyrics'} "
+                                f"(heard: {m['heard']}): add the missing lines "
+                                + ("in the editor." if theirs else "and run again.")
                                 for m in res.aligned.get("unlisted") or []))
         else:
             why = "fit the singing poorly (likely misheard)" if res.language == "en" else \
@@ -372,7 +385,7 @@ class LyricVideoDialog(QDialog):
             unsure = f" {res.uncertain} of {res.lines} lines {why}: worth a listen in the editor." \
                 if res.uncertain else ""
         self.status.setText(f"Saved {res.dest.name} ({res.lines} lyric lines, {res.elapsed_s} s). "
-                            f"Checked: {res.detail}.{unsure}"
+                            f"Checked: {res.detail}.{' ' + res.lyrics_note if theirs else ''}{unsure}"
                             + (f" {res.background}" if res.background else "")
                             + (f" The lines could not be timed more precisely ({res.timing_error})."
                                if res.timing_error else ""))

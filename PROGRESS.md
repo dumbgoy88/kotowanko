@@ -38,7 +38,7 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 - **A video as the background** (`services/lyric_background.py`): lined up with the song by fingerprint when the song is in
   it, repeated when too short; a music video opened as the song is its own background.
 - **YouTube links** (`services/youtube.py`) as the song or the background of a lyrics video, by the installed yt-dlp into
-  `Videos/Kotowanko`.
+  `Videos/Kotowanko`. Its uploader's subtitles are the lyrics when they match the singing (`services/uploaded_lyrics.py`).
 - Branch `quality-phase1` holds this work, not merged; pushed. Full suite: `.venv/bin/python -m pytest -q`, passing.
 
 ## The user's machine (decisions in force)

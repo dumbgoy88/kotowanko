@@ -1,7 +1,8 @@
 """A song, or the background of its video, from a YouTube link.
 
 The video is fetched once, with its sound, by the yt-dlp installed on the computer, into ``Videos/Kotowanko``, and is an
-ordinary file from then on. This runs only for a link the user gave, and YouTube sees nothing but the video's id: the rest
+ordinary file from then on. Subtitles its uploader wrote (never YouTube's automatic ones) are kept beside it: they are often the
+real lyrics (``uploaded_lyrics`` decides). This runs only for a link the user gave, and YouTube sees nothing but the video's id: the rest
 of the link (who shared it, which playlist it came from) is dropped, and no browser login is used.
 """
 
@@ -28,7 +29,10 @@ NOT_ONE = "that is not a link to one YouTube video: open the video and copy its 
 MISSING = "a YouTube link needs yt-dlp (Arch: sudo pacman -S yt-dlp; elsewhere: uv tool install \"yt-dlp[default]\")"
 # the best there is up to the height of the video made here, and no HDR: its colours would come out pale
 FORMAT = ["-f", "bv*+ba/b", "-S", "res:1080,+hdr"]
-_PROGRESS = ("download:@ %(progress.status)s %(progress.fragment_index)s %(progress.fragment_count)s "
+# the languages a song can be in, with their variants: ja, ja-JP, or ja-<id> for a track with a name. Without the subtitles
+# the video is still worth having, hence the last one
+SUBTITLES = ["--write-subs", "--sub-langs", "ja,ja-.*,en,en-.*", "--sub-format", "vtt", "--ignore-errors"]
+_PROGRESS = ("download:@ %(info.ext)s %(progress.status)s %(progress.fragment_index)s %(progress.fragment_count)s "
              "%(progress.downloaded_bytes)s %(progress.total_bytes)s")
 _HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "www.youtube-nocookie.com"}
 
@@ -75,6 +79,14 @@ def downloaded(link: str) -> Path | None:
     return next((f for f in sorted(folder().iterdir()) if f.stem.endswith(f" [{vid}]") and f.is_file()), None)
 
 
+def subtitles(file: Path, language: str) -> list[Path]:
+    """The subtitles in a language that came with a fetched video: [] for any other file."""
+    if file.parent != folder():
+        return []
+    return sorted(f for f in folder().iterdir() if f.suffix == ".vtt" and f.name.startswith(file.stem + ".")
+                  and f.name[len(file.stem) + 1:-4].split("-")[0] == language)
+
+
 def fetch(link: str, progress: ProgressFn | None = None, cancel: threading.Event | None = None) -> Path:
     """The video of a link as a file, with its title as the name. Fetched only once."""
     vid = video_id(link)
@@ -89,12 +101,14 @@ def fetch(link: str, progress: ProgressFn | None = None, cancel: threading.Event
     work = Path(tempfile.mkdtemp(prefix=".kotowanko-tmp-", dir=folder()))  # half a download never looks like a song
     try:
         _run([tool, "--ignore-config", "--no-playlist", "--match-filters", "!is_live", "--newline", "--color", "never",
-              "--progress", "--progress-template", _PROGRESS, *FORMAT, "--merge-output-format", "mkv",
+              "--progress", "--progress-template", _PROGRESS, *FORMAT, *SUBTITLES, "--merge-output-format", "mkv",
               "-P", str(work), "-o", "%(title).150B [%(id)s].%(ext)s",
               "--", f"https://www.youtube.com/watch?v={vid}"], progress or (lambda f, s: None), cancel)
         got = next((f for f in work.iterdir() if f.stem.endswith(f" [{vid}]")), None)
         if got is None:
             raise MediaError("YouTube gave no video for that link (is it a live stream?)")
+        for extra in work.glob("*.vtt"):
+            extra.rename(folder() / extra.name)
         return got.rename(folder() / got.name)
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -121,7 +135,9 @@ def _run(cmd: list[str], progress: ProgressFn, cancel: threading.Event | None) -
         for line in proc.stdout:
             if not line.startswith("@ "):
                 continue
-            status, *numbers = line.split()[1:]
+            kind, status, *numbers = line.split()[1:]
+            if kind == "vtt":
+                continue
             if status == "finished":
                 files += 1
                 done = 0.0

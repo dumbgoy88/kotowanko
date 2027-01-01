@@ -164,6 +164,7 @@ def test_youtube_links(app, dialog, tmp_path, monkeypatch):
     dlg = dialog()
     dlg.open_in_editor = lambda song, project: opened.append((song, project))
     dlg.song.setText(str(dialog.folder / "song.flac"))
+    assert dlg.subtitles.isHidden()
     assert dlg.dest.text().endswith("song (lyrics).mp4")  # typed or dropped names count too
     dlg.song.setText("https://www.youtube.com/playlist?list=PL123")
     assert dlg.dest.text() == "" and "Kotowanko" in dlg.dest.placeholderText()
@@ -179,16 +180,23 @@ def test_youtube_links(app, dialog, tmp_path, monkeypatch):
         dlg.thread and dlg.thread.wait(10)
     req = dialog.asked[-1]
     assert (req.audio, req.background, req.dest) == (link, None, None) and not warned
+    assert dlg.subtitles.isVisible() and req.subtitles
+    dlg.subtitles.setChecked(False)
     got = youtube.folder() / "Rain [abcDEF-_123].mkv"
     got.parent.mkdir(parents=True)
     got.write_bytes(b"x")
-    dlg._done(SimpleNamespace(aligned=None, uncertain=0, language="ja", lines=2, dest=got.with_name("Rain (lyrics) 2.mp4"),
+    given = {"matched": 0.9, "estimated_lines": 1, "fine_timed": 2, "fine_timing_error": "", "unlisted": [
+        {"start": 61.0, "end": 70.0, "heard": "ららら"}]}
+    dlg._done(SimpleNamespace(aligned=given, uncertain=0, language="ja", lines=2, dest=got.with_name("Rain (lyrics) 2.mp4"),
                               elapsed_s=1, detail="fine", background="", timing_error="", song_file=got,
-                              background_file=got))
+                              background_file=got, lyrics_note="The lyrics are from the subtitles."))
+    said = dlg.status.text()
+    assert "fine. The lyrics are from the subtitles. The subtitles: 90%" in said and "not in the subtitles (heard" in said
     assert dlg.song.text() == str(got) and dlg.dest.text().endswith("Rain (lyrics) 2.mp4") and not dlg.background.text()
     project = transcribe.default_project_path(got)
     project.parent.mkdir(parents=True)
     project.write_bytes(b"x")
+    assert dlg.subtitles.isVisible()  # for the fetched file too
     dlg.song.setText(link)  # the same link again: its lyrics can be fixed without fetching anything
     dlg._fix()
     assert opened == [(got, project)]

@@ -103,6 +103,39 @@ def test_links_are_fetched_first(tmp_path, monkeypatch):
     assert asked == [mv, mv, pic]
 
 
+@pytest.mark.parametrize("fits", [True, False])
+def test_the_uploaders_subtitles_are_the_lyrics_when_they_fit(tmp_path, monkeypatch, fits):
+    from kotowanko.services import lyric_align, lyrics, transcribe, uploaded_lyrics, youtube
+    done = []
+    song = youtube.folder() / "Rain [abcDEF-_123].mkv"
+    song.parent.mkdir(parents=True)
+    clip(song, 8, sound(tmp_path / "s.wav", tones(8, 1)))
+    subs = song.with_suffix(".ja.vtt")
+    subs.write_text("WEBVTT")
+    lines = [lyric_align.LyricLine("こんにちは", at=(1.0, 2.0))]
+
+    def pick(project, files, language):
+        assert (files, language) == ([subs], "ja")
+        return uploaded_lyrics.Found(lines if fits else None, "a note")
+    monkeypatch.setattr(transcribe, "transcribe",
+                        lambda req, *a: srt(tmp_path, [(1.0, 2.5, "こんにちは"), (4.0, 5.5, "さようなら")]))
+    monkeypatch.setattr(uploaded_lyrics, "pick", pick)
+    monkeypatch.setattr(lyrics, "analyze", lambda project, second, progress, cancel, fine_timing: (
+        done.append(("heard lines timed", fine_timing)), SimpleNamespace(uncertain=1, fine_timing_error=""))[1])
+    monkeypatch.setattr(lyric_align, "align_lyrics", lambda project, text, *a: (done.append(("given", text)), SimpleNamespace(
+        matched=1.0, guessed=0, refined=1, fine_timing_error="", unlisted=[]))[1])
+    ask = dict(project=tmp_path / "song.koto", lines=("karaoke",), size=(320, 180))
+    res = LV.make_lyric_video(LV.LyricVideoRequest(song, None, None, **ask))
+    assert res.verified and res.lyrics_note == "a note" and bool(res.aligned) == fits
+    assert done == ([("heard lines timed", False), ("given", lines)] if fits else [("heard lines timed", True)])
+    (tmp_path / "song.koto").unlink()
+    monkeypatch.setattr(uploaded_lyrics, "pick", lambda *a: pytest.fail("not asked for"))
+    res = LV.make_lyric_video(LV.LyricVideoRequest(song, None, None, subtitles=False, **ask))
+    assert not res.lyrics_note and not res.aligned
+    res = LV.make_lyric_video(LV.LyricVideoRequest(song, None, None, **ask))  # lines that are there stay
+    assert not res.lyrics_note
+
+
 def test_a_video_that_starts_after_the_song_waits_for_it(tmp_path):
     song = tones(27, 1)
     clip(tmp_path / "mv.mp4", 25, sound(tmp_path / "mv.wav", song[2 * T.SR:]))

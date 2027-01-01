@@ -3,6 +3,8 @@
 import json
 from fractions import Fraction
 
+import pytest
+
 from kotowanko.project.store import Project
 from kotowanko.services import lyric_align as A
 from kotowanko.services.importer import import_file
@@ -166,3 +168,13 @@ def test_lines_are_kept_out_of_unlisted_singing():
     assert timed[0][:2] == (10.0, 15.0)
     s, e, ct, _g = timed[1]
     assert s == 25.0 and ct[0] == 25.0 and ct[2:] == [26.0, 27.0] and e == 28.0
+
+
+@needs_unidic
+@pytest.mark.parametrize("apart", ["", "\n"])
+@pytest.mark.parametrize("order", ["jre", "ejr", "rje", "jer", "rej", "erj"])
+def test_every_order_of_romaji_and_translation(order, apart):
+    lines = {"j": ["雨の駅で待つ", "夜の歌が聞こえる", "傘を閉じた"], "r": ["ame no eki de matsu", "yoru no uta ga kikoeru",
+             "kasa wo tojita"], "e": ["Waiting at the station", "I hear a song at night", "I closed my umbrella"]}
+    sheet = "\n".join("\n".join(group) + apart for group in zip(*(lines[c] for c in order)))
+    assert [(x.ja, x.en) for x in A.parse_lyrics(sheet)] == list(zip(lines["j"], lines["e"]))

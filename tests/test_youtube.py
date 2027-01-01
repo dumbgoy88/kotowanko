@@ -55,10 +55,11 @@ def test_files_are_not_links():
 def test_a_video_is_fetched_once(ytdlp):
     asked = ytdlp(f"""
 print('[youtube] {ID}: Downloading webpage')
-for line in ('downloading NA NA 50 200', 'downloading NA NA 100 200', 'finished NA NA 200 200', 'downloading 1 4 9 NA',
-             'finished 4 4 9 NA'):
+for line in ('vtt downloading NA NA 5 9', 'vtt finished NA NA 9 9', 'mp4 downloading NA NA 50 200',
+             'mp4 downloading NA NA 100 200', 'mp4 finished NA NA 200 200', 'webm downloading 1 4 9 NA', 'webm finished 4 4 9 NA'):
     print('@', line, flush=True)
 (into / '雨の駅 [{ID}].mkv').write_bytes(b'video')
+(into / '雨の駅 [{ID}].ja.vtt').write_text('WEBVTT')
 """)
     seen = []
     got = Y.fetch(f"https://youtu.be/{ID}?si=whoSharedIt", lambda f, s: seen.append(round(f, 3)))
@@ -68,7 +69,8 @@ for line in ('downloading NA NA 50 200', 'downloading NA NA 100 200', 'finished 
     args = json.loads(asked.read_text())
     assert args[-2:] == ["--", f"https://www.youtube.com/watch?v={ID}"]  # nothing about who shared it
     assert "--ignore-config" in args and not any("cookies" in a for a in args)
-    assert os.listdir(got.parent) == [got.name]  # no leftovers
+    assert sorted(os.listdir(got.parent)) == [f"雨の駅 [{ID}].ja.vtt", got.name]  # no leftovers
+    assert Y.subtitles(got, "ja") == [got.with_suffix(".ja.vtt")] and Y.subtitles(got, "en") == []
     asked.unlink()
     assert Y.fetch(f"https://www.youtube.com/watch?v={ID}") == got and not asked.exists()
 
@@ -97,7 +99,7 @@ def test_no_video_and_no_program(ytdlp, monkeypatch):
 
 
 def test_cancelling_stops_it_even_when_it_is_silent(ytdlp):
-    ytdlp(f"(into / 'half [{ID}].f616.mp4.part').write_bytes(b'x')\nprint('@ downloading NA NA 1 9', flush=True)\n"
+    ytdlp(f"(into / 'half [{ID}].f616.mp4.part').write_bytes(b'x')\nprint('@ mp4 downloading NA NA 1 9', flush=True)\n"
           "time.sleep(60)")
     cancel = threading.Event()
     threading.Timer(0.5, cancel.set).start()

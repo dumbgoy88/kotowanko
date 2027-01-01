@@ -81,6 +81,8 @@ class LyricLine:
     ja: str  # the sung line (Japanese, or English that is sung as such)
     en: str | None = None  # a translation pasted next to it
     sung_english: bool = False
+    row: int | None = field(default=None, compare=False)  # the line of the text it was
+    at: tuple[float, float] | None = field(default=None, compare=False)  # when its cue shows, in subtitles (``uploaded_lyrics``)
 
 
 def _has_japanese(text: str) -> bool:
@@ -125,8 +127,9 @@ def parse_lyrics(text: str) -> list[LyricLine]:
     do, romaji lines are dropped and a translation line next to its Japanese line becomes that line's English.
     Lines without Japanese that stand apart (a chorus of "KNOCK KNOCK KNOCK") are sung English."""
     blocks: list[list[str]] = [[]]
+    rows: list[list[int]] = [[]]
     skipping = False  # inside a lyrics site's "You might also like" list
-    for raw in (text or "").splitlines():
+    for row, raw in enumerate((text or "").splitlines()):
         line = _LRC_TIME.sub("", raw.strip()).replace("\u3000", " ").strip()
         header = bool(line) and _is_section_header(line)
         if skipping and line and not header:
@@ -139,43 +142,39 @@ def parse_lyrics(text: str) -> list[LyricLine]:
             line = ""  # a header ends a stanza like a blank line does
         if line:
             blocks[-1].append(line)
+            rows[-1].append(row)
         elif blocks[-1]:
             blocks.append([])
-    blocks = [b for b in blocks if b]
-    jp_total = paired = 0
+            rows.append([])
+    blocks, rows = [b for b in blocks if b], [r for r in rows if r]
+    japanese = [(bi, i) for bi, b in enumerate(blocks) for i, line in enumerate(b) if _has_japanese(line)]
+
+    def beside(bi: int, i: int, step: int) -> bool:
+        """There is a line without Japanese ``step`` lines from a Japanese one, in its group."""
+        b, one = blocks[bi], 1 if step > 0 else -1
+        return 0 <= i + step < len(b) and not any(_has_japanese(b[k]) for k in range(i + one, i + step + one, one))
     romaji: set[tuple[int, int]] = set()
-    for bi, b in enumerate(blocks):
-        for i, line in enumerate(b):
-            if not _has_japanese(line):
-                continue
-            jp_total += 1
-            for k in (i + 1, i - 1):
-                if 0 <= k < len(b) and not _has_japanese(b[k]) and _is_romaji_of(b[k], line):
-                    romaji.add((bi, k))
-                    paired += 1
-                    break
-    interleaved = jp_total and paired * 3 >= jp_total
+    for bi, i in japanese:
+        k = next((i + d for d in (1, -1, 2, -2) if beside(bi, i, d) and _is_romaji_of(blocks[bi][i + d], blocks[bi][i])),
+                 None)
+        if k is not None:
+            romaji.add((bi, k))
+    en_for: dict[tuple[int, int], int] = {}
+    if japanese and len(romaji) * 3 >= len(japanese):
+        # a sheet keeps to one order: the translation is where most lines have one (in "Japanese, romaji, English, Japanese…"
+        # two lines below; one line above there is the translation of the line before)
+        where = {d: [(bi, i) for bi, i in japanese if beside(bi, i, d) and (bi, i + d) not in romaji] for d in (1, -1, 2, -2)}
+        step = max(where, key=lambda d: len(where[d]))
+        en_for = {(bi, i): i + step for bi, i in where[step]}
+    used = {(bi, k) for (bi, _i), k in en_for.items()} | romaji
     out: list[LyricLine] = []
     for bi, b in enumerate(blocks):
-        used: set[int] = set()
-        en_for: dict[int, str] = {}
-        if interleaved:
-            for i, line in enumerate(b):
-                if not _has_japanese(line):
-                    continue
-                after_is_romaji = (bi, i + 1) in romaji
-                for k in ((i - 1, i + 1) if after_is_romaji else (i + 1, i - 1)):
-                    if 0 <= k < len(b) and k not in used and (bi, k) not in romaji and not _has_japanese(b[k]):
-                        en_for[i] = b[k]
-                        used.add(k)
-                        break
         for i, line in enumerate(b):
-            if (bi, i) in romaji or i in used:
+            if (bi, i) in used:
                 continue
-            if _has_japanese(line):
-                out.append(LyricLine(line, en_for.get(i)))
-            else:
-                out.append(LyricLine(line, None, sung_english=True))
+            en = en_for.get((bi, i))
+            out.append(LyricLine(line, None if en is None else b[en], sung_english=not _has_japanese(line),
+                                 row=rows[bi][i]))
     return out
 
 
@@ -193,7 +192,7 @@ def parse_english(text: str) -> list[LyricLine]:
             continue
         m = _TIMES_SUNG.search(x.ja)
         line = x.ja[:m.start()].rstrip() if m else x.ja
-        out += [LyricLine(line, None, sung_english=True)] * (int(m.group(1) or m.group(2)) if m and line else 1)
+        out += [LyricLine(line, None, sung_english=True, row=x.row)] * (int(m.group(1) or m.group(2)) if m and line else 1)
     return out
 
 
@@ -475,13 +474,13 @@ def _reading_of(language: str) -> Reading:
                    "the lyrics have no Japanese to time")
 
 
-def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, cancel=None,
+def align_lyrics(project: Path, text: str | list[LyricLine], progress: ProgressFn | None = None, cancel=None,
                  language: str = "ja") -> AlignResult:
     from ..media.probe import probe
     reading = _reading_of(language)
     progress = progress or (lambda f, s: None)
     t0 = time.monotonic()
-    parsed = parse_lyrics(text) if language == "ja" else parse_english(text)
+    parsed = text if isinstance(text, list) else parse_lyrics(text) if language == "ja" else parse_english(text)
     lines = [x.ja for x in parsed]
     if not lines:
         raise ValueError("no lyrics to time: paste the lyrics, one sung line per line")
@@ -575,6 +574,7 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, c
                                                          lambda f, s: progress(0.8 + 0.15 * f, s), cancel)
             except (RuntimeError, OSError, ValueError) as e:  # keep our own timing
                 fine_error = str(e).splitlines()[0][:300] if str(e) else type(e).__name__
+        _to_cues(parsed, timed)
         early: set[int] = set()
         if found is None:
             early = _around_unlisted(timed, unlisted)
@@ -599,7 +599,9 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, c
                 if guess or li in early:
                     guessed += 1
                     flags.append({"code": "lyric_timing_guess", "heuristic": True,
-                                  "detail": "few sounds of this line lined up with what was heard: its timing is "
+                                  "detail": "it is not clear where this line is sung: it shows when its subtitle "
+                                            "does" if guess and parsed[li].at else
+                                            "few sounds of this line lined up with what was heard: its timing is "
                                             "estimated from the lines around it" if guess else
                                             "this line starts inside singing that is not in the pasted lyrics: it "
                                             "may start too early (add the missing lines and paste again)"})
@@ -621,6 +623,24 @@ def align_lyrics(project: Path, text: str, progress: ProgressFn | None = None, c
     progress(1.0, "done")
     return AlignResult(Path(project), len(lines), round(share, 3), guessed, run["id"],
                        round(time.monotonic() - t0, 2), tried, refined, fine_error, missing)
+
+
+def _to_cues(parsed: list[LyricLine], timed: list) -> None:
+    """Lines whose place is a guess, or is not even near their subtitle, go where it shows, when that fits between their
+    neighbours (in place). They are flagged: their syllables are spread evenly, and they may not be sung at all."""
+    lost = [x.at is not None and (timed[li][3] or not x.at[0] - FAR <= timed[li][0] <= x.at[1] + FAR)
+            for li, x in enumerate(parsed)]
+    for li, line in enumerate(parsed):
+        if not lost[li]:
+            continue
+        same = [k for k, x in enumerate(parsed) if x.at == line.at]  # lines of one cue share its time by their length
+        size, (a, b) = sum(len(parsed[k].ja) for k in same) or 1, line.at
+        s = a + (b - a) * sum(len(parsed[k].ja) for k in same if k < li) / size
+        e = s + (b - a) * len(line.ja) / size
+        before = timed[li - 1][0] if li else 0.0
+        after = next((timed[k][0] for k in range(li + 1, len(timed)) if not lost[k]), float("inf"))
+        if before <= s < after:
+            timed[li] = (s, e, [s + (e - s) * c / max(1, len(line.ja)) for c in range(len(line.ja))], True)
 
 
 def _around_unlisted(timed: list, unlisted: list[tuple[float, float]]) -> set[int]:

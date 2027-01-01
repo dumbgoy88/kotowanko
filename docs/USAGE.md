@@ -177,7 +177,14 @@ inside the file). A video you choose plays without its own sound:
 when you press **Make video**, up to 1080p, and kept in `Videos/Kotowanko` under its title. The karaoke video goes beside
 it unless you choose a place. The same link isn't fetched twice. This needs [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 ([install](INSTALL.md)). It must be a link to one video: no playlists or live streams, and nothing that needs you to be
-signed in. Many lyric videos have the words in the picture already, and the karaoke lines would land on top of them:
+signed in.
+
+Many music videos come with subtitles written by the uploader, and those are often the real lyrics. Kotowanko uses them
+when they match what it hears, and tells you so; credits at the start are left out. A translation, or subtitles that cover
+only a part of the song, are not used. Untick *Use the uploader's subtitles* (`--no-subtitles`) to do without them. Lyrics
+you paste always come first. Subtitles YouTube made automatically are never used.
+
+Some lyric videos have the words in the picture already, and the karaoke lines would land on top of them:
 choose another background for those.
 
 **From the editor:** open the song, let it be recognised with the **Lyrics** preset, correct and translate it as you

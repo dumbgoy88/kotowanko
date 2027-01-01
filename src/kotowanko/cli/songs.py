@@ -74,7 +74,7 @@ def cmd_lyric_video(args) -> int:
                             language=language, lines=lines, size=(w, h), fps=args.fps, second_hearing=not args.no_second,
                             translator=args.model, recognise="always" if args.again else "if-needed",
                             overwrite=args.overwrite,
-                            lyrics_text=lyrics)
+                            lyrics_text=lyrics, subtitles=not args.no_subtitles)
     cancel, previous = _cancel_on_sigint()
     try:
         res = make_lyric_video(req, _progress_printer(args), cancel)
@@ -85,14 +85,16 @@ def cmd_lyric_video(args) -> int:
     for given, used in ((song, res.song_file), (background, res.background_file)):
         if is_link(given):
             print(f"fetched from YouTube: {used}", file=sys.stderr)
+    if res.lyrics_note:
+        print(res.lyrics_note, file=sys.stderr)
     if res.aligned:
-        print(f"pasted lyrics: {res.aligned['matched']:.0%} of their sounds heard, "
+        print(f"{'subtitles' if res.lyrics_note else 'pasted lyrics'}: {res.aligned['matched']:.0%} of their sounds heard, "
               f"{res.aligned['estimated_lines']} line(s) timed by estimate (flagged)"
               + (f", {res.aligned['fine_timed']} timed syllable by syllable" if res.aligned.get("fine_timed") else "")
               + (f"; karaoke aligner failed: {res.aligned['fine_timing_error']}"
                  if res.aligned.get("fine_timing_error") else ""), file=sys.stderr)
         for m in res.aligned.get("unlisted") or []:
-            print(f"sung but not in your lyrics: {_mmss(m['start'])}–{_mmss(m['end'])} (heard: {m['heard']}); "
+            print(f"sung but not in {'the subtitles' if res.lyrics_note else 'your lyrics'}: {_mmss(m['start'])}–{_mmss(m['end'])} (heard: {m['heard']}); "
                   "add the missing lines and run again", file=sys.stderr)
     if res.timing_error:
         print(f"the lines could not be timed more precisely: {res.timing_error}", file=sys.stderr)

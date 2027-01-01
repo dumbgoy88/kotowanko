@@ -6,7 +6,7 @@ Shared by the GUI and the CLI: put new behaviour here first. Which component own
 |---|---|---|
 | Recognition | `transcribe`, `pipeline`, `escalate`, `second_listen`, `consensus`, `line_cuts`, `crosscheck`, `diarize`, `variants`, `speech_models`, `resegment` | `asr/AGENTS.md` |
 | Translation | `translate`, `review`, `glossary`, `cast_lookup`, `theme_songs` | `translate/AGENTS.md`; below |
-| Songs | `lyrics`, `lyric_align`, `karaoke_timing`, `lyric_video`, `lyric_background`, `youtube`, `english_song` (text rules: `english/song_text.py`) | below |
+| Songs | `lyrics`, `lyric_align`, `karaoke_timing`, `lyric_video`, `lyric_background`, `youtube`, `uploaded_lyrics`, `english_song` (text rules: `english/song_text.py`) | below |
 | Import/export | `importer`, `export`, `video` (mux, burn-in), `queue` (batch), `study` (Anki), `romanize` | below |
 | Packs | `installers` (lists every optional pack; each shows source, size, license before installing) | — |
 
@@ -35,6 +35,11 @@ Shared by the GUI and the CLI: put new behaviour here first. Which component own
 - `youtube`: a link becomes a file in `Videos/Kotowanko` before anything else happens, fetched once (found again by the id
   in its name). `is_link` says "not a file", `video_id` says "one YouTube video"; a link must stay text, `Path` breaks it.
   yt-dlp's size estimate starts at 100%, so progress counts pieces or real sizes only. Tests use a stand-in, never YouTube.
+- `uploaded_lyrics`: subtitles from a video's uploader as lyrics, compared cue by cue with what was heard. Exact sounds only:
+  the aligner counts same-vowel sounds, which any text has. 16 real sets of lyrics matched 66–99%, translations and other
+  songs' lyrics at most 29% (`scratch/ytsubs/judge.py`). Coverage is checked too: one video's subtitles were only the spoken
+  lines. A line nobody sang (voice silent during its cue) goes; one the recogniser merely missed stays. VTuber songs often
+  have animated subtitles (1,500 cues for 59 lines): places on the screen are read apart, one cue per syllable is joined.
 - Sheets from lyrics sites are messy: labels, recommendation lists, watermarks replacing lines, whole parts
   missing. Heard singing no lyric lines up with (≥ 8 sounds, ≥ 4 s) is reported (`AlignResult.unlisted`) and
   lines are kept out of it; never invent the missing words.
@@ -65,5 +70,5 @@ Shared by the GUI and the CLI: put new behaviour here first. Which component own
 - Never write next to or over source media; the queue publishes atomically and resumes without duplicates.
 
 ## Tests
-`test_lyric_align`, `test_karaoke_timing`, `test_lyric_video`, `test_lyric_background`, `test_youtube`, `test_english_song`, `test_japanese_song`, `test_importer`, `test_formats_out`, `test_srt`,
+`test_lyric_align`, `test_karaoke_timing`, `test_lyric_video`, `test_lyric_background`, `test_youtube`, `test_uploaded_lyrics`, `test_english_song`, `test_japanese_song`, `test_importer`, `test_formats_out`, `test_srt`,
 `test_video`, `test_queue`, `test_study`, `test_romanize_service`, `test_theme_songs`, `test_cli*`.

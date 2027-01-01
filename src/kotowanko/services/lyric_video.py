@@ -5,7 +5,8 @@ Steps (each reuses what the editor already does):
 
 1. Recognise the song in lyrics mode (vocals separated, second hearing, uncertain lines flagged) into a
    project. If the song's project already has lines, they are used as they are, so lyrics corrected in the
-   editor are what the video shows.
+   editor are what the video shows. The subtitles of a YouTube video become the lyrics when they are what is sung
+   (``uploaded_lyrics``).
 2. Translate lines that have no English yet with the local translator (only when English is shown). With a "vote"
    translator (Best quality) every line one translator wrote is done again.
 3. Write an ASS file: the Japanese line fills syllable by syllable (\\kf) from the time each
@@ -66,6 +67,7 @@ class LyricVideoRequest:
     overwrite: bool = False
     stream_index: int | None = None  # as in the file; default: the track the project's lines come from
     lyrics_text: str | None = None  # pasted lyrics: used as the text, only their timing comes from the song
+    subtitles: bool = True  # a YouTube video newly heard: its uploader's subtitles are the lyrics, if they are sung
 
 
 @dataclass
@@ -75,7 +77,7 @@ class LyricVideoResult:
     lines: int
     uncertain: int
     translated: int
-    aligned: dict | None  # pasted lyrics: share of their sounds lined up, lines with estimated timing
+    aligned: dict | None  # given lyrics (pasted, or from subtitles): share of their sounds lined up, lines with estimated timing
     recognised: bool
     verified: bool
     detail: str
@@ -86,6 +88,7 @@ class LyricVideoResult:
     background: str = ""  # what was done with a background video: lined up with the song, repeated
     song_file: Path | None = None  # what was used: for a link, the file it was fetched to
     background_file: Path | None = None
+    lyrics_note: str = ""  # a YouTube video's subtitles: used as the lyrics, or why not
 
     def to_json(self) -> dict:
         return {k: str(v) if isinstance(v, Path) else v for k, v in self.__dict__.items()}
@@ -347,7 +350,7 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
             # a song heard in the other language before (the wrong one was chosen) is heard again
             other = bool(segs) and req.language != language_of_lines(segs)
             have = bool(segs) and not other
-    pasted = bool(req.lyrics_text and req.lyrics_text.strip())
+    given, lyrics_note = req.lyrics_text if req.lyrics_text and req.lyrics_text.strip() else None, ""
     if not have:
         from .lyrics import analyze
         tsvc.transcribe(tsvc.TranscribeRequest(media=audio, project=project,
@@ -355,22 +358,26 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
                                                stream_index=req.stream_index, allow_fewer=other),
                         stage(0.0, 0.45), cancel)
         recognised = True
+        if not given and req.subtitles:
+            from .uploaded_lyrics import pick
+            if found := pick(project, youtube.subtitles(audio, req.language), req.language):
+                given, lyrics_note = found.lines, found.note
         if not english:
             heard = analyze(project, req.second_hearing, stage(0.45, 0.6), cancel,
-                            fine_timing=not pasted)
+                            fine_timing=not given)
             uncertain, timing_error = heard.uncertain, heard.fine_timing_error
-        elif not pasted:
+        elif not given:
             from . import english_song
             heard = english_song.analyze(project, stage(0.45, 0.6), cancel)
             uncertain, timing_error = heard.uncertain, heard.fine_timing_error
     else:
         with Project.open(project) as p:
             uncertain = sum(1 for s in p.segments() if any(f.get("code") == "uncertain_lyric" for f in s.flags))
-        if english and not pasted:  # lines corrected in the editor are timed again
+        if english and not given:  # lines corrected in the editor are timed again
             from . import english_song
             again = english_song.retime(project, stage(0.3, 0.6), cancel)
             timing_error = again.fine_timing_error if again else ""
-        elif not pasted:
+        elif not given:
             from .lyrics import retime
             try:
                 retime(project, stage(0.3, 0.6), cancel)
@@ -379,9 +386,9 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
     if cancel is not None and cancel.is_set():
         raise Cancelled()
     aligned = None
-    if pasted:
+    if given:
         from .lyric_align import align_lyrics
-        al = align_lyrics(project, req.lyrics_text, stage(0.6, 0.64), cancel, req.language)
+        al = align_lyrics(project, given, stage(0.6, 0.64), cancel, req.language)
         aligned = {"matched": al.matched, "estimated_lines": al.guessed, "fine_timed": al.refined,
                    "fine_timing_error": al.fine_timing_error, "unlisted": al.unlisted}
         uncertain = al.guessed
@@ -455,7 +462,7 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
         shutil.rmtree(work, ignore_errors=True)
     progress(1.0, "done")
     return LyricVideoResult(dest.resolve(), project, n_lines, uncertain, translated, aligned, recognised, ok, detail,
-                            checks, round(time.monotonic() - t0, 1), req.language, timing_error, bg.describe(), audio, behind)
+                            checks, round(time.monotonic() - t0, 1), req.language, timing_error, bg.describe(), audio, behind, lyrics_note)
 
 
 def _translate(project: Path, model: str | None, progress: ProgressFn, cancel) -> int:
