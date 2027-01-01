@@ -1,5 +1,5 @@
 """Lyrics video: a song and a picture or a video in, a karaoke video out (a Japanese song with romaji and English, or an
-English song with the next line to read ahead). Opened from Home for any song, or from the editor's Export for the
+English song with the next line to read ahead). Both can be files or YouTube links. Opened from Home for any song, or from the editor's Export for the
 lines being edited there."""
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QHBox
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 from ..media.extract import Cancelled
+from ..services import youtube
 from . import file_picker
 from .subtitles_dialog import add_translators
 
@@ -74,11 +75,14 @@ class LyricVideoDialog(QDialog):
         self._named = ""  # the name given to the video here
         self._asked = False  # the language was picked here: pasted lyrics no longer change it
         form.addRow("Sung in", self.language)
-        self.song = self._file_row(form, "Song", AUDIO_FILTER, self._song_chosen)
+        self.song = self._file_row(form, "Song", AUDIO_FILTER)
+        self.song.setPlaceholderText("a file, or a YouTube link")
+        self.song.textChanged.connect(lambda _text: self._song_changed())
         self.background = self._file_row(form, "Background", BACKGROUND_FILTER)
-        self.background.setPlaceholderText("a picture or a video (empty: the song's own video or cover)")
-        self.background.setToolTip("A video's own sound is not used. If the song can be heard in it, like in a music "
-                                   "video, they run together. A video that is too short repeats.")
+        self.background.setPlaceholderText("a file, or a YouTube link (empty: the song's own picture)")
+        self.background.setToolTip("A picture or a video. Empty: the song's own video or cover. A video's own sound is not "
+                                   "used. If the song can be heard in it, like in a music video, they run together. A "
+                                   "video that is too short repeats.")
         self.dest = self._file_row(form, "Save as", "Video (*.mp4 *.mkv)", save=True)
         lay.addLayout(form)
         self.lyrics_label = QLabel()
@@ -184,10 +188,14 @@ class LyricVideoDialog(QDialog):
     def _name_video(self) -> None:
         """A name beside the song, kept up to date until another one is typed or chosen: a video with and one without
         the singer do not replace each other."""
-        if not self.song.text() or self.dest.text() not in ("", self._named):
+        from ..services.lyric_video import video_path
+        song = self.song.text().strip()
+        link = youtube.is_link(song)
+        self.dest.setPlaceholderText(f"named after the video, in {youtube.folder()}" if link else "")
+        if self.dest.text() not in ("", self._named):
             return
-        song = Path(self.song.text())
-        self._named = str(song.with_name(f"{song.stem} ({'sing along' if self.no_singer.isChecked() else 'lyrics'}).mp4"))
+        # the title of a link is not known before it is fetched
+        self._named = str(video_path(Path(song), not self.no_singer.isChecked())) if Path(song).name and not link else ""
         self.dest.setText(self._named)
 
     def _language_chosen(self) -> None:
@@ -240,7 +248,7 @@ class LyricVideoDialog(QDialog):
         if not grow or need > self.height():
             self.resize(self.width(), need)
 
-    def _file_row(self, form: QFormLayout, label: str, filt: str, chosen=None, save: bool = False) -> QLineEdit:
+    def _file_row(self, form: QFormLayout, label: str, filt: str, save: bool = False) -> QLineEdit:
         edit = QLineEdit()
         btn = QPushButton("Choose…")
         w = QWidget()
@@ -250,7 +258,9 @@ class LyricVideoDialog(QDialog):
         h.addWidget(btn)
 
         def pick():
-            start = edit.text() or self.settings.value("lyricvideo_dir", str(Path.home()))
+            start = edit.text().strip()
+            if not start or youtube.is_link(start):
+                start = self.settings.value("lyricvideo_dir", str(Path.home()))
             if save:
                 path = file_picker.save_file(self, label, start, filt)
             else:
@@ -258,26 +268,22 @@ class LyricVideoDialog(QDialog):
             if path:
                 edit.setText(path)
                 self.settings.setValue("lyricvideo_dir", str(Path(path).parent))
-                if chosen:
-                    chosen(Path(path))
         btn.clicked.connect(pick)
         form.addRow(label, w)
         return edit
 
-    def _song_chosen(self, path: Path) -> None:
+    def _song_changed(self) -> None:
         self._name_video()
-        self.fix_btn.setEnabled(True)
-
-    def _project(self) -> Path:
-        from ..services import transcribe as tsvc
-        return tsvc.default_project_path(Path(self.song.text()).resolve())
+        self.fix_btn.setEnabled(bool(self.song.text().strip()) and self.job is None)
 
     def _fix(self) -> None:
-        song = Path(self.song.text())
-        if not song.is_file() or not self.open_in_editor:
+        from ..services import transcribe as tsvc
+        text = self.song.text().strip()
+        song = youtube.downloaded(text) if youtube.is_link(text) else Path(text)
+        if not self.open_in_editor or (song is not None and not song.is_file()):
             return
-        project = self._project()
-        if not project.exists():
+        project = tsvc.default_project_path(song.resolve()) if song else None
+        if project is None or not project.exists():
             QMessageBox.information(self, "Kotowanko", "Make the video once first (or recognise the song with the "
                                                        "Lyrics preset in the editor): then there are lyrics to fix.")
             return
@@ -286,27 +292,33 @@ class LyricVideoDialog(QDialog):
 
     def _start(self) -> None:
         from ..services.lyric_video import LyricVideoRequest
-        song, dest = (Path(e.text().strip()) for e in (self.song, self.dest))
-        behind = Path(self.background.text().strip()) if self.background.text().strip() else None
+        song, behind = (text if not text or youtube.is_link(text) else Path(text)
+                        for text in (e.text().strip() for e in (self.song, self.background)))
+        links = [x for x in (song, behind) if youtube.is_link(x)]
         english = self.language.currentData() == "en"
         lines = tuple(c for c, cb in self.show_boxes.items()
                       if (cb.isChecked() and (c == "next") == english) or (english and c == "karaoke"))
-        if not song.is_file() or (behind is not None and not behind.is_file()):
+        if not song or any(isinstance(x, Path) and not x.is_file() for x in (song, behind)):
             QMessageBox.warning(self, "Kotowanko", "Choose a song, and a picture or a video for the background (or none, "
                                                    "for the song's own video or cover).")
+            return
+        if any(youtube.video_id(x) is None for x in links):
+            QMessageBox.warning(self, "Kotowanko", youtube.NOT_ONE[0].upper() + youtube.NOT_ONE[1:] + ".")
             return
         if not lines:
             QMessageBox.warning(self, "Kotowanko", "Choose at least one kind of line to show.")
             return
-        if dest.suffix.lower() not in (".mp4", ".mkv"):
+        self._name_video()
+        dest = Path(self.dest.text().strip()) if self.dest.text().strip() else None  # none: after the link's title
+        if dest and dest.suffix.lower() not in (".mp4", ".mkv"):
             dest = dest.with_suffix(".mp4")
             self.dest.setText(str(dest))
         overwrite = False
-        if dest.exists():
+        if dest and dest.exists():
             if QMessageBox.question(self, "Kotowanko", f"{dest.name} exists. Replace it?") != QMessageBox.Yes:
                 return
             overwrite = True
-        req = LyricVideoRequest(song, behind, dest, project=self.edited[1] if self.edited else None,
+        req = LyricVideoRequest(song, behind or None, dest, project=self.edited[1] if self.edited else None,
                                 singer=not self.no_singer.isChecked(),
                                 translator=self.translator.currentData()[0] or None if "en" in lines else None,
                                 language=self.language.currentData(), lines=lines, overwrite=overwrite,
@@ -336,6 +348,12 @@ class LyricVideoDialog(QDialog):
 
     def _done(self, res) -> None:
         self.result = res
+        for edit, used in ((self.song, res.song_file), (self.background, res.background_file)):
+            if youtube.is_link(edit.text()):  # an ordinary file from now on
+                edit.setText(str(used))
+        if not self.dest.text().strip() or self.dest.text() == self._named:
+            self._named = str(res.dest)
+            self.dest.setText(self._named)
         if res.aligned:
             unsure = (f" Your lyrics: {res.aligned['matched']:.0%} of their sounds were found in the song"
                       + (f"; {res.aligned['estimated_lines']} line(s) are timed by estimate (flagged in the editor)."
@@ -363,7 +381,7 @@ class LyricVideoDialog(QDialog):
         self._fit(grow=True)
 
     def _failed(self, msg: str, cancelled: bool) -> None:
-        self.status.setText("Cancelled; nothing was written." if cancelled else f"Failed: {msg}")
+        self.status.setText("Cancelled; no video was made." if cancelled else f"Failed: {msg}")
         self._fit(grow=True)
 
     def _cancel(self) -> None:
@@ -375,9 +393,8 @@ class LyricVideoDialog(QDialog):
         self.progress.hide()
         self.cancel_btn.hide()
         self.go.setEnabled(True)
-        if self.song.text():
-            self.fix_btn.setEnabled(True)
         self.job = None
+        self.fix_btn.setEnabled(bool(self.song.text().strip()))
         if self.thread:
             self.thread.deleteLater()
         self.thread = None

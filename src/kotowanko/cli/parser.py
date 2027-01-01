@@ -166,13 +166,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     lv = sub.add_parser("lyric-video", parents=[common],
                         help="a song and a picture or video → a karaoke video (Japanese with romaji and English, or English)")
-    lv.add_argument("song", help="audio (or video) file with the song; only read")
+    lv.add_argument("song", help="audio (or video) file with the song (only read), or a YouTube link")
     lv.add_argument("background", nargs="?",
-                    help="picture or video behind the lyrics (any size: fitted over a blurred fill; default: the song's "
-                         "own video or cover). A video plays without its sound, in step with the song when the song "
+                    help="picture, video or YouTube link behind the lyrics (any size: fitted over a blurred fill; default: "
+                         "the song's own video or cover). A video plays without its sound, in step with the song when the song "
                          "is in it, and repeats when it is too short")
     lv.add_argument("-o", "--output", help="video to write (.mp4 or .mkv; default: '<song> (lyrics).mp4', or "
-                                           "'(sing along)' with --no-singer)")
+                                           "'(sing along)' with --no-singer; for a link in Videos/Kotowanko)")
     lv.add_argument("--no-singer", action="store_true",
                     help="take the singer out of the sound, to sing along (needs a vocal separation pack)")
     lv.add_argument("--language", choices=["ja", "en"],

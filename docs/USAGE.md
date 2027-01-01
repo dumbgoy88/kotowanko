@@ -173,6 +173,13 @@ inside the file). A video you choose plays without its own sound:
 - any other video starts at its beginning;
 - one that is too short repeats.
 
+**YouTube links** work for the song and for the background: paste one instead of choosing a file. The video is fetched
+when you press **Make video**, up to 1080p, and kept in `Videos/Kotowanko` under its title. The karaoke video goes beside
+it unless you choose a place. The same link isn't fetched twice. This needs [yt-dlp](https://github.com/yt-dlp/yt-dlp)
+([install](INSTALL.md)). It must be a link to one video: no playlists or live streams, and nothing that needs you to be
+signed in. Many lyric videos have the words in the picture already, and the karaoke lines would land on top of them:
+choose another background for those.
+
 **From the editor:** open the song, let it be recognised with the **Lyrics** preset, correct and translate it as you
 like (**Best quality…** too), then **Export → Karaoke video…**. It uses the lines exactly as they are there.
 
@@ -212,6 +219,8 @@ kotowanko lyric-video song.flac cover.jpg --lyrics lyrics.txt     # the real lyr
 kotowanko lyric-video song.flac cover.jpg --language en           # an English song (or paste its lyrics)
 kotowanko lyric-video song.flac "music video.mkv"                 # a video behind the lyrics, in step with the song
 kotowanko lyric-video "music video.mkv"                           # a music video with its own picture and sound
+kotowanko lyric-video "https://youtu.be/…"                        # a song on YouTube (quotes: links hold ? and &)
+kotowanko lyric-video song.flac "https://youtu.be/…"              # its music video behind it, in step
 kotowanko lyric-video song.flac --no-singer                       # to sing along to, with the song's own cover
 kotowanko lyric-video song.flac cover.jpg --model best            # several translators vote on the English
 ```

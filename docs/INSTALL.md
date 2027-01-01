@@ -37,6 +37,10 @@ sudo apt install git curl ffmpeg mpv libmpv2 fonts-noto-cjk fonts-noto-color-emo
 sudo dnf install git curl ffmpeg-free mpv mpv-libs google-noto-sans-cjk-fonts google-noto-color-emoji-fonts xcb-util-cursor libxkbcommon-x11 fish
 ```
 
+Optional: **yt-dlp** makes karaoke videos from YouTube links. On Arch / CachyOS: `sudo pacman -S yt-dlp deno`. Elsewhere
+the packaged version is often too old for YouTube: install [Deno](https://deno.com), then
+`uv tool install "yt-dlp[default]"`.
+
 Fedora's free codec set can be limited. Check your media with `ffprobe`.
 If you don't have [uv](https://docs.astral.sh/uv/), download and inspect
 Astral's installer, then run it and reopen your terminal.

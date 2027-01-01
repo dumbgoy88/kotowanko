@@ -73,9 +73,10 @@ PLaMo gets them through its PFML3 `glossary` element, and json-batch models thro
 ### Network surface
 Installers download their data only when the user runs them, and print the sources, sizes and licenses
 first. These are `kotowanko models get-unidic`, `kotowanko dict install` (EDRDG JMdict/KANJIDIC2/JMnedict)
-and the model installers. Apart from them, `services/cast_lookup.py` is the only code that contacts
-the internet. It talks to `graphql.anilist.co` and runs only when the user presses Search in the lookup
-dialog (offered once per series before its first recognition, or from **Names… → Look up cast online**), or
+and the model installers. Apart from them, two modules contact the internet. `services/youtube.py` runs the installed
+`yt-dlp` for a YouTube link the user gave as a song or background. YouTube gets the video's id, without the rest of the
+link; yt-dlp's own settings are ignored and no browser cookies are used. `services/cast_lookup.py` talks
+to `graphql.anilist.co` and runs only when the user presses Search in the lookup dialog (offered once per series before its first recognition, or from **Names… → Look up cast online**), or
 from `kotowanko names lookup`. The request contains only the
 show title the user confirmed, or the AniList id they picked. Responses are untrusted: names are cleaned
 and length-limited, and are only ever stored as glossary entries with `origin: "online"`. The user can

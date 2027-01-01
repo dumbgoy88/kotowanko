@@ -15,7 +15,7 @@ Steps (each reuses what the editor already does):
 4. Render: the background (``lyric_background``: a picture, drawn once as a PNG, or a video that plays along) with
    the lyrics drawn in, the song's audio (or the song without its singer), length of the song.
 
-The song and the background are only read. The video is written to a temporary file and renamed only after it
+The song and the background are files or YouTube links (``youtube`` fetches those first). They are only read. The video is written to a temporary file and renamed only after it
 checks out: duration equals the song's, one video and one audio stream, and lyrics are visible at their times
 (frames then differ from the same frame of the plain background) but not between lines.
 """
@@ -26,7 +26,7 @@ import shutil
 import tempfile
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Callable
@@ -35,6 +35,7 @@ from ..formats.ass import AssRaw, AssStyle, escape_text, write_ass
 from ..media.extract import Cancelled, run_ffmpeg
 from ..media.probe import MediaError, probe
 from ..project.store import Project
+from . import youtube
 from .lyric_background import fit_to_song, open_background, picture_filter, song_picture, video_filter, video_input
 
 ProgressFn = Callable[[float, str], None]
@@ -50,9 +51,9 @@ COLOURS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "b
 
 @dataclass
 class LyricVideoRequest:
-    audio: Path
-    background: Path | None  # a picture or a video; None: the song's own video or cover (``song_picture``)
-    dest: Path
+    audio: Path | str  # a file, or a YouTube link (as text)
+    background: Path | str | None  # the same: a picture or a video; None: the song's own video or cover (``song_picture``)
+    dest: Path | None  # None: ``video_path``, with a number when that is taken
     project: Path | None = None  # default: the song's project in the projects folder
     language: str = "ja"  # what is sung: "ja" or "en"
     lines: tuple[str, ...] | None = None  # default: everything the language can show
@@ -83,11 +84,11 @@ class LyricVideoResult:
     language: str = "ja"
     timing_error: str = ""  # why the karaoke aligner could not time the lines (their earlier times are used)
     background: str = ""  # what was done with a background video: lined up with the song, repeated
+    song_file: Path | None = None  # what was used: for a link, the file it was fetched to
+    background_file: Path | None = None
 
     def to_json(self) -> dict:
-        d = dict(self.__dict__)
-        d["dest"], d["project"] = str(self.dest), str(self.project)
-        return d
+        return {k: str(v) if isinstance(v, Path) else v for k, v in self.__dict__.items()}
 
 
 # --- subtitles -----------------------------------------------------------------------------------
@@ -279,34 +280,59 @@ def _filter_path(p: Path) -> str:
 
 # --- run ----------------------------------------------------------------------------------------
 
+def video_path(song: Path, singer: bool = True) -> Path:
+    """The name offered for a song's video, beside the song. One with and one without the singer do not replace each
+    other."""
+    return song.with_name(f"{youtube.title(song)} ({'lyrics' if singer else 'sing along'}).mp4")
+
+
+def _fetch_links(req: LyricVideoRequest, progress: ProgressFn, cancel) -> tuple[LyricVideoRequest, ProgressFn]:
+    """The request with files in place of YouTube links, and the progress for the rest of the work."""
+    links = {k: str(getattr(req, k)) for k in ("audio", "background") if youtube.is_link(getattr(req, k))}
+    files = {}
+    share = 0.1
+    for i, (k, link) in enumerate(links.items()):
+        files[k] = youtube.fetch(link, lambda f, s, i=i: progress(share * (i + f), s), cancel)
+    done = share * len(links)
+    return replace(req, **files), lambda f, s: progress(done + (1 - done) * f, s)
+
+
 def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
                      cancel: threading.Event | None = None) -> LyricVideoResult:
-    from . import transcribe as tsvc
+    from . import transcribe as tsvc, variants
     from .video import _duration, _finish
     progress = progress or (lambda f, s: None)
     t0 = time.monotonic()
-    audio, dest = Path(req.audio).resolve(), Path(req.dest)
-    behind = Path(req.background).resolve() if req.background else song_picture(audio)
-    if behind is None:
-        raise MediaError(f"{audio.name} has no cover, in the file or beside it: choose a picture or a video")
-    if dest.suffix.lower() not in (".mp4", ".mkv"):
+    # everything that can be wrong with the request, before anything is fetched
+    dest = Path(req.dest) if req.dest else None
+    if dest and dest.suffix.lower() not in (".mp4", ".mkv"):
         raise MediaError("the lyrics video is written as .mp4 or .mkv")
-    if dest.resolve() in (audio, behind):
-        raise FileExistsError("refusing to overwrite the song or its background")
-    if dest.exists() and not req.overwrite:
+    if dest and dest.exists() and not req.overwrite:
         raise FileExistsError(f"{dest} exists (choose overwrite to replace it)")
     english = req.language == "en"
     lines = tuple(req.lines if req.lines is not None else ENGLISH_LINES if english else LINES)
     if not lines or not set(lines) <= (set(ENGLISH_LINES) if english else {*LINES, "ja"}) \
             or (english and "karaoke" not in lines):
         raise ValueError(f"lines must be some of {', '.join(ENGLISH_LINES if english else LINES)}")
+    if not req.singer and variants.backing_separator() is None:
+        raise RuntimeError("removing the singer needs a vocal separation pack (Models page → Data packs)")
+    req, progress = _fetch_links(req, progress, cancel)
+    audio = Path(req.audio).resolve()
+    behind = Path(req.background).resolve() if req.background else song_picture(audio)
+    if behind is None:
+        raise MediaError(f"{audio.name} has no cover, in the file or beside it: choose a picture or a video")
+    if dest is None:
+        dest = offered = video_path(audio, req.singer)
+        n = 1
+        while dest.exists() and not req.overwrite:
+            n += 1
+            dest = offered.with_stem(f"{offered.stem} {n}")
+    if dest.resolve() in (audio, behind):
+        raise FileExistsError("refusing to overwrite the song or its background")
     info = probe(audio)
     if not info.audio_streams():
         raise MediaError(f"{audio.name} has no audio")
     bg = open_background(behind)
-    from . import variants
-    if not req.singer and variants.backing_separator() is None:
-        raise RuntimeError("removing the singer needs a vocal separation pack (Models page → Data packs)")
     project = Path(req.project) if req.project else tsvc.default_project_path(audio)
 
     def stage(lo, hi):
@@ -429,7 +455,7 @@ def make_lyric_video(req: LyricVideoRequest, progress: ProgressFn | None = None,
         shutil.rmtree(work, ignore_errors=True)
     progress(1.0, "done")
     return LyricVideoResult(dest.resolve(), project, n_lines, uncertain, translated, aligned, recognised, ok, detail,
-                            checks, round(time.monotonic() - t0, 1), req.language, timing_error, bg.describe())
+                            checks, round(time.monotonic() - t0, 1), req.language, timing_error, bg.describe(), audio, behind)
 
 
 def _translate(project: Path, model: str | None, progress: ProgressFn, cancel) -> int:

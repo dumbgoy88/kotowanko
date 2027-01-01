@@ -45,7 +45,7 @@ class Background:
             return ""
         out = []
         if self.lined_up:
-            at = int(self.start)
+            at = round(self.start)
             out.append("The song was found in the video, so they run together"
                        + (f" (the video from {at // 60}:{at % 60:02d} on)." if at > 0 and not self.repeat else "."))
         if self.repeat:

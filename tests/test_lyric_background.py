@@ -73,6 +73,36 @@ def test_the_song_in_the_video_decides_where_it_starts(tmp_path):
         assert time_on_screen(res.dest, t) == pytest.approx(t + 9, abs=0.35)
 
 
+def test_links_are_fetched_first(tmp_path, monkeypatch):
+    """A link as the song is its own background, or stands behind a song; the name comes from its title."""
+    from kotowanko import paths
+    from kotowanko.services import transcribe, youtube
+    mv, pic = "https://youtu.be/abcDEF-_123", "https://youtu.be/picPIC-_123"
+    youtube.folder().mkdir(parents=True)
+    path, asked = srt(tmp_path, [(1.0, 2.5, "こんにちは"), (4.0, 5.5, "さようなら")]), []
+
+    def fetch(link, progress=None, cancel=None):
+        asked.append(link)
+        progress(1.0, "fetching")
+        name = f"Rain [{youtube.video_id(link)}].mkv"
+        return clip(youtube.folder() / name, 8, sound(tmp_path / "s.wav", tones(8, 1)))
+    monkeypatch.setattr(youtube, "fetch", fetch)
+    song, seen = sound(tmp_path / "song.wav", tones(8, 1)), []
+    ask = dict(project=path, lines=("karaoke",), size=(320, 180))
+    first = LV.make_lyric_video(LV.LyricVideoRequest(mv, None, None, **ask), lambda f, s: seen.append(f))
+    assert first.verified and first.dest == paths.videos_dir() / "Kotowanko" / "Rain (lyrics).mp4"
+    assert first.song_file == first.background_file == youtube.folder() / "Rain [abcDEF-_123].mkv"
+    assert seen == sorted(seen) and seen[0] == 0.1 and seen[-1] == 1.0
+    again = LV.make_lyric_video(LV.LyricVideoRequest(mv, None, None, **ask))
+    assert again.dest.name == "Rain (lyrics) 2.mp4"  # the title was not known, so nothing could be asked
+    behind = LV.make_lyric_video(LV.LyricVideoRequest(song, pic, tmp_path / "o.mp4", **ask))
+    assert behind.song_file == song and behind.background_file.name == "Rain [picPIC-_123].mkv"
+    assert asked == [mv, mv, pic]
+    with pytest.raises(FileExistsError):  # a mistake is found before anything is fetched
+        LV.make_lyric_video(LV.LyricVideoRequest(mv, None, tmp_path / "o.mp4", **ask))
+    assert asked == [mv, mv, pic]
+
+
 def test_a_video_that_starts_after_the_song_waits_for_it(tmp_path):
     song = tones(27, 1)
     clip(tmp_path / "mv.mp4", 25, sound(tmp_path / "mv.wav", song[2 * T.SR:]))

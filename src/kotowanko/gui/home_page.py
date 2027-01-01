@@ -84,7 +84,8 @@ class HomePage(QWidget):
                 ("Open media…", open_media, "Recognise, correct and translate one video or audio file in the editor"),
                 ("Open project…", open_project, ""),
                 ("Lyrics video…", self.lyrics_video.emit,
-                 "A song and a picture or a video → a karaoke video: Japanese with romaji and English, or an English song")):
+                 "A song (a file or a YouTube link) and a picture or a video → a karaoke video: Japanese with romaji and "
+                 "English, or an English song")):
             b = QPushButton(text)
             b.setToolTip(tip)
             b.clicked.connect(lambda _=False, fn=slot: fn())

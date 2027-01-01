@@ -17,6 +17,9 @@ def isolated_xdg(tmp_path, monkeypatch):
     """
     for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
         monkeypatch.setenv(var, str(tmp_path / var.lower()))
+    config = tmp_path / "xdg_config_home"  # where the Videos folder is
+    config.mkdir()
+    (config / "user-dirs.dirs").write_text(f'XDG_VIDEOS_DIR="{tmp_path / "videos"}"\n')
     if (REAL_UNIDIC / "sys.dic").is_file() and "KOTOWANKO_UNIDIC_DIR" not in __import__("os").environ:
         monkeypatch.setenv("KOTOWANKO_UNIDIC_DIR", str(REAL_UNIDIC))
     yield

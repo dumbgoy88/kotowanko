@@ -18,7 +18,8 @@ points here, so keep the two consistent.
   session bus, its exit disables the desktop's own shortcuts (Alt+Tab, Meta keys).
 - Keep models, media, `*.koto` projects and generated output out of Git (see `.gitignore`).
   Scratch work goes in `scratch/`, which is ignored.
-- No network calls from the app, except three actions the user starts or agrees to. The cast lookup
+- No network calls from the app, except four actions the user starts or agrees to. A YouTube link given for a lyrics
+  video is fetched with the user's yt-dlp (`services/youtube.py`; only the video's id is sent). The cast lookup
   (`services/cast_lookup.py`; offered once per series before its first recognition, or from **Names…**) sends only the
   title the user confirms to AniList, never by itself. The explicit
   installers (`models get-unidic`, `dict install`, `models install <pack>` or the Models page) download

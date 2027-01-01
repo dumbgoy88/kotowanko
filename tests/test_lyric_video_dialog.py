@@ -152,3 +152,57 @@ def test_best_quality_is_offered_where_english_is_shown(app, dialog, monkeypatch
     again = dialog()
     assert again.translator.currentData()[0] == "best"  # remembered
     again.close()
+
+
+def test_youtube_links(app, dialog, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from kotowanko.services import transcribe, youtube
+    warned, opened = [], []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warned.append(a[2]))
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: warned.append(a[2]))
+    dlg = dialog()
+    dlg.open_in_editor = lambda song, project: opened.append((song, project))
+    dlg.song.setText(str(dialog.folder / "song.flac"))
+    assert dlg.dest.text().endswith("song (lyrics).mp4")  # typed or dropped names count too
+    dlg.song.setText("https://www.youtube.com/playlist?list=PL123")
+    assert dlg.dest.text() == "" and "Kotowanko" in dlg.dest.placeholderText()
+    dlg._start()
+    assert not dialog.asked and "one YouTube video" in warned.pop()
+    link = "https://youtu.be/abcDEF-_123"
+    dlg.song.setText(link)
+    dlg._fix()
+    assert "Make the video once first" in warned.pop()
+    dlg._start()
+    while dlg.job is not None:
+        app.processEvents()
+        dlg.thread and dlg.thread.wait(10)
+    req = dialog.asked[-1]
+    assert (req.audio, req.background, req.dest) == (link, None, None) and not warned
+    got = youtube.folder() / "Rain [abcDEF-_123].mkv"
+    got.parent.mkdir(parents=True)
+    got.write_bytes(b"x")
+    dlg._done(SimpleNamespace(aligned=None, uncertain=0, language="ja", lines=2, dest=got.with_name("Rain (lyrics) 2.mp4"),
+                              elapsed_s=1, detail="fine", background="", timing_error="", song_file=got,
+                              background_file=got))
+    assert dlg.song.text() == str(got) and dlg.dest.text().endswith("Rain (lyrics) 2.mp4") and not dlg.background.text()
+    project = transcribe.default_project_path(got)
+    project.parent.mkdir(parents=True)
+    project.write_bytes(b"x")
+    dlg.song.setText(link)  # the same link again: its lyrics can be fixed without fetching anything
+    dlg._fix()
+    assert opened == [(got, project)]
+
+
+def test_a_link_behind_the_song(app, dialog, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: pytest.fail("asked something"))
+    dlg = dialog()
+    dlg.song.setText(str(dialog.folder / "song.flac"))
+    dlg.background.setText("youtu.be/abcDEF-_123")
+    dlg._start()
+    while dlg.job is not None:
+        app.processEvents()
+        dlg.thread and dlg.thread.wait(10)
+    assert dialog.asked[-1].background == "youtu.be/abcDEF-_123"
+    assert dialog.asked[-1].dest == dialog.folder / "song (lyrics).mp4"
+    dlg.close()

@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (songs, romaji, icon)
+- **YouTube links for karaoke videos.** Paste a link as the song, as the background, or both (`kotowanko lyric-video
+  https://youtu.be/…`). The video is saved in `Videos/Kotowanko`, with the karaoke video beside it. A linked song plays
+  behind its own lyrics unless you choose another background. Needs `yt-dlp`.
 - **A video behind the karaoke lyrics.** The background of a lyrics or karaoke video can be a video now. If the song can be
   heard in it (a music video, a whole episode with the opening), they run together; one that is too short repeats, and its
   own sound is not used. A music video opened as the song plays behind its own lyrics without choosing anything.

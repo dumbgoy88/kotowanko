@@ -4,7 +4,7 @@ Current state only; keep this file short. Replace what changed, don't append a d
 to [docs/history/PROGRESS-LOG.md](docs/history/PROGRESS-LOG.md) (newest first), lessons that still apply go to
 the component's note (see the component table in [AGENTS.md](AGENTS.md)), numbers go to BENCHMARKS.md.
 
-## State (2026-12-26)
+## State (2027-01-01)
 - Milestones 1–8 done except a built Flatpak (manifest written, SDK not installed). ROADMAP.md has the table.
 - Recognition reference: Japanese caption tracks of streaming releases in the user's library (8 episodes,
   `scratch/audit/jaref/`, not in Git): kana CER and missed caption cues. Fansub on-screen chrF + blank share
@@ -37,6 +37,8 @@ the component's note (see the component table in [AGENTS.md](AGENTS.md)), number
 - **Export → Karaoke video…** uses the editor's lines; the video can leave the singer out and have the vote translate.
 - **A video as the background** (`services/lyric_background.py`): lined up with the song by fingerprint when the song is in
   it, repeated when too short; a music video opened as the song is its own background.
+- **YouTube links** (`services/youtube.py`) as the song or the background of a lyrics video, by the installed yt-dlp into
+  `Videos/Kotowanko`.
 - Branch `quality-phase1` holds this work, not merged; pushed. Full suite: `.venv/bin/python -m pytest -q`, passing.
 
 ## The user's machine (decisions in force)

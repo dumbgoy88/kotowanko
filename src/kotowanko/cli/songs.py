@@ -48,7 +48,8 @@ def cmd_lyrics(args) -> int:
 
 def cmd_lyric_video(args) -> int:
     from ..english.song_text import language_of
-    from ..services.lyric_video import ENGLISH_LINES, LINES, LyricVideoRequest, make_lyric_video
+    from ..services.lyric_video import ENGLISH_LINES, LINES, LyricVideoRequest, make_lyric_video, video_path
+    from ..services.youtube import is_link
     lyrics = Path(args.lyrics).read_text(encoding="utf-8") if args.lyrics else None
     language = args.language or language_of(lyrics or "") or "ja"
     known = ENGLISH_LINES if language == "en" else LINES
@@ -66,10 +67,9 @@ def cmd_lyric_video(args) -> int:
     from ..translate.hosted import HOSTED, split_id
     if args.model and split_id(args.model):
         print(f"Sending the lyrics to {HOSTED[split_id(args.model)[0]]} for the English.", file=sys.stderr)
-    song = Path(args.song)
-    dest = Path(args.output) if args.output else \
-        song.with_name(f"{song.stem} ({'sing along' if args.no_singer else 'lyrics'}).mp4")
-    req = LyricVideoRequest(song, Path(args.background) if args.background else None, dest, singer=not args.no_singer,
+    song, background = (x if not x or is_link(x) else Path(x) for x in (args.song, args.background))
+    dest = Path(args.output) if args.output else None if is_link(song) else video_path(song, not args.no_singer)
+    req = LyricVideoRequest(song, background, dest, singer=not args.no_singer,
                             project=Path(args.project) if args.project else None,
                             language=language, lines=lines, size=(w, h), fps=args.fps, second_hearing=not args.no_second,
                             translator=args.model, recognise="always" if args.again else "if-needed",
@@ -82,6 +82,9 @@ def cmd_lyric_video(args) -> int:
         return EXIT_CANCEL
     finally:
         signal.signal(signal.SIGINT, previous)
+    for given, used in ((song, res.song_file), (background, res.background_file)):
+        if is_link(given):
+            print(f"fetched from YouTube: {used}", file=sys.stderr)
     if res.aligned:
         print(f"pasted lyrics: {res.aligned['matched']:.0%} of their sounds heard, "
               f"{res.aligned['estimated_lines']} line(s) timed by estimate (flagged)"

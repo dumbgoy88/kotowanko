@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 APP = "kotowanko"
@@ -36,6 +37,17 @@ def audio_cache_dir() -> Path:
 
 def projects_dir() -> Path:
     return data_dir() / "projects"
+
+
+def videos_dir() -> Path:
+    """The user's Videos folder, whatever it is called."""
+    try:
+        listed = (_xdg("XDG_CONFIG_HOME", ".config") / "user-dirs.dirs").read_text(encoding="utf-8")
+    except OSError:
+        listed = ""
+    found = re.search(r'^XDG_VIDEOS_DIR="(.+)"', listed, re.M)
+    path = Path(found[1].replace("$HOME", str(Path.home()))) if found else Path.home()
+    return path if path.is_absolute() and path != Path.home() else Path.home() / "Videos"
 
 
 def config_path() -> Path:

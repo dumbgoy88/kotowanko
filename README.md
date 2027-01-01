@@ -82,9 +82,9 @@ UniDic readings. No recognition was run. The offscreen editor has no video.
 | PLaMo-3-translate 8B Q4_K_M | 4.92 GiB | PLaMo Community License · non-commercial use permitted, check terms |
 | UniDic 3.1.0 · readings and names | 775 MiB | Distributor offers BSD, LGPL or GPL |
 
-After setup, the local workflow runs fully offline. The only online feature
-in that workflow is the optional character lookup: before a series is first recognised, Kotowanko asks once
-whether to look up its characters. AniList gets the title you confirm or the show ID you select. Audio, video and subtitles
+After setup, the local workflow runs fully offline, except for two optional things. A YouTube link you give for a
+karaoke video is fetched from YouTube. And before a series is first recognised, Kotowanko asks once whether to look up its
+characters. AniList gets the title you confirm or the show ID you select. Audio, video and subtitles
 stay local. The [CLI lookup](docs/USAGE.md) sends the requested title immediately.
 Setup downloads, including the explicit UniDic installer, need internet access.
 Configuring a trusted non-local translator would send text to that server.
